@@ -7,7 +7,19 @@
   const embedded = !!demo && window.parent !== window;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let motion = !reduced.matches;
-  const theme = { accent:'#ffb31a', corners:9, display:'Condensed', animated:true };
+  const theme = { accent:'#ffb31a', corners:9, display:'Condensed', animated:true, spotlight:true, lights:true, rail:true };
+  let pickerMode='map', openPeek=-1;
+  const visited = new Map();
+  function seenChapters(){
+    const key=state.user+'-'+state.year;
+    if(!visited.has(key)) visited.set(key,new Set());
+    return visited.get(key);
+  }
+  function markVisited(index){
+    const seen=seenChapters();
+    seen.delete(index);
+    seen.add(index);
+  }
   let account = demo?.me, payload, requestId = 0;
   const pages = {
     home:['My Re-View','home'], leaderboard:['Leaderboard','trophy'],
@@ -40,6 +52,8 @@
   const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const times = Array.from({length:24},(_,i)=>String(i).padStart(2,'0')+':00');
   const iconPaths = {
+    map:'M3 4a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM17 20a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM7 4h9a4 4 0 0 1 0 8H8a4 4 0 0 0 0 8h9',
+    more:'M5 12h.2M12 12h.2M19 12h.2',
     home:'M3 10 12 2l9 8v11h-6v-7H9v7H3Z',
     settings:'M10 2h4l.6 2 1.5.6 1.9-1 2.4 2.4-1 1.9.6 1.5 2 .6v4l-2 .6-.6 1.5 1 1.9-2.4 2.4-1.9-1-1.5.6-.6 2h-4l-.6-2-1.5-.6-1.9 1L3.6 18l1-1.9-.6-1.5-2-.6v-4l2-.6.6-1.5-1-1.9L6 3.6l1.9 1L9.4 4ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z',
     close:'M6 6l12 12M6 18 18 6', next:'m9 6 6 6-6 6', prev:'m15 6-6 6 6 6', down:'m6 9 6 6 6-6',
@@ -151,33 +165,100 @@
     return `<dl class="summary-lines">${lines.filter(x=>x[1]).map(([label,v])=>`<div><dt>${label}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
   }
   const introActions = () => `<div class="cluster">${button('play','Play Re-View','play','action primary')}${button('card','Share card','share')}</div>`;
-  const topTitles = d => `<div class="posters">${d[state.media].top.map((item,i)=>`<button data-cmd="poster" class="poster" data-value="${i}" style="animation-delay:${i*40}ms">
-      ${cover(item,i+1)}<span class="title">${esc(item.title)}</span><small>${many(item.plays,state.media==='shows'?'episode':'play')} · ${hours(item.seconds)} h</small></button>`).join('')}</div>`;
+  // Sample the rendered poster locally. Neutral or unavailable art keeps the gold accent.
+  function posterAccent(img){
+    const canvas=document.createElement('canvas');
+    canvas.width=16;canvas.height=24;
+    const ctx=canvas.getContext('2d');
+    if(!ctx) return;
+    ctx.drawImage(img,0,0,16,24);
+    const pixels=ctx.getImageData(0,0,16,24).data;
+    const hues=Array(24).fill(0);
+    for(let i=0;i<pixels.length;i+=4){
+      const r=pixels[i], g=pixels[i+1], b=pixels[i+2];
+      const high=Math.max(r,g,b), chroma=high-Math.min(r,g,b);
+      if(chroma<24 || high<54 || pixels[i+3]<128) continue;
+      const hue=high===r?(g-b)/chroma:high===g?2+(b-r)/chroma:4+(r-g)/chroma;
+      hues[(Math.round(hue*4)+24)%24]+=chroma;
+    }
+    const peak=Math.max(...hues);
+    if(peak>0) img.closest('.jacket').style.setProperty('--jacket',`hsl(${hues.indexOf(peak)*15} 79% 71%)`);
+  }
+  function topTitles(d){
+    const category=d[state.media], tv=state.media==='shows';
+    return `<div class="posters">${category.top.map((item,i)=>{
+      const percent=pct(item.seconds,category.seconds);
+      const plays=many(item.plays,tv?'episode':'play');
+      return `<div class="jacket">
+        <button data-cmd="poster" class="poster" data-value="${i}" style="animation-delay:${i*40}ms">
+          ${cover(item,i+1)}<span class="title">${esc(item.title)}</span>
+          <span class="jacket-line" aria-label="${percent} of your ${tv?'TV':'movie'} watch time"><i style="width:${percent}"></i></span>
+          <small>${plays} · ${hours(item.seconds)} h</small>
+        </button>
+        ${round('peek','Quick view for '+item.title,'more','peek',`data-value="${i}" aria-expanded="false"`)}
+      </div>`
+    }).join('')}</div>`;
+  }
+  function dismissPeek(refocus=false){
+    const active=$('.peek[aria-expanded=true]');
+    $('.quick')?.remove(); openPeek=-1;
+    if(active){active.setAttribute('aria-expanded','false');if(refocus)active.focus({preventScroll:true})}
+  }
+  function quickView(btn,i){
+    const close=openPeek===i;
+    dismissPeek();
+    if(close) return;
+    const cat=wrapped()[state.media], item=cat.top[i], tv=state.media==='shows';
+    const parent=btn.closest('.jacket');
+    const rect=parent.getBoundingClientRect(), scope=root.getBoundingClientRect();
+    const left=Math.max(scope.left+10-rect.left,Math.min(rect.width/2-145,scope.right-rect.left-300));
+    const share=pct(item.seconds,cat.seconds);
+    const label='Quick view for '+item.title;
+    openPeek=i;
+    btn.setAttribute('aria-expanded','true');
+    parent.insertAdjacentHTML('beforeend',`<aside class="quick" aria-label="${esc(label)}" style="left:${left}px">
+      <div class="between"><b>#${i+1} ${tv?'TV show':'Movie'} · ${state.year}</b>${round('unpeek','Close quick view','close','peek-close')}</div>
+      <h3>${esc(item.title)}</h3><span>${many(item.plays,tv?'episode':'play')} · ${bingeTime(item.seconds)}</span>
+      <span class="jacket-line"><i style="width:${share}"></i></span>
+      <p>${share} of your ${tv?'TV':'movie'} watch time</p>
+      ${button('poster','View details','arrow','action minor',`data-value="${i}"`)}
+    </aside>`);
+    parent.querySelector('.quick').scrollIntoView({block:'nearest',behavior:'instant'});
+  }
   const headline = () => `<h1 class="display">Your year<br>on <span class="gold">Plex.</span></h1>`;
   // The static preview and older servers only have ranked lists and a single backdrop.
   function features(d){
-    if(d.backdrops) return d.backdrops;
+    if(d.backdrops) return d.backdrops.map(item=>({plays:d[item.kind].top[0]?.plays,...item}));
     return ['movies','shows'].map(kind=>{
       const top=d[kind].top[0];
       return top?.seconds>0 && {kind,...top,art:top===mostWatched(d)?d.backdrop?.art:null};
     }).filter(Boolean).sort((a,b)=>b.seconds-a.seconds);
   }
   const mediaLabel = kind => kind==='shows'?'TV show':'movie';
-  const featureLabel = item => `<span class="byline">${icon(item.kind)}Most watched ${mediaLabel(item.kind)}</span>
-    <span class="row"><b>${esc(item.title)}</b><span>${hours(item.seconds)} h</span>${icon('next')}</span>`;
-  function heroImage(item,preview=false){
+  // Avoid requesting a missing logo again every time the spotlight rotates.
+  const missingLogos=new Set();
+  function lettering(item){
+    if(demo?.lettering) return demo.lettering(item.title,esc);
+    const logo=account?.tmdbEnabled && item.artRef ? mediaURL(item,'logo') : '';
+    return `<span class="wordmark">${esc(item.title)}</span>${logo&&!missingLogos.has(logo)?`<img class="title-logo" alt="" src="${esc(logo)}">`:''}`;
+  }
+  const featureLabel = item => `<span class="highlight-name">${lettering(item)}</span>
+    <span class="byline">${icon(item.kind)}<b>Most watched ${mediaLabel(item.kind)}</b><span>${hours(item.seconds)} h</span><span>${many(item.plays,item.kind==='shows'?'episode':'play')}</span>${icon('next')}</span>`;
+  function heroImage(item){
     const wide=wideURL(item), poster=posterURL(item);
     if(!wide && !poster) return '';
     const cls=!wide?'poster-wash':demo && wide===demo.backdrops.Severance?'focus-right':'';
     return `<img alt="" class="${cls}" src="${esc(wide||poster)}" ${wide&&poster?'data-poster="'+esc(poster)+'"':''}
-      fetchpriority="${!preview && item.kind===state.feature?'high':'low'}">`;
+      fetchpriority="${item.kind===state.feature?'high':'low'}">`;
   }
   function featureStrip(items){
     if(items.length<2) return '';
     return `<div class="reel" role="group" aria-label="Homepage backdrops">
-      ${items.map(item=>button('backdrop',heroImage(item,true)+icon(item.kind),'','shot',
+      ${items.map(item=>button('backdrop','','','shot',
         `data-value="${item.kind}" aria-pressed="${item.kind===state.feature}" aria-label="Show ${mediaLabel(item.kind)} backdrop for ${esc(item.title)}"`)).join('')}
+      ${round('switchfeature','Previous backdrop','prev')}
       ${round('rotate',state.rotate?'Pause backdrop rotation':'Resume backdrop rotation',state.rotate?'pause':'play')}
+      ${round('switchfeature','Next backdrop','next')}
     </div>`;
   }
   let featureTimer;
@@ -193,18 +274,20 @@
       if(!reel.isConnected) return;
       const next=$('.shot[aria-pressed=false]');
       const img=next && $(`[data-scene-art="${next.dataset.value}"] img`);
-      if(img?.naturalWidth && !$('.credit [data-cmd=feature]:focus')) selectFeature(next.dataset.value);
+      if(img?.naturalWidth && !$('[data-cmd=feature]:focus')) selectFeature(next.dataset.value);
       else scheduleRotation();
     },8000);
   }
   function selectFeature(kind){
     const item=features(wrapped()).find(x=>x.kind===kind);
-    const caption=$('.credit [data-cmd=feature]');
+    const caption=$('[data-cmd=feature]');
     if(!item || !caption) return;
     state.feature=kind;
     for(const layer of root.querySelectorAll('[data-scene-art]')) layer.classList.toggle('current',layer.dataset.sceneArt===kind);
     for(const shot of root.querySelectorAll('.shot')) shot.setAttribute('aria-pressed',String(shot.dataset.value===kind));
     caption.dataset.value=kind;
+    caption.dataset.caption=item.title;
+    caption.setAttribute('aria-label',featureTitle(item));
     caption.innerHTML=featureLabel(item);
     scheduleRotation();
   }
@@ -217,6 +300,7 @@
     $('[data-cmd=feature]').setAttribute('aria-live',on?'off':'polite');
     scheduleRotation();
   }
+  const featureTitle = item=>'Most watched '+mediaLabel(item.kind)+' · '+item.title+' · '+hours(item.seconds)+' hours · '+many(item.plays,item.kind==='shows'?'episode':'play')+'. View details';
   function home(d){
     const who = esc(d.user.name);
     const ranked = features(d);
@@ -224,15 +308,14 @@
     const items = available.length ? available : ranked.slice(0,1);
     const top = items.find(x=>x.kind===state.feature) || items[0];
     state.feature=top?.kind||'';
-    const credit = top ? `<div class="credit">
-      <button data-cmd="feature" data-value="${top.kind}" aria-live="${state.rotate?'off':'polite'}">${featureLabel(top)}</button>
-      ${featureStrip(items)}</div>` : '';
+    const spotlight = top ? `<button type="button" class="title-art" data-cmd="feature" data-value="${top.kind}" data-caption="${esc(top.title)}" aria-label="${esc(featureTitle(top))}" aria-live="${state.rotate?'off':'polite'}">${featureLabel(top)}</button>` : '';
+    const controls = featureStrip(items);
     const photos = items.map(item=>`<div data-scene-art="${item.kind}" class="${item===top?'current':''}">${heroImage(item)}</div>`).join('');
     const other = state.page==='user'?`<div class="return pad between">${button('admin','All users','back','textlink')}<b>Viewing ${who}’s Re-View</b></div>`:'';
     const latest = demo ? account.years.find(y=>demo.years[y].stories[state.user].plays) : account.years.find(y=>y!==d.year);
-    const intro = d.plays ? headline()+introActions() : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):button('profiles','Switch demo viewer','user','action primary')}`;
+    const intro = d.plays ? headline()+spotlight+introActions() : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):demo?button('profiles','Switch demo viewer','user','action primary'):''}`;
     const hero = `<section class="hero pad${d.plays?'':' login'}"><div class="photo">${photos}</div><div class="shade"></div>
-      <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}</div>${credit}</section>`;
+      <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}</div>${controls}</section>`;
     if(!d.plays) return other+hero;
     const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,'Server rank']]);
     const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
@@ -242,7 +325,7 @@
     const p = d.previous, device = d.platforms[0], twin = d.twin, traits = personality(d);
     const compare = p ? metric('Watch time in '+p.year,hours(p.totalSeconds)+' h',many(p.plays,'play')+(p.samePeriod?' · 1 Jan – '+esc(p.until):''))+
       metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
-    return `${other}${hero}<div class="pad">${strip}${shelf}
+    return `${other}${hero}<div class="pad">${strip}${chapterShelf(d)}${shelf}
       <section class="lower"><h2>Explore your year</h2><div class="chapterlist">
         ${chapter('chart','Viewing habits',many(d.activeDays,'active day'),`<div class="grid2">${bars('By hour',d.hours,times)}${bars('By month',d.months,months)}${compare}${metric('Time watched',(d.totalSeconds/86400).toFixed(1)+' days',many(d.plays,'play')+' · '+many(d.shows.count,'TV show'))}${metric('Favourite day',weekdays[peak(d.weekdays)],'Peak hour at '+times[peak(d.hours)]+', busiest month in '+months[peak(d.months)])}</div>`)}
         ${chapter('flame','Memorable days',hours(d.binge.seconds)+' h in one day',`<div class="grid2">${metric('Biggest binge',hours(d.binge.seconds)+' hours',day(d.binge.day)+' · '+esc(d.binge.top?.title))}${metric('Longest streak',many(d.streak,'day'),'Ending '+day(d.streakEnd))}${bookends(d)}</div>`)}
@@ -381,7 +464,7 @@
   function spotlight(item,kind,index,asStory){
     const show = kind==='shows', group = show?'show':'movie';
     const comment = show?'The cast practically knows your name by now.':'The popcorn industry thanks you for your service.';
-    const sub = (!show && item.year ? esc(item.year)+' · ' : '') + many(item.plays,show?'episode':'play')+' · '+hours(item.seconds)+' hours';
+    const sub = (!demo && !show && item.year ? esc(item.year)+' · ' : '') + many(item.plays,show?'episode':'play')+' · '+hours(item.seconds)+' hours';
     const d = wrapped();
     return `<div class="copy">${kicker('Your #'+(index+1)+' '+group+' · '+state.year)}${big(esc(item.title))}<p>${sub}</p>
       <span class="aside">${asStory?comment:pct(item.seconds,d[kind].seconds)+' of your '+(show?'TV':'movie')+' watch time'}</span></div>${cover(item)}`;
@@ -541,13 +624,78 @@
     const all=scenes(d);
     return demo&&state.highlights?all.filter(s=>Object.hasOwn(previewLabels,s.label)):all;
   }
+  function chapterInfo(d,s,i,n){
+    const show=d.shows.top[0],film=d.movies.top[0];
+    const details={
+      'Total watch time':['clock',hours(d.totalSeconds)+' hours'],
+      'Your breakdown':['calendar',many(d.activeDays,'active day')],
+      'Top show':['shows',show?.title], 'Top movie':['movies',film?.title],
+      'Top shows':['shows',many(d.shows.plays,'episode')], 'Top movies':['movies',many(d.movies.plays,'play')],
+      'Daily rhythm':['clock',times[peak(d.hours)]], 'Busiest month':['chart',months[peak(d.months)]],
+      'Biggest binge':['flame',d.binge&&hours(d.binge.seconds)+' hours'],
+      'Longest streak':['flame',many(d.streak,'day')],Bookends:['calendar','First and last plays'],
+      'Trusty sidekick':['screen',d.platforms[0]?.title],
+      'Transcode shame':['screen',pct(d.transcodes,d.plays)+' transcoded'],
+      'The graveyard':['movies',many(d.abandoned,'movie')+' abandoned'],
+      'Server leaderboard':['trophy','#'+d.server.rank+' of '+d.server.users],
+      'Taste twin':['twin',d.twin?.name+' · '+d.twin?.match+'%'],
+      'Viewer personality':['star',personality(d)[0][1]]
+    };
+    const [glyph,detail]=details[s.label]||(i===n-1?['share','Your summary']:['chart',d.previous?change(d)+' watch time':'Comparison']);
+    const image=['Top show','Top movie','Biggest binge','Bookends'].includes(s.label);
+    return {glyph,detail,src:s.illustration?.src||(image&&(posterURL(s.cover)||wideURL(s.cover)))};
+  }
+  function tileImage(src,glyph,poster){
+    const fallback=poster && poster!==src?` data-poster="${esc(poster)}"`:'';
+    return icon(glyph)+(src?`<img alt="" src="${esc(src)}"${fallback}>`:'');
+  }
+  function chapterShelf(d){
+    const all=scenes(d);
+    const choices=[d.shows.top.length?'Top show':'Top movie','Biggest binge','Transcode shame','The graveyard'];
+    const moments=choices.map(label=>all.findIndex(s=>s.label===label)).filter(i=>i>=0);
+    return `<section class="moments"><div class="between"><h2>Chapter highlights</h2>
+      ${button('browse','All '+all.length+' chapters'+icon('next'),'map','textlink')}</div>
+      <div class="stills">${moments.map(i=>{
+        const s=all[i], {detail,src,glyph}=chapterInfo(d,s,i,all.length);
+        const posters=s.label==='Biggest binge'?(d.binge.titles||[]).slice(0,3).map(posterURL).filter(Boolean):[];
+        const montage=posters.length>1;
+        const artwork=montage?posters.map(url=>`<span>${tileImage(url,glyph)}</span>`).join(''):
+          tileImage(wideURL(s.cover)||src||posters[0],glyph,posterURL(s.cover));
+        const hue=s.label==='Transcode shame'?'#74b9ff':s.label==='The graveyard'?'#b9a2ff':s.label==='Biggest binge'?'#ffb654':'#6fd5c9';
+        return `<button type="button" class="still" data-cmd="moment" data-value="${i}" style="--jacket:${hue}">
+          <span class="still-art ${montage?'montage':''}" style="--slices:${posters.length}">${artwork}<b>${pad(i+1)}</b><span>${icon('play')}</span></span>
+          <span class="still-caption">${s.label}${icon('next')}</span>
+          <small>${esc(detail)}</small>
+        </button>`;
+      }).join('')}</div></section>`;
+  }
+  function chapterPicker(d,all){
+    const visited=seenChapters(),n=all.length;
+    return `<section class="screen path-view">
+      <div class="between">${brand()}<div class="row">${button('chapters',visited.size?'Resume':'Start','play','action minor') + round('back','Close Re-View','close')}</div></div>
+      <div class="between path-title"><div>${kicker(esc(d.user.name)+'’s '+d.year+' Re-View')}<h2>Chapters</h2></div>
+      <div class="cluster">${tabs('layout',{map:'Map',list:'List'},pickerMode,'Chapter view',true)}
+      ${button('scroll','Scroll through','down','textlink')}</div></div>
+      <div class="path-marker"><span>${visited.size} of ${n} visited</span><div>${all.map((s,i)=>`<i class="${visited.has(i)?'done':''} ${i===state.scene?'now':''}"></i>`).join('')}</div></div>
+      <div class="path-steps ${pickerMode}">${all.map((s,i)=>{
+        const {glyph,detail,src}=chapterInfo(d,s,i,n);
+        const col=i%4, row=Math.floor(i/4);
+        const art=tileImage(src,glyph);
+        return `<button type="button" data-cmd="goto" data-value="${i}" class="step ${visited.has(i)?'seen':''} ${row%2?'reverse':''}"
+          style="--col:${row%2?4-col:col+1};--row:${row+1}" ${i===state.scene?'aria-current="step"':''}>
+          <span class="step-art">${art}</span><span class="step-copy"><b>${pad(i+1)}</b><strong>${s.label}</strong><small>${esc(detail)}</small></span>
+          ${i===state.scene?icon('play'):visited.has(i)?icon('check'):''}</button>`;
+      }).join('')}</div>
+    </section>`;
+  }
   function player(d){
     const all=playerScenes(d);
     state.scene=Math.max(0,Math.min(all.length-1,state.scene));
     const s=all[state.scene], last=state.scene===all.length-1;
     if(last||state.panel==='chapters') paused=true;
     const top=`<div class="between">${brand()}<div class="row">${button('chapters',state.panel==='chapters'?'Resume':state.highlights?'All chapters':'Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>`;
-    if(state.panel==='chapters') return `<section class="screen">${art()}${top}<div class="between"><h2>Chapters</h2>${button('scroll','Scroll through','down','action minor')}</div><div class="scene-index">${all.map((x,i)=>button('goto',`<b>${pad(i+1)}</b> ${x.label}`,'','',`data-value="${i}"`)).join('')}</div></section>`;
+    if(state.panel==='chapters') return chapterPicker(d,all);
+    if(!state.highlights) markVisited(state.scene);
     const timeline = all.map((x,i)=>{
       const active=i===state.scene;
       const style=active?'active':i<state.scene?'visited':'';
@@ -663,6 +811,8 @@
       if(!entry.isIntersecting) continue;
       entry.target.classList.add('in');
       countUp(entry.target);
+      const section=entry.target.closest('[data-scene]');
+      if(section && state.panel==='scroll') markVisited(Number(section.dataset.scene));
       reveal.unobserve(entry.target);
     }
   },{threshold:.12});
@@ -683,6 +833,9 @@
     root.style.setProperty('--round',theme.corners+'px');
     root.classList.toggle('rv-modern',theme.display==='Modern');
     root.classList.toggle('rv-still',!theme.animated);
+    root.classList.toggle('classic-title',!theme.spotlight);
+    root.classList.toggle('gold-light',!theme.lights);
+    root.classList.toggle('no-rail',!theme.rail);
     if(!theme.animated&&!paused) togglePlay();
     if(!theme.animated) setRotation(false);
     syncMotion();
@@ -705,11 +858,14 @@
     if(Object.hasOwn(boardTabs,s.board)) state.board=s.board;
     if(Number.isInteger(s.unit)&&units[s.unit]) state.unit=s.unit;
     if(typeof s.motion==='boolean') motion=s.motion&&!reduced.matches;
+    pickerMode=s.picker==='list'?'list':'map';
+    if(Array.isArray(s.visited)) visited.set(state.user+'-'+state.year,new Set(s.visited.filter(i=>Number.isInteger(i)&&i>=0&&i<25)));
     if(Object.hasOwn(artPreviews,s.start)&&Object.hasOwn(artPreviews,s.preview)&&Number.isInteger(s.frame)&&artPreviews[s.preview].levels[s.frame]){
       state.panel='workloads';state.preview=s.preview;state.index=s.frame;
     }
     if((state.page==='home'||state.page==='user')&&wrapped()?.plays&&Number.isInteger(s.scene)){
       state.panel='story';
+      if(s.pickerOpen) state.panel='chapters';
       state.highlights=root.dataset.start==='chapter-preview'&&s.highlights===true;
       state.scene=s.scene;
       if(Number.isInteger(s.bingeIndex)&&wrapped().binge?.titles?.[s.bingeIndex]) state.bingeIndex=s.bingeIndex;
@@ -725,7 +881,15 @@
       modelContent.mostWatched=mostWatched(wrapped())?.title||null;
       modelContent.backdrop=features(wrapped()).find(x=>x.kind===state.feature)?.title||null;
     }
-    const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate,motion};
+    const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate,motion,picker:pickerMode,visited:[...seenChapters()]};
+    if(state.panel==='chapters'){
+      Object.assign(privateContent,{pickerOpen:true,scene:state.scene});
+      modelContent.section='Chapter '+pickerMode;
+    }
+    if(openPeek>=0 && state.panel==='' && wrapped()?.[media]?.top[openPeek]){
+      modelContent.quickView=wrapped()[media].top[openPeek].title;
+      privateContent.peek=openPeek;
+    }
     if(state.panel==='workloads'){
       const preview=artPreviews[state.preview];
       modelContent.section=preview.label;
@@ -757,6 +921,7 @@
   }
   window.addEventListener('scroll',updateGlass,{passive:true});
   function render({reset=false,animate=true,focus='',save=true}={}){
+    openPeek=-1;
     cancelAnimationFrame(raf);
     reveal.disconnect();
     const d=wrapped(), year=demo?.years[state.year];
@@ -774,6 +939,7 @@
       body=header()+'<main>'+content+'</main>'+footer();
     }
     root.innerHTML=body;
+    if(embedded) root.querySelectorAll('button,select,summary').forEach(el=>el.classList.add('cursor-interaction'));
     syncMotion();
     scheduleRotation();
     bindCharts();
@@ -796,6 +962,7 @@
     stopRotation();
     requestId++;
     account=null;payload=null;cardFile=null;
+    visited.clear();missingLogos.clear();openPeek=-1;
     state={...defaults,page:'logout'};
     cancelAnimationFrame(raf);
     root.innerHTML=signedOut(error);
@@ -809,6 +976,7 @@
   }
   async function loadPage(focus=''){
     stopRotation();
+    missingLogos.clear();
     state.feature='';
     const id=++requestId;
     cancelAnimationFrame(raf);
@@ -853,13 +1021,18 @@
     Object.assign(state,{page,user,panel:'',scene:0,index:0,feature:'',highlights:false,bingeIndex:0});
     render({reset:true});
   }
-  let returnTo='', beforePanel='', scrollBefore=0;
+  let returnTo='', beforePanel='', scrollBefore=0, homeFocus='', chapterScroll=0;
   let expanded=[];
-  function openPanel(panel){
-    if(!state.panel) expanded=[...root.querySelectorAll('details')].map(e=>e.open);
+  function openPanel(panel,opener=document.activeElement){
+    if(!state.panel){
+      expanded=[...root.querySelectorAll('details')].map(e=>e.open);
+      scrollBefore=window.scrollY;
+      const {cmd,value}=opener?.dataset||{};
+      homeFocus=cmd==='moment'?`[data-cmd=moment][data-value="${value}"]`:cmd==='browse'?'[data-cmd=browse]':'[data-cmd=play]';
+    }
     beforePanel=state.panel;
-    returnTo=document.activeElement?.dataset.cmd||'';
-    scrollBefore=window.scrollY;
+    if(beforePanel==='scroll') chapterScroll=window.scrollY;
+    returnTo=opener?.dataset?.cmd||'';
     state.panel=panel;
     render({reset:true,focus:'[data-cmd=back]'});
   }
@@ -869,12 +1042,11 @@
     state.panel=from==='card'&&['story','scroll'].includes(beforePanel)?beforePanel:'';
     if(!state.panel){state.highlights=false;state.bingeIndex=0}
     const target=from==='poster'&&returnTo!=='feature'?`[data-cmd=poster][data-value="${state.index}"]`:
-      (from==='story'||from==='chapters'?'[data-cmd=play]':returnTo?`[data-cmd="${returnTo}"]`:'');
+      (['story','chapters','scroll'].includes(from)?homeFocus:returnTo?`[data-cmd="${returnTo}"]`:'');
     beforePanel='';
     render({animate:false,focus:target});
     if(!state.panel) root.querySelectorAll('details').forEach((el,i)=>el.open=!!expanded[i]);
-    if(!embedded) window.scrollTo({top:state.panel==='story'?0:scrollBefore,behavior:'instant'});
-    if(state.panel==='scroll') scrollBefore=0;
+    if(!embedded) window.scrollTo({top:state.panel==='story'?0:state.panel==='scroll'?chapterScroll:scrollBefore,behavior:'instant'});
   }
   function hideAccount(){
     const menu=$('.popover');if(!menu) return;
@@ -899,9 +1071,17 @@
   reduced.addEventListener?.('change',e=>{
     if(e.matches){setRotation(false);setMotion(false)}
   });
+  root.addEventListener('load',e=>{
+    const img=e.target;
+    if(img.matches?.('.title-logo')) img.classList.add('ready');
+    if(img.matches?.('.jacket .cover img')){
+      try{posterAccent(img)}catch{/* Colour sampling may be blocked by browser privacy settings. */}
+    }
+  },true);
   root.addEventListener('error',e=>{
     const img=e.target;
-    if(!img.matches?.('.photo img,.avatar img,.wash img,.cover img,.shot img,.chapter-art img')) return;
+    if(!img.matches?.('.photo img,.avatar img,.wash img,.cover img,.chapter-art img,.title-logo,.still-art img,.step-art img')) return;
+    if(img.matches('.title-logo')) missingLogos.add(img.getAttribute('src'));
     const illustration=img.closest('.chapter-art');
     if(illustration){
       illustration.parentElement.classList.remove('illustrated');
@@ -933,11 +1113,33 @@
     if(!demo) return loadPage('.year select');
     render({reset:true,focus:'.year select'});
   });
-  document.addEventListener('click',e=>{if(!e.target.closest?.('.account')) hideAccount()});
+  window.addEventListener('resize',()=>{if(openPeek>=0) dismissPeek()});
+  document.addEventListener('focusin',e=>{
+    if(openPeek>=0 && !e.target.closest?.('.jacket')?.querySelector('.quick')) dismissPeek();
+  });
+  document.addEventListener('click',e=>{
+    if(!e.target.closest?.('.account')) hideAccount();
+    if(openPeek>=0&&!e.target.closest?.('.quick,.peek')){dismissPeek();remember()}
+  });
   root.addEventListener('click',async e=>{
     const t=e.target.closest('button');
     if(!t||t.disabled) return;
     const {cmd,value}=t.dataset;
+    if(cmd==='peek'){quickView(t,Number(value));remember();return}
+    if(cmd==='unpeek'){dismissPeek(true);remember();return}
+    if(cmd==='switchfeature'){
+      const next=$('.shot[aria-pressed=false]');
+      if(next){setRotation(false);selectFeature(next.dataset.value);remember()}
+      return;
+    }
+    if(cmd==='moment'||cmd==='browse'){
+      paused=true;elapsed=0;state.highlights=false;state.bingeIndex=0;
+      state.scene=cmd==='moment'?Number(value):([...seenChapters()].at(-1)??0);
+      return openPanel(cmd==='moment'?'story':'chapters',t);
+    }
+    if(cmd==='layout'){
+      pickerMode=value;return render({animate:false,focus:`[data-cmd=layout][data-value="${value}"]`});
+    }
     if(!demo&&cmd==='login'){
       t.disabled=true;
       try{await live.signIn()}catch(error){showLogin(error.message)}
@@ -983,6 +1185,7 @@
     if(cmd==='top') return top();
     if(cmd==='latest'){state.year=Number(value);return go(state.page,state.user)}
     if(cmd==='media'){
+      dismissPeek();
       state.media=value;
       for(const b of t.parentElement.children) b.setAttribute('aria-pressed',String(t===b));
       $('.posters').outerHTML=topTitles(wrapped());
@@ -1062,10 +1265,11 @@
         const current=[...root.querySelectorAll('[data-scene]')].find(el=>el.getBoundingClientRect().bottom>180);
         state.scene=Number(current?.dataset.scene||0);
       }
-      state.panel=state.panel==='chapters'?'story':'chapters';paused=true;
+      state.panel=state.panel==='chapters'?'story':'chapters';paused=state.panel==='chapters'||reduced.matches||!theme.animated;
       return render({reset:true,focus:'[data-cmd=chapters]'});
     }
     if(cmd==='next'||cmd==='prev'||cmd==='goto'){
+      if(state.panel==='chapters') top();
       return jump(cmd==='goto'?Number(value):state.scene+(cmd==='next'?1:-1));
     }
     if(cmd==='card'){paused=true;return openPanel('card')}
@@ -1084,8 +1288,8 @@
   document.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.target.matches('select,input')) return;
     if(e.key==='Escape'){
+      if(openPeek>=0){dismissPeek(true);remember();return}
       if($('.popover:not([hidden])')){hideAccount();$('[data-cmd=account]').focus()}
-      else if(state.panel==='chapters') $('[data-cmd=chapters]').click();
       else if(state.panel) closePanel();
       return;
     }
@@ -1135,15 +1339,25 @@
     render({reset:true});
   });
   render({save:false});
+  function restorePreview(saved){
+    const i=saved?.privateContent?.peek;
+    if(!Number.isInteger(i)) return;
+    const el=$('.peek[data-value="'+i+'"]');
+    if(el) quickView(el,i);
+  }
+  if(embedded) restorePreview(window.openai?.widgetState);
   applyTheme();
   window.addEventListener('openai:set_globals',e=>{
     const saved=e.detail?.globals?.widgetState;
     if(saved?.privateContent&&JSON.stringify(saved.privateContent)!==lastSaved){
-      restore(saved);render({save:false,animate:false});
+      restore(saved);render({save:false,animate:false});restorePreview(saved);
     }
   });
   if(globalThis.Tweak){
     const panel=new Tweak({container:root,onChange:applyTheme});
+    panel.addToggle(theme,'spotlight',{label:'Spotlight title art'});
+    panel.addToggle(theme,'lights',{label:'Poster colours'});
+    panel.addToggle(theme,'rail',{label:'Chapter highlights'});
     panel.addColorPicker(theme,'accent',{label:'Accent',reference:'--gold'});
     panel.addSelect(theme,'display',{label:'Headline',options:['Condensed','Modern']});
     panel.addSlider(theme,'corners',{min:0,max:18,step:1,unit:'px',label:'Corner radius'});

@@ -200,6 +200,31 @@ test('TMDB artwork is shared across the recap and leaderboard, with Plex fallbac
   }
 });
 
+test('spotlight logos require a viewer reference and only serve verified TMDB images', async t => {
+  const logo = readFileSync(new URL('./public/Re-View.png', import.meta.url));
+  const { get, requests, plexPaths, responses } = await app(t, { respond({ pathname }) {
+    if (pathname === '/3/tv/1396/images') return Response.json({ logos: [
+      { file_path: '/bad.png' }, { file_path: '/logo.png' },
+    ] });
+    if (pathname === '/t/p/w500/bad.png') return new Response('<svg />', { headers: { 'content-type': 'image/png' } });
+    if (pathname === '/t/p/w500/logo.png') return new Response(logo);
+  } });
+  const [show, movie] = (await get(recap)).backdrops;
+  const url = image(show.artRef, 'logo');
+  const before = requests.length;
+  await get(url, null, 401);
+  await get(url, 1, 404);
+  await get('/api/img?src=/library/metadata/20/thumb&kind=logo', 2, 400);
+  assert.equal(requests.length, before);
+  assert.deepEqual(await get(url), logo);
+  assert.equal(responses.get(url).get('content-type'), 'image/png');
+  assert.equal(responses.get(url).get('x-artwork-source'), 'tmdb');
+  assert.equal(responses.get(url).get('cache-control'), 'private, max-age=86400');
+  await get(image(movie.artRef, 'logo'), 2, 404);
+  assert.deepEqual(plexPaths, []);
+  assert.ok(!requests.some(r => new URL(r.url).searchParams.get('cmd') === 'search'));
+});
+
 test('image references belong to the signed-in viewer, including when an admin previews another recap', async t => {
   const { get, requests } = await app(t);
   await get(recap + '&user=1', 2, 403);
@@ -237,6 +262,8 @@ test('Plex alone handles a stale series key, including simultaneous poster and b
   assert.equal(art.enabled,false);
   const ref = art.register('2')({type:'tv',title:'Breaking Bad',
     thumb:'/library/metadata/5/thumb/123',art:'/library/metadata/5/art'});
+  assert.equal(await art.get('2', ref, 'logo'), null);
+  assert.equal(calls.length, 0);
   const [cover, wide] = await Promise.all(['thumb','art'].map(kind => art.get('2',ref,kind)));
   assert.deepEqual(cover.data,plex);
   assert.deepEqual(wide.data,backdrop);

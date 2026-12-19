@@ -113,5 +113,14 @@ const sample = (() => {
     'Arrival 2: Just Kidding':'assets/arrival-2.jpg', 'Spirited Away':'assets/spirited-away.jpg',
     'Top Gun: Maverick':'assets/maverick.jpg'
   };
-  return { me, years, data, assets, backdrops };
+  function lettering(title,esc){
+    if(title==='Dune: Part Two')return `<span class="dune-mark" aria-hidden="true">
+      <svg viewBox="0 0 398 62" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+        <path d="M5 4H36a27 27 0 0 1 0 54H5M112 4v27a27 27 0 1 0 54 0V4M225 58V31a27 27 0 1 1 54 0v27M390 4h-29a27 27 0 1 0 0 54h29"/>
+        <circle cx="376" cy="31" r="4.3" fill="var(--gold)" stroke="none"/>
+      </svg><span>PART TWO</span></span>`;
+    const style=title==='Severance'?'lumon':title==='Oppenheimer'?'atom':title==='Interstellar'?'spaceword':'';
+    return `<span class="wordmark ${style}">${esc(title)}</span>`;
+  }
+  return { me, years, data, assets, backdrops, lettering };
 })();

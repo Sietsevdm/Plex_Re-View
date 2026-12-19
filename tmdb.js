@@ -1,4 +1,4 @@
-// Look up a movie or series once for both artwork sizes. Only the server sees credentials.
+// Look up a movie or series once for all artwork. Only the server sees credentials.
 const normalized = title => String(title || '').normalize('NFKD').toLowerCase()
   .replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const image = (path, size) => typeof path === 'string' && /^\/[a-z\d_-]+\.(?:jpe?g|png|webp)$/i.test(path)
@@ -7,9 +7,10 @@ const unique = items => items?.length === 1 ? items[0] : null;
 
 // Keep at most two alternatives, even for galleries with hundreds of images.
 function galleryURLs(list, size, exclude) {
+  if (!Array.isArray(list)) return [];
   const priority = row => row.iso_639_1 === 'en' ? 0 : row.iso_639_1 ? 2 : 1;
   const urls = new Set();
-  for (const row of [...(list || [])].sort((a, b) => priority(a) - priority(b))) {
+  for (const row of list.filter(Boolean).sort((a, b) => priority(a) - priority(b))) {
     const url = image(row.file_path, size);
     if (url && url !== exclude) urls.add(url);
     if (urls.size === 2) break;
@@ -132,8 +133,8 @@ export function createTmdb({ token, apiKey } = {}) {
     return next;
   }
 
-  // A title can have posters in the image gallery without a default poster.
-  // Share one gallery request between both image kinds and all viewers.
+  // Logos live in the gallery alongside alternate posters and backdrops.
+  // Share one gallery request between all image kinds and viewers.
   async function select(item, kind, failedURL) {
     const entry = match(item);
     const defaults = await entry.promise;
@@ -146,6 +147,7 @@ export function createTmdb({ token, apiKey } = {}) {
         .then(data => ({
           thumb: galleryURLs(data?.posters, 500, defaults?.thumb),
           art: galleryURLs(data?.backdrops, 1280, defaults?.art),
+          logo: galleryURLs(data?.logos, 500),
         }))
         .catch(error => {
           entry.until = Math.min(entry.until, Date.now() + 60000);

@@ -260,7 +260,7 @@ const routes = {
   'GET /api/img': async (req, res, url) => {
     const self = auth(req);
     const { ref, kind, src } = Object.fromEntries(url.searchParams);
-    if (!ref && !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src)) throw httpErr(400, 'Bad image');
+    if (!ref && (kind === 'logo' || !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src))) throw httpErr(400, 'Bad image');
     const result = ref ? await artwork.get(self, ref, kind) : await artwork.plexImage(src);
     if (!result) throw httpErr(404, 'No image');
     const fallback = artwork.enabled && result.fallback;
