@@ -4,68 +4,95 @@
 
 # Plex Re-View
 
-**Your year on Plex, re-viewed.** A Spotify Wrapped-style recap for everyone on your Plex server,<br>
-with a cinematic chapter player, a server leaderboard, streaming stats and a shareable card.
+**Your year on Plex, re-viewed.**<br>
+A personal movie and TV recap for everyone on your Plex server.
 
-<img src="dev/cinema/assets/severance-wide.jpg" alt="Sample widescreen artwork from the cinematic preview" width="900">
+[Screenshots](#screenshots) · [Interactive preview](#try-the-design) · [Portainer](#-deploy-with-portainer) · [Docker Compose](#or-with-plain-docker-compose)
+
+<a href="docs/screenshots/review-intro.jpg"><img src="docs/screenshots/review-intro.jpg" alt="Re-View homepage showing a Dune backdrop, the movie and TV selector, playback controls and the viewer’s yearly totals" width="900"></a>
 
 </div>
 
----
+Sign in with Plex to watch your year in chapters, compare favourites on the leaderboard and save a card to share. Re-View uses [Tautulli](https://tautulli.com/) for viewing history and runs in one Docker container with no database or npm dependencies.
 
-Your users sign in with their own **Plex account**, the stats come from **[Tautulli](https://tautulli.com/)**, and the whole thing runs as **one small Docker container** that you can deploy from Portainer in a couple of minutes. No database, no build step, no external dependencies.
+You can [enable TMDB for everyone](#artwork-for-everyone) with one server credential. Plex supplies any missing artwork and works on its own if you leave TMDB disabled.
 
-> [Try the interactive demo](dev/cinema/README.md) with fictional viewers and sample artwork. On your server, you can [enable TMDB for everyone](#artwork-for-everyone) with Plex as the backup.
+## Screenshots
+
+These screenshots use fictional viewing history and sample artwork from the [interactive preview](dev/cinema/README.md). Select any image to open it at full size.
+
+| Biggest binge | Taste twin |
+|:---:|:---:|
+| [![A 12-hour binge with posters for The Matrix, Parasite and Interstellar](docs/screenshots/review-biggest-binge.jpg)](docs/screenshots/review-biggest-binge.jpg) | [![An 81% taste match with Noor and three shared favourites](docs/screenshots/review-taste-twin.jpg)](docs/screenshots/review-taste-twin.jpg) |
+| **Transcode shame** | **The graveyard** |
+| [![A sweating server converts video for 18% of the viewer’s plays](docs/screenshots/review-transcode.jpg)](docs/screenshots/review-transcode.jpg) | [![A moonlit film graveyard marks 23 movies stopped before halfway](docs/screenshots/review-graveyard.jpg)](docs/screenshots/review-graveyard.jpg) |
+
+<details>
+<summary><strong>Mobile chapters and sharing</strong></summary>
+
+| Top show | First and last plays | Share card |
+|:---:|:---:|:---:|
+| [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
+
+</details>
+
+<details>
+<summary><strong>Leaderboard, streaming data and admin</strong></summary>
+
+[![Leaderboard ranking the six active demo viewers by hours watched](docs/screenshots/leaderboard.jpg)](docs/screenshots/leaderboard.jpg)
+
+| Data streamed | Admin overview |
+|:---:|:---:|
+| [![Remote traffic by year, eight data comparisons and server records](docs/screenshots/data.jpg)](docs/screenshots/data.jpg) | [![Server totals, watch time by month, playback devices and viewer accounts](docs/screenshots/admin.jpg)](docs/screenshots/admin.jpg) |
+
+</details>
+
+## Try the design
+
+Run the preview from the repository root with Node.js. It works without connecting to Plex, Tautulli or TMDB.
+
+```bash
+node dev/cinema/preview.js
+```
+
+Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
 
 ## ✨ Features
 
 ### Your Re-View
-Start on your personal homepage. Play the recap, pick a chapter or scroll through the whole year. Use the arrow keys to navigate and the space bar to pause.
+Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapters and the space bar to pause. Choose **Chapters → Scroll through** to read at your own pace. The player works on phones and desktops and respects your device’s reduced motion setting.
 
 - **Personalized backdrops** alternate every eight seconds between your most watched movie and TV show. The title with the most watch time appears first. Select either thumbnail to keep it on screen, press play to resume rotation, or click the title for details.
 - **Total watch time** in hours and days, plus a breakdown of episodes, shows and movies
 - **Year vs. last year**, comparing the same period while the year is still running
 - **Top show and top movie** with real posters, plus your top 5 of each
-- **Daily rhythm and seasons**: your peak hour, favourite day and busiest month
+- **Daily rhythm** covers your peak hour, favourite day and busiest month.
 - **Biggest binge day** with up to three posters ranked by watch time. Select a poster to see how long you watched that movie or series on the day.
 - **Longest streak** of consecutive viewing days
 - **First and most recent play** of the year with their movie or series posters
-- **Trusty sidekick**: the device you used most
+- **Trusty sidekick** reveals the device you used most.
 - **Transcode shame** shows how often your devices made the server sweat, illustrated by a server shrinking a strip of film.
 - **The graveyard** marks the movies you quit before halfway with a moonlit cemetery of discarded films.
 - **Server leaderboard rank** and your share of everything watched
-- **Taste twin**: the person on your server whose taste matches yours best, with posters for up to three shared titles
-- **Viewer personality**: Night Owl, Binge Machine, Loyalist, Cinephile and more
-- **Save my card 📸**: a 1080×1920 image of your year, ready for WhatsApp or Instagram stories
+- **Taste twin** finds the viewer with the most similar taste and shows up to three shared favourites.
+- **Viewer personality** gives you a title like Night Owl or Binge Machine.
+- **Share card → Save image** downloads a 1080 × 1920 PNG with your highlights. On supported devices, choose **Share** to send it directly.
 
 ### Leaderboard
-Everyone on the server ranked by hours watched, the **top 25 shows** and **top 25 movies** with how many people watched them, and a **Transcode shame** ranking.
+Compare active viewers by hours watched and see the **top 25 shows** and **top 25 movies** by watch time. **Transcode shame** ranks viewers with at least five plays by the percentage that needed transcoding.
 
 ### Data
-How much the server has streamed to people **outside your home**, in total and per year (in MB, GB, TB and PB), with fun facts ("that's 245 years over a 56k modem") and **server records**: longest single session, most people watching at once, total plays and new movies and shows added this year.
+See how much data the server streamed **outside your home**, compare years and find out how long it would take to download everything on a 56k modem. Server records cover the longest session, peak simultaneous streams, total plays and new library additions.
 
 ### Admin
-Server totals, watch time per month, devices, every user (including the ones who never press play) and a button to open anyone's Re-View.
-
-### And also
-- 🎬 Dark cinema theme with locally hosted fonts and posters and backdrops from TMDB or Plex
-- 📱 Works on phones and desktops
-- 🔐 Plex sign-in. Only people who have access to your server (according to Tautulli) can get in
-- 🗓️ Look back at previous years with the year picker
-- ♿ Respects "reduce motion" settings
-
-## Try the design
-
-Run `node dev/cinema/preview.js` from the repository root and open [the interactive preview](http://127.0.0.1:41827/). Switch between 2025 and 2026 or choose another demo viewer in the account menu. Try [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview), [Fun facts and server records](http://127.0.0.1:41827/#data), [Bookends](http://127.0.0.1:41827/#bookends) and [Taste twin](http://127.0.0.1:41827/#taste-twin).
-
-The preview and the self-hosted app use the same interface. The demo history and sample posters stay outside the Docker image.
+Check server totals, monthly watch time, devices and all viewer accounts. Select **View** beside an active viewer to open their Re-View.
 
 ## 📋 Requirements
 
 - **Docker** (standalone, not Swarm), optionally with **Portainer** CE 2.x
 - **Plex Media Server**
 - **Tautulli** connected to that Plex server, with its API enabled
-- **Plex Pass**, only for the Data page (Plex keeps bandwidth statistics only for Plex Pass servers)
+- **Plex Pass** is optional for the recap. Plex bandwidth statistics require it.
 - Viewers need a Plex account that has access to your server
 
 ## 🚀 Deploy with Portainer
@@ -115,7 +142,7 @@ To update later, run `git pull && docker compose up -d --build`.
 | `SESSION_SECRET` | ✅ | A long random string you make up. Signs the login cookies. |
 | `TZ` | | Time zone for peak hours, days and streaks, e.g. `Europe/Amsterdam` ([list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)). Default `Europe/Amsterdam`. |
 | `PORT` | | Port on the Docker host. Default `8080`. |
-| `PLEX_URL` | | Your Plex server. Enables the Data page and the "added this year" record. |
+| `PLEX_URL` | | Your Plex server address. Pair with `PLEX_TOKEN` for bandwidth statistics, library additions and direct artwork fallback. |
 | `PLEX_TOKEN` | | The server owner's Plex token. Needed together with `PLEX_URL`. |
 | `TMDB_READ_TOKEN` | | One TMDB API Read Access Token for all viewers. Enables TMDB as the primary artwork source. |
 | `TMDB_API_KEY` | | Alternative TMDB v3 API key. The read token takes priority if both are set. |
@@ -192,8 +219,8 @@ Browser ──► Plex Re-View (Node, one container) ──► Tautulli API   (w
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.
 
 Good to know:
-- Stats are calculated from Tautulli's watch history, so they go back as far as Tautulli has been running. The year picker shows the last five years.
-- Answers are cached for 10 minutes (server records for 30). Admins can click **Refresh data from Tautulli** on the Admin page to clear the cache straight away.
+- The year picker shows the current year and four previous years. Each recap covers the history Tautulli recorded for that year.
+- Re-View caches viewing history for 10 minutes and server records for 30 minutes. Use **Admin → Refresh data** to clear the server caches immediately.
 - The first page load after a (re)start is slower, because a whole year of history is fetched once.
 - Plex Re-View only **reads** from Tautulli and Plex; it never changes anything.
 - Movies and TV shows only; music is not included.
@@ -201,8 +228,8 @@ Good to know:
 ### Privacy and security
 - Users sign in with Plex. Only accounts that exist in Tautulli (people you share your server with) get in; anyone else sees *"you're not on this server's guest list"*.
 - Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
-- Everyone signed in can see the leaderboard, including names, hours, favourite titles and taste twins.
-- The Data page shows **server totals only**, never per person, and counts **remote streams only**. Watching on your own home network doesn't count. If your Plex is hosted elsewhere (seedbox, Appbox), practically every stream is remote.
+- Everyone signed in can see active viewers’ names, watch time and top titles on the leaderboard. The transcode ranking includes viewers with at least five plays.
+- The Data page totals **remote bandwidth** across the server. Server records can include local viewing. The longest session shows the viewer’s name, title, duration and start time when available.
 - Sessions are signed cookies, valid for 30 days. Nothing is stored on disk.
 - Never commit your `.env` file. It's already in `.gitignore`.
 
@@ -221,17 +248,17 @@ Good to know:
 | Data page shows little or no data | Plex keeps bandwidth history for a limited time, and only remote streams count. |
 | A server record card is missing | That part couldn't be fetched (for example on an older Tautulli version). The other cards still work. |
 | Peak hours or days are off | Set `TZ` to your time zone. |
-| New plays don't show up yet | Data is cached for 10 minutes. Wait, or use **Refresh data from Tautulli** on the Admin page. |
+| New plays don't show up yet | Wait up to 10 minutes or choose **Admin → Refresh data**. |
 
 ## ❓ FAQ
 
-**Is the Data page per user?** No. It's the whole server's total of remote streams, split per year.
+**Is bandwidth shown per user?** The Data page shows the whole server’s remote traffic by year.
 
-**Does it work for previous years?** Yes, use the year picker on your Re-View, the leaderboard or the Admin page. It goes back as far as your Tautulli history does.
+**Does it work for previous years?** Yes. Use the year picker on My Re-View, Leaderboard or Admin to select the current year or any of the four previous years.
 
-**Can users see each other's stats?** On the leaderboard, yes: names, hours, top titles and transcode percentages. Someone's full Re-View is only visible to themselves and to admins.
+**Can users see each other’s stats?** All signed-in viewers can see the leaderboard and server records. Only the viewer and admins can open a full personal Re-View.
 
-**Do I need Plex Pass?** Only for the Data page and the "added this year" record. Everything else works without it.
+**Do I need Plex Pass?** The personal recap, leaderboard and Tautulli server records work without it. Plex bandwidth statistics require Plex Pass and the server owner’s token.
 
 **Can I change the port?** Set `PORT`, e.g. `PORT=8095`, and open `http://<host>:8095`.
 
