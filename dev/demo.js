@@ -133,5 +133,6 @@ spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))
     ...process.env, LISTEN_HOST: 'localhost', PORT: '8080', SESSION_SECRET: SECRET,
     TAUTULLI_URL: 'http://localhost:8181', TAUTULLI_API_KEY: crypto.randomUUID(),
     PLEX_URL: 'http://localhost:8181', PLEX_TOKEN: crypto.randomUUID(),
+    TMDB_READ_TOKEN: '', TMDB_API_KEY: '',
   },
 });

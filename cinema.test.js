@@ -8,13 +8,13 @@ import {buildWrapped} from './stats.js';
 const script = readFileSync(new URL('./public/cinema.js', import.meta.url), 'utf8');
 
 // Exercise the real page router and renderer without an account or an external server.
-async function page(hash, response) {
+async function page(hash, response, profile={}) {
   const events = {};
   const root = {
     querySelector: () => null, querySelectorAll: () => [],
     addEventListener: (name, fn) => { events[name] = fn; },
   };
-  const user = {id:'1', name:'Viewer', server:'Cinema', years:[2026,2025]};
+  const user = {id:'1', name:'Viewer', server:'Cinema', years:[2026,2025], ...profile};
   runInNewContext(script, {
     live: {connect: async () => user, load: async () => response},
     document: {getElementById: () => root, addEventListener() {}},
@@ -63,10 +63,30 @@ test('production home and scrolling chapters use the viewer’s Plex artwork', a
   const data = {...buildWrapped(rows,1,2026),user:{name:'Viewer'},elapsedDays:90};
   const {html,click} = await page('',data);
   assert.match(html(),/\/api\/img\?src=%2Flibrary%2Fmetadata%2F33%2Fart/);
+  assert.doesNotMatch(html(),/Homepage backdrops|backdrop rotation|Artwork credits/);
   assert.doesNotMatch(html(),/Switch demo viewer|Demo data|>Admin<|assets\/dunes/);
   await click('scroll');
   assert.match(html(),/First and last plays/);
   assert.match(html(),/Taste twin/);
   assert.match(html(),/1 of 90 days/);
   assert.match(html(),/%2Flibrary%2Fmetadata%2F33%2Fthumb/);
+});
+
+test('both hero images and chapter posters use the signed-in viewer’s references, even without Plex keys', async () => {
+  const base = {started:Date.parse('2026-03-01T10:00')/1000,platform:'TV'};
+  const rows = [1,2].flatMap(user_id => [
+    {...base,user_id,media_type:'episode',grandparent_title:'Series',full_title:'Series - S01E01',duration:3600},
+    {...base,user_id,media_type:'movie',title:'Film & Co',started:base.started+4000,duration:5400},
+  ]);
+  const data = {...buildWrapped(rows,1,2026,[],({type})=>'ref-'+type),user:{name:'Viewer'},elapsedDays:90};
+  const {html,click} = await page('',data,{tmdbEnabled:true});
+  assert.match(html(),/Most watched movie/);
+  assert.match(html(),/Show movie backdrop for Film &#38; Co/);
+  assert.match(html(),/Show TV show backdrop for Series/);
+  assert.match(html(),/Resume backdrop rotation/); // prefers-reduced-motion
+  assert.match(html(),/Artwork credits/);
+  for(const type of ['tv','movie']) assert.ok(html().includes('/api/img?ref=ref-'+type+'&#38;kind=art'));
+  await click('scroll');
+  for(const type of ['tv','movie']) assert.ok(html().includes('/api/img?ref=ref-'+type+'&#38;kind=thumb'));
+  assert.doesNotMatch(html(),/assets\/dunes|themoviedb\.org\/3/);
 });

@@ -15,4 +15,6 @@ services:
       TZ: ${TZ:-Europe/Amsterdam}
       PLEX_URL: ${PLEX_URL:-}
       PLEX_TOKEN: ${PLEX_TOKEN:-}
+      TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
       ADMIN_USERS: ${ADMIN_USERS:-}

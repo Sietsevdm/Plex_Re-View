@@ -6,36 +6,98 @@ const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate
 const dayNum = k => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
 const sum = rows => rows.reduce((s, r) => s + secs(r), 0);
 
-// Tautulli's history has no grandparent_thumb (an episode's "thumb" is its season poster), so the show poster
-// is addressed by the show's rating key; Plex serves /library/metadata/<key>/thumb as the current poster.
-const metadataThumb = key => /^\d+$/.test(key) ? `/library/metadata/${key}/thumb` : null;
-const showThumb = r => r.grandparent_thumb || metadataThumb(r.grandparent_rating_key) || r.thumb;
-const grand = r => ({ key: r.grandparent_rating_key || r.grandparent_title, title: r.grandparent_title, thumb: showThumb(r) });
-const movie = r => ({ key: r.rating_key || r.title, title: r.title, thumb: r.thumb || metadataThumb(r.rating_key), year: r.year });
+const plexThumbPath = /^\/library\/metadata\/(\d+)\/thumb(?:\/(\d+))?$/;
+export const plexArtPath = /^\/library\/metadata\/(\d+)\/art(?:\/(\d+))?$/;
+// Keep the public key unchanged, but never mix a title with a numeric ID, a
+// series with a movie, or two known release years when a rating key is absent.
+function titleInfo(kind, ratingKey, title, year) {
+  const identity = (ratingKey || ratingKey === 0)
+    ? `${kind}:id:${ratingKey}` : `${kind}:title:${year || ''}:${title}`;
+  return { kind, identity, key: ratingKey || title, title };
+}
+const grand = r => titleInfo('shows', r.grandparent_rating_key, r.grandparent_title, r.grandparent_year);
+const movie = r => ({ ...titleInfo('movies', r.rating_key, r.title, r.year), year: r.year });
 const media = r => r.media_type === 'episode' ? grand(r) : r.media_type === 'movie' ? movie(r) : null;
 
-export const plexArtPath = /^\/library\/metadata\/(\d+)\/art(?:\/\d+)?$/;
-function artwork(ratingKey, art, thumb) {
-  const id = /^\d+$/.test(ratingKey) ? String(ratingKey) : null;
-  const path = plexArtPath.exec(art);
-  if (path && (!id || path[1] === id)) return path[0];
-  const key = id || /^\/library\/metadata\/(\d+)\/thumb(?:\/\d+)?$/.exec(thumb)?.[1];
-  return key ? '/library/metadata/' + key + '/art' : null;
+function newest(current, candidate, id) {
+  if (!candidate || candidate[1] !== id) return current;
+  return !current || Number(candidate[2]) > Number(current[2] || 0) ? candidate : current;
 }
 
-function backdropFor(favorite, rows) {
-  if (!(favorite?.seconds > 0)) return null;
-  const { key, title, seconds } = favorite;
-  // The grouping key can be a title like "1917". Only trust IDs from the original metadata.
-  let art = null;
+function mediaGuid(row, show) {
+  const guids = show ? row.grandparent_guids : row.guids;
+  if (guids?.length) return guids;
+  if (!show) return row.guid;
+  // Only legacy episode GUIDs that include season and episode numbers after
+  // a series ID are safe to use when the series' own GUID isn't available.
+  const legacy = /^com\.plexapp\.agents\.(?:thetvdb|themoviedb):\/\/\d+\/\d+\/\d+(?:\?|$)/i;
+  return row.grandparent_guid || (legacy.test(row.guid) ? row.guid : null);
+}
+
+// History rows for the same title can have different artwork versions or no artwork.
+// Resolve them once so the rankings, bookends, twin and backdrops use the same images.
+function mediaLibrary(rows, register) {
+  const library = new Map();
   for (const r of rows) {
-    if (media(r).key !== key) continue;
-    art = r.media_type === 'episode'
-      ? artwork(r.grandparent_rating_key, r.grandparent_art, r.grandparent_thumb)
-      : artwork(r.rating_key, r.art, r.thumb);
-    if (art) break;
+    const item = media(r);
+    if (!item?.key) continue;
+    const { kind, identity, title } = item;
+    const show = kind === 'shows';
+    const image = library.get(identity) || {};
+    image.title ||= title;
+    image.year ||= (show ? r.grandparent_year : r.year) || null;
+    image.guid ||= mediaGuid(r, show) || null;
+    const ratingKey = show ? r.grandparent_rating_key : r.rating_key;
+    const thumb = plexThumbPath.exec(show ? r.grandparent_thumb : r.thumb);
+    const art = plexArtPath.exec(show ? r.grandparent_art : r.art);
+    // The grouping key can be a title like "1917". Only use IDs from Plex metadata.
+    if (!image.id) {
+      const id = /^\d+$/.test(ratingKey) ? String(ratingKey) : null;
+      image.id = [id, thumb?.[1], art?.[1]].find(key => key &&
+        (!show || (key !== String(r.rating_key) && key !== String(r.parent_rating_key))));
+    }
+    image.thumb = newest(image.thumb, thumb, image.id);
+    image.art = newest(image.art, art, image.id);
+    if (show) {
+      // Tautulli usually returns a season poster. Only use it as show art if the ID
+      // matches, or as the last available poster when the show itself has no ID.
+      const poster = plexThumbPath.exec(r.thumb);
+      image.thumb = newest(image.thumb, poster, image.id);
+      image.art = newest(image.art, plexArtPath.exec(r.art), image.id);
+      image.fallback ||= poster?.[0];
+    }
+    library.set(identity, image);
   }
-  return { title, seconds, art };
+  // Only register titles that make it onto the page. Repeated appearances share one reference.
+  function lookup(item) {
+    const image = library.get(item?.identity);
+    if (!image) return { thumb: null, art: null };
+    if (image.resolved) return image.resolved;
+    const { id, title, year, guid } = image;
+    const thumb = image.thumb?.[0] || (id ? `/library/metadata/${id}/thumb` : image.fallback || null);
+    const art = image.art?.[0] || (id ? `/library/metadata/${id}/art` : null);
+    const resolved = { thumb, art };
+    if (register && title) {
+      const type = item.kind === 'shows' ? 'tv' : 'movie';
+      resolved.artRef = register({ type, title, year, thumb, art, guid });
+    }
+    image.resolved = resolved;
+    return resolved;
+  }
+  function poster(item) {
+    const { art, ...fields } = lookup(item);
+    return fields;
+  }
+  function withPoster(item) {
+    const { kind, identity, ...fields } = item;
+    return { ...fields, ...poster(item) };
+  }
+  function backdropFor(favorite) {
+    if (!(favorite?.seconds > 0)) return null;
+    const { kind, title, seconds } = favorite;
+    return { kind, title, seconds, ...lookup(favorite) };
+  }
+  return { poster, withPoster, backdropFor };
 }
 
 function top(rows, keyFn, n = 5) {
@@ -43,11 +105,12 @@ function top(rows, keyFn, n = 5) {
   for (const r of rows) {
     const k = keyFn(r);
     if (!k?.key) continue;
-    const e = m.get(k.key) || { ...k, seconds: 0, plays: 0, viewers: new Set() };
+    const key = k.identity || k.key;
+    const e = m.get(key) || { ...k, seconds: 0, plays: 0, viewers: new Set() };
     e.seconds += secs(r);
     e.plays++;
     e.viewers.add(String(r.user_id));
-    m.set(k.key, e);
+    m.set(key, e);
   }
   return [...m.values()].sort((a, b) => b.seconds - a.seconds).slice(0, n).map(e => ({ ...e, viewers: e.viewers.size }));
 }
@@ -57,18 +120,17 @@ const isTranscode = r => r.transcode_decision === 'transcode';
 
 // The other viewer whose watch time overlaps most with yours: per shared title, the smaller of
 // both people's share of their own watch time, summed (1 = identical taste, 0 = nothing in common).
-function tasteTwin(rows, userId, byId) {
+function tasteTwin(rows, userId, byId, withPoster) {
   const profiles = new Map();
   for (const r of rows) {
     const k = media(r);
     if (!k?.key) continue;
     const id = String(r.user_id);
     const p = profiles.get(id) || { total: 0, titles: new Map(), name: r.friendly_name || r.user };
-    const t = p.titles.get(k.key) || { title: k.title, seconds: 0 };
-    t.thumb ||= k.thumb;
+    const t = p.titles.get(k.identity) || { ...k, seconds: 0 };
     t.seconds += secs(r);
     p.total += secs(r);
-    p.titles.set(k.key, t);
+    p.titles.set(k.identity, t);
     profiles.set(id, p);
   }
   const me = profiles.get(String(userId));
@@ -88,18 +150,20 @@ function tasteTwin(rows, userId, byId) {
   }
   if (!best) return null;
   const u = byId.get(best.id) || {};
-  const shared = best.shared.sort((a, b) => b.seconds - a.seconds).slice(0, 3);
+  const shared = best.shared.sort((a, b) => b.seconds - a.seconds).slice(0, 3).map(withPoster);
   return {
     name: u.friendly_name || u.username || best.name,
     thumb: u.user_thumb || u.thumb,
     match: Math.round(best.score * 100),
     shared: shared.map(t => t.title),
     sharedThumbs: shared.map(t => t.thumb || null),
+    ...(shared.some(t => 'artRef' in t) && { sharedRefs: shared.map(t => t.artRef ?? null) }),
   };
 }
 
-export function buildLeaderboard(allRows, year, users = []) {
+export function buildLeaderboard(allRows, year, users = [], register) {
   const rows = inYear(allRows, year);
+  const { withPoster } = mediaLibrary(rows, register);
   const byId = new Map(users.map(u => [String(u.user_id), u]));
   const months = Array(12).fill(0);
   for (const r of rows) months[when(r).getMonth()] += secs(r);
@@ -123,13 +187,13 @@ export function buildLeaderboard(allRows, year, users = []) {
     plays: rows.length,
     months,
     viewers,
-    shows: top(rows.filter(r => r.media_type === 'episode'), grand, 25),
-    movies: top(rows.filter(r => r.media_type === 'movie'), movie, 25),
+    shows: top(rows.filter(r => r.media_type === 'episode'), grand, 25).map(withPoster),
+    movies: top(rows.filter(r => r.media_type === 'movie'), movie, 25).map(withPoster),
     platforms: top(rows, r => ({ key: r.platform, title: r.platform }), 5),
   };
 }
 
-export function buildWrapped(allRows, userId, year, users = []) {
+export function buildWrapped(allRows, userId, year, users = [], register) {
   const rows = inYear(allRows, year);
   const mine = rows.filter(r => String(r.user_id) === String(userId));
 
@@ -159,28 +223,32 @@ export function buildWrapped(allRows, userId, year, users = []) {
   const bingeRows = mine.filter(r => dayKey(when(r)) === bingeDay);
   const episodes = mine.filter(r => r.media_type === 'episode');
   const movies = mine.filter(r => r.media_type === 'movie');
+  const { poster, withPoster, backdropFor } = mediaLibrary(mine, register);
   const topShows = top(episodes, grand), topMovies = top(movies, movie);
-  const backdrop = (topShows[0]?.seconds || 0) > (topMovies[0]?.seconds || 0)
-    ? backdropFor(topShows[0], episodes)
-    : backdropFor(topMovies[0], movies);
+  // A stable sort keeps movies first on a tie. Preserve the single-image field for older clients.
+  const backdrops = [backdropFor(topMovies[0]), backdropFor(topShows[0])]
+    .filter(Boolean).sort((a, b) => b.seconds - a.seconds);
+  const first = backdrops[0];
+  const backdrop = first ? { title: first.title, seconds: first.seconds, art: first.art } : null;
   const sorted = [...mine].sort((a, b) => when(a) - when(b));
-  const label = r => r && { title: r.full_title || r.title, at: r.started || r.date, thumb: media(r)?.thumb || null };
+  const label = r => r && { title: r.full_title || r.title, at: r.started || r.date, ...poster(media(r)) };
+  const bingeTop = top(bingeRows, r => media(r) || { key: r.grandparent_rating_key || r.grandparent_title, title: r.grandparent_title }, 1)[0];
 
   return {
     year,
     totalSeconds: sum(mine),
     plays: mine.length,
-    shows: { plays: episodes.length, seconds: sum(episodes), count: new Set(episodes.map(r => grand(r).key)).size, top: topShows },
-    movies: { plays: movies.length, seconds: sum(movies), top: topMovies },
-    backdrop,
+    shows: { plays: episodes.length, seconds: sum(episodes), count: new Set(episodes.map(r => grand(r).identity)).size, top: topShows.map(withPoster) },
+    movies: { plays: movies.length, seconds: sum(movies), top: topMovies.map(withPoster) },
+    backdrop, backdrops,
     hours, weekdays, months,
     activeDays: days.size,
     streak, streakEnd,
-    binge: bingeDay && { day: bingeDay, seconds: bingeSeconds, top: top(bingeRows, r => r.media_type === 'movie' ? movie(r) : grand(r), 1)[0] },
+    binge: bingeDay && { day: bingeDay, seconds: bingeSeconds, top: bingeTop && withPoster(bingeTop) },
     platforms: top(mine, r => ({ key: r.platform, title: r.platform }), 3),
     abandoned: movies.filter(r => Number(r.percent_complete) < 50).length,
     transcodes: mine.filter(isTranscode).length,
-    twin: tasteTwin(rows, userId, new Map(users.map(u => [String(u.user_id), u]))),
+    twin: tasteTwin(rows, userId, new Map(users.map(u => [String(u.user_id), u])), withPoster),
     first: label(sorted[0]),
     last: label(sorted.at(-1)),
     server: { rank: ranking.findIndex(([id]) => id === String(userId)) + 1, users: ranking.length, seconds: sum(rows) },
