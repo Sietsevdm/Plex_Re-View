@@ -6,6 +6,7 @@
   const demo = typeof sample === 'undefined' ? null : sample;
   const embedded = !!demo && window.parent !== window;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let motion = !reduced.matches;
   const theme = { accent:'#ffb31a', corners:9, display:'Condensed', animated:true };
   let account = demo?.me, payload, requestId = 0;
   const labels = {home:'My Re-View',leaderboard:'Leaderboard',data:'Data',admin:'Admin'};
@@ -381,7 +382,18 @@
       <span class="aside">${asStory?comment:pct(item.seconds,d[kind].seconds)+' of your '+(show?'TV':'movie')+' watch time'}</span></div>${cover(item)}`;
   }
   const wash = item => posterURL(item)?`<div class="wash"><img src="${esc(posterURL(item))}" alt=""></div>`:art();
-  const graveyardArt = {src:'assets/graveyard.jpg',alt:'A film reel and a half-buried videocassette lie beside a headstone carved with a play button.'};
+  const graveyardLevels = [
+    {max:0, name:'Daybreak', src:'assets/graveyard-empty.jpg',
+      alt:'Sunrise lights a silver reel and wildflowers in a clearing without a single grave.',aside:'The groundskeeper took the year off.'},
+    {max:4, name:'First plot', src:'assets/graveyard-lone.jpg',
+      alt:'One candle lights a solitary headstone and film reel at dusk.',aside:'Some films just don’t make the cut.'},
+    {max:14, name:'Moonlight', src:'assets/graveyard.jpg',
+      alt:'A film reel and a half-buried videocassette lie beside a headstone carved with a play button.',aside:'Life’s too short for bad movies.'},
+    {max:29, name:'Crowded', src:'assets/graveyard-crowded.jpg',
+      alt:'A raven watches over rows of headstones, old tapes and reels in the moonlight.',aside:'The groundskeeper’s working overtime.'},
+    {max:Infinity, name:'Full house', src:'assets/graveyard-overflow.jpg',
+      alt:'A cinema towers over a vast cemetery of abandoned films lit by hundreds of candles.',aside:'Your graveyard has its own cinema.'},
+  ].map((item,tier)=>({...item,motion:'graveyard',tier}));
   const transcodeLevels = [
     {max:20, name:'Relaxed', src:'assets/transcode-relaxed.jpg',
       alt:'A server with cool blue fans and a contented smile shrinks a strip of film.',aside:'The fans barely stirred.'},
@@ -393,15 +405,23 @@
       alt:'A sweating server with glowing fans turns a wide filmstrip into a smaller one.',aside:'The server fans send their regards.'},
     {max:100, name:'Overloaded', src:'assets/transcode-overloaded.jpg',
       alt:'Steam and sparks fly from a frantic server with red-hot fans.',aside:'Even the cooling fans could use a fan.'},
-  ];
+  ].map((item,tier)=>({...item,motion:'server',tier}));
   const number = (value,suffix='') => `<h1 class="display big"><span class="gold" data-number="${value}">${value}</span> ${suffix}</h1>`;
+  function illustratedScene(label,title,body,illustration,aside=illustration.aside){
+    const html=`<div>${kicker(label)}${title}<p>${body}</p><span class="aside">${aside}</span></div>`;
+    return {label,illustration,html};
+  }
+  function graveyardScene(count){
+    const illustration=graveyardLevels.find(level=>count<=level.max);
+    const body=count?'You stopped watching before the halfway point.':'You made it at least halfway through every movie you started.';
+    return illustratedScene('The graveyard',number(count,count===1?'movie':'movies'),body,illustration);
+  }
   function transcodeScene({transcodes,plays}){
     const rate=percentage(transcodes,plays);
     const illustration=transcodeLevels.find(level=>rate<=level.max);
-    const label='Transcode shame';
     const aside=transcodes?illustration.aside:'Your devices are a sysadmin’s dream.';
-    const html=`<div>${kicker(label)}${number(rate+'%')}<p>For ${fmt(transcodes)} of your ${many(plays,'play')}, the server converted video on the fly for your device.</p><span class="aside">${aside}</span></div>`;
-    return {label,illustration,html};
+    const body=`For ${fmt(transcodes)} of your ${many(plays,'play')}, the server converted video on the fly for your device.`;
+    return illustratedScene('Transcode shame',number(rate+'%'),body,illustration,aside);
   }
   function bingeTime(seconds){
     const minutes=Math.max(1,Math.round(seconds/60));
@@ -469,7 +489,7 @@
     const device = d.platforms[0];
     if(device) add('Trusty sidekick',big(esc(device.title)),pct(device.seconds,d.totalSeconds)+' of your watch time was on this device.',d.platforms.length>1?'Also on rotation · '+esc(d.platforms.slice(1).map(p=>p.title).join(' and ')):'');
     entries.push(transcodeScene(d));
-    if(d.abandoned) add('The graveyard',number(d.abandoned,d.abandoned===1?'movie':'movies'),'You stopped watching before the halfway point.','Life’s too short for bad movies.','',null,graveyardArt);
+    if(d.movies.plays) entries.push(graveyardScene(d.abandoned));
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
     if(d.twin) entries.push({label:'Taste twin',cover:sharedItem(d.twin,0),html:twinScene(d.twin)});
     const [main,...more] = personality(d);
@@ -480,21 +500,37 @@
     return entries;
   }
   function sceneFrame(s,live=false){
-    const illustration=s.illustration?`<div class="chapter-art"><img alt="${esc(s.illustration.alt)}" src="${demo?'':'/'}${esc(s.illustration.src)}" loading="lazy"></div>`:'';
+    const art=s.illustration;
+    const illustration=art?`<div class="chapter-art" data-motion="${art.motion}" data-tier="${art.tier}"><img alt="${esc(art.alt)}" src="${demo?'':'/'}${esc(art.src)}" loading="lazy"></div>`:'';
     const layout=illustration?' illustrated':s.poster?' withposter':'';
     return `${illustration?'':wash(s.cover)}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
   }
   const previewLabels={'Biggest binge':'Biggest binge','Transcode shame':'Transcode','The graveyard':'Graveyard'};
-  function transcodePreview(){
-    const level=transcodeLevels[state.index];
-    const scene=transcodeScene({plays:500,transcodes:(level.max-10)*5});
-    const choices=transcodeLevels.map((item,i)=>{
-      const range=(i?transcodeLevels[i-1].max+1:0)+'–'+item.max+'%';
-      return button('workload',`<img src="${item.src}" alt=""><span><b>${item.name}</b><small>${range}</small></span>`,'','',
-        `data-value="${i}" aria-pressed="${item===level}" aria-label="${item.name}, ${range}"`);
+  const artPreviews = {
+    'transcode-preview':{levels:transcodeLevels,label:'Share of plays transcoded',unit:'%',
+      scene:i=>transcodeScene({plays:500,transcodes:(transcodeLevels[i].max-10)*5})},
+    'graveyard-preview':{levels:graveyardLevels,label:'Movies abandoned',unit:' movies',
+      scene:i=>graveyardScene([0,1,8,23,42][i])},
+  };
+  const motionButton = () => button('motion','<span>Motion</span>',motion?'pause':'play','action minor',
+    `aria-label="Artwork motion" aria-pressed="${motion}"`);
+  function syncMotion(){
+    if(typeof chapterMotion==='function') chapterMotion(root,motion&&theme.animated&&(state.panel!=='story'||!paused));
+  }
+  function illustrationPreview(){
+    const {levels,label,unit,scene}=artPreviews[state.preview];
+    const choices=levels.map((item,i)=>{
+      const min=i?levels[i-1].max+1:0;
+      const range=item.max===Infinity?min+'+':item.max===min?String(min):min+'–'+item.max;
+      const text=unit==='%'?range+unit:range+'<span>'+unit+'</span>';
+      return button('workload',`<img src="${item.src}" alt=""><span><b>${item.name}</b><small>${text}</small></span>`,'','',
+        `data-value="${i}" aria-pressed="${i===state.index}" aria-label="${item.name}, ${range}${unit}"`);
     });
-    return `<section class="screen"><div class="between">${brand()}${button('home','Full preview','back','action minor')}</div>${sceneFrame(scene,true)}
-      <div class="workloads" role="group" aria-label="Share of plays transcoded">${choices.join('')}</div></section>`;
+    const server=state.preview==='transcode-preview';
+    return `<section class="screen art-preview"><div class="between">${brand()}<div class="row">
+      ${button('switchart',server?'Graveyard':'Server','refresh','action minor')}${motionButton()}${button('home','Full preview','back','action minor')}
+      </div></div>${sceneFrame(scene(state.index),true)}
+      <div class="workloads" role="group" aria-label="${label}">${choices.join('')}</div></section>`;
   }
   function playerScenes(d){
     const all=scenes(d);
@@ -523,7 +559,7 @@
   }
   function continuous(d){
     const sections=scenes(d);
-    return `<div class="continuous"><div class="between pad story-head">${brand()}<div class="row">${button('chapters','Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>
+    return `<div class="continuous"><div class="between pad story-head">${brand()}<div class="row">${motionButton()}${button('chapters','Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>
       ${sections.map((s,i)=>`<section class="screen" data-scene="${i}">${sceneFrame(s)}
         <div class="between"><small>${pad(i+1)} / ${sections.length}</small>${i<sections.length-1?round('advance','Next chapter','down','round',`data-value="${i+1}"`):button('back','Finish','check','action minor')}</div>
       </section>`).join('')}</div>`;
@@ -596,6 +632,7 @@
     paused=!paused;
     t.innerHTML=icon(paused?'play':'pause');
     t.setAttribute('aria-label',paused?'Play':'Pause');
+    syncMotion();
     timeline();
   }
   function countUp(scope=root){
@@ -643,6 +680,7 @@
     root.classList.toggle('rv-still',!theme.animated);
     if(!theme.animated&&!paused) togglePlay();
     if(!theme.animated) setRotation(false);
+    syncMotion();
     if(state.panel==='card') prepareCard();
   }
   function restore(saved){
@@ -661,6 +699,10 @@
     if(typeof s.rotate==='boolean') state.rotate=s.rotate && !reduced.matches;
     if(Object.hasOwn(boardTabs,s.board)) state.board=s.board;
     if(Number.isInteger(s.unit)&&units[s.unit]) state.unit=s.unit;
+    if(typeof s.motion==='boolean') motion=s.motion&&!reduced.matches;
+    if(Object.hasOwn(artPreviews,s.start)&&Object.hasOwn(artPreviews,s.preview)&&Number.isInteger(s.frame)&&artPreviews[s.preview].levels[s.frame]){
+      state.panel='workloads';state.preview=s.preview;state.index=s.frame;
+    }
     if((state.page==='home'||state.page==='user')&&wrapped()?.plays&&Number.isInteger(s.scene)){
       state.panel='story';
       state.highlights=root.dataset.start==='chapter-preview'&&s.highlights===true;
@@ -678,7 +720,15 @@
       modelContent.mostWatched=mostWatched(wrapped())?.title||null;
       modelContent.backdrop=features(wrapped()).find(x=>x.kind===state.feature)?.title||null;
     }
-    const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate};
+    const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate,motion};
+    if(state.panel==='workloads'){
+      const preview=artPreviews[state.preview];
+      modelContent.section=preview.label;
+      modelContent.illustration=preview.levels[state.index].name;
+      modelContent.motion=motion;
+      privateContent.preview=state.preview;
+      privateContent.frame=state.index;
+    }
     if(state.panel==='story'){
       const chapter=playerScenes(wrapped())[state.scene].label;
       modelContent.section=chapter;
@@ -697,7 +747,7 @@
     reveal.disconnect();
     const d=wrapped(), year=demo?.years[state.year];
     let body;
-    if(demo&&state.panel==='workloads') body=transcodePreview();
+    if(demo&&state.panel==='workloads') body=illustrationPreview();
     else if(state.panel==='profiles') body=profiles();
     else if(state.page==='logout') body=signedOut();
     else if(state.panel==='card') body=cardPage(d);
@@ -710,6 +760,7 @@
       body=header()+'<main>'+content+'</main>'+footer();
     }
     root.innerHTML=body;
+    syncMotion();
     scheduleRotation();
     bindCharts();
     if(state.panel==='scroll'){
@@ -821,7 +872,18 @@
     render({focus:delta>0?'[data-cmd=posternext]':'[data-cmd=posterprev]'});
   }
   document.addEventListener('visibilitychange',scheduleRotation);
-  reduced.addEventListener?.('change',e=>{if(e.matches) setRotation(false)});
+  function setMotion(on){
+    motion=on;
+    const control=$('[data-cmd=motion]');
+    if(control){
+      control.setAttribute('aria-pressed',String(motion));
+      control.querySelector('svg').outerHTML=icon(motion?'pause':'play');
+    }
+    syncMotion();
+  }
+  reduced.addEventListener?.('change',e=>{
+    if(e.matches){setRotation(false);setMotion(false)}
+  });
   root.addEventListener('error',e=>{
     const img=e.target;
     if(!img.matches?.('.photo img,.avatar img,.wash img,.cover img,.shot img,.chapter-art img')) return;
@@ -881,7 +943,16 @@
       menu.hidden=!menu.hidden;t.setAttribute('aria-expanded',String(!menu.hidden));return;
     }
     hideAccount();
-    if(demo&&cmd==='workload'&&state.panel==='workloads'&&transcodeLevels[value]){
+    if(cmd==='motion'){
+      setMotion(!motion);
+      return remember();
+    }
+    if(demo&&cmd==='switchart'&&state.panel==='workloads'){
+      state.preview=state.preview==='transcode-preview'?'graveyard-preview':'transcode-preview';
+      if(!embedded) window.history?.replaceState(null,'','#'+state.preview);
+      return render({animate:false,focus:'[data-cmd=switchart]'});
+    }
+    if(demo&&cmd==='workload'&&state.panel==='workloads'&&artPreviews[state.preview].levels[Number(value)]){
       state.index=Number(value);
       return render({animate:false,focus:`[data-cmd=workload][data-value="${state.index}"]`});
     }
@@ -1013,8 +1084,8 @@
   });
   function startPreview(slug){
     if(!slug) return;
-    if(slug==='transcode-preview'){
-      state={...defaults,panel:'workloads'};
+    if(Object.hasOwn(artPreviews,slug)){
+      state={...defaults,panel:'workloads',preview:slug};
       paused=true;elapsed=0;
       return;
     }

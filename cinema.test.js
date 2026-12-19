@@ -128,11 +128,25 @@ async function openTranscode({click,html}) {
   await click('goto',index);
 }
 
+const serverFiles = ['transcode-relaxed','transcode-balanced','transcode-mild','transcode','transcode-overloaded'];
+const graveyardFiles = ['graveyard-empty','graveyard-lone','graveyard','graveyard-crowded','graveyard-overflow'];
+
+function assertMotionFrame(html,kind,files,src,image) {
+  const tier = files.findIndex(file => src.endsWith('/'+file+'.jpg'));
+  assert.notEqual(tier,-1,src);
+  const frames = [...html.matchAll(/<div class="chapter-art" data-motion="([^"]+)" data-tier="(\d+)">([\s\S]*?)<\/div>/g)]
+    .filter(match => match[1]===kind);
+  assert.equal(frames.length,1,`Expected one ${kind} motion frame`);
+  assert.equal(Number(frames[0][2]),tier,`Wrong motion tier for ${src}`);
+  assert.deepEqual(frames[0][3].match(/<img [^>]*>/g),[image]);
+}
+
 function assertTranscode(html,percent,src) {
   const images = html.match(/<img [^>]*src="\/?assets\/transcode[^"]*\.jpg"[^>]*>/g) ?? [];
   assert.equal(images.length,1,`Expected one server illustration at ${percent}%`);
   assert.match(images[0],/alt="[^"]+"/);
   assert.ok(images[0].includes(`src="${src}"`),`Expected ${src} at ${percent}%, saw ${images[0]}`);
+  assertMotionFrame(html,'server',serverFiles,src,images[0]);
   assert.ok(html.includes(`data-number="${percent}%">${percent}%</span>`));
 }
 
@@ -162,29 +176,68 @@ test('the transcode illustration follows the rounded percentage in both player a
   }
 });
 
-test('direct play keeps the sysadmin message and only abandoned movies get a graveyard', async () => {
+function assertGraveyard(html,count,src) {
+  const images = html.match(/<img [^>]*src="\/?assets\/graveyard[^"]*\.jpg"[^>]*>/g) ?? [];
+  assert.equal(images.length,1,`Expected one graveyard illustration for ${count} abandoned movies`);
+  assert.match(images[0],/alt="[^"]+"/);
+  assert.ok(images[0].includes(`src="${src}"`),`Expected ${src}, saw ${images[0]}`);
+  assertMotionFrame(html,'graveyard',graveyardFiles,src,images[0]);
+  const unit = count===1?'movie':'movies';
+  assert.ok(html.includes(`data-number="${count}">${count}</span> ${unit}</h1>`),`Expected ${count} ${unit}`);
+  if(count===0) assert.doesNotMatch(html,/You stopped watching before|Life’s too short for bad movies/);
+}
+
+test('the graveyard follows the number of abandoned movies in both player and scrolling modes', async () => {
+  const cases = [
+    [0,'graveyard-empty'],
+    [1,'graveyard-lone'], [4,'graveyard-lone'],
+    [5,'graveyard'], [14,'graveyard'],
+    [15,'graveyard-crowded'], [29,'graveyard-crowded'],
+    [30,'graveyard-overflow'], [42,'graveyard-overflow'],
+  ];
+  const data = recap(2);
+  for (const [abandoned,file] of cases) {
+    const view = await page('',{...data,abandoned});
+    const src = '/assets/'+file+'.jpg';
+    await view.click('scroll');
+    assertGraveyard(view.html(),abandoned,src);
+    await openTranscode(view);
+    await view.click('next');
+    assertGraveyard(view.html(),abandoned,src);
+  }
+});
+
+test('a viewer with no plays gets the empty year page, not a graveyard recap', async () => {
+  const {html} = await page('',recap(0));
+  assert.match(html(),/No plays<br>in 2026/);
+  assert.doesNotMatch(html(),/data-cmd="play"|The graveyard|graveyard.*\.jpg/);
+});
+
+test('direct play keeps the sysadmin message and TV-only viewers skip the graveyard', async () => {
   const direct = await page('',recap(1));
   await direct.click('scroll');
   assert.match(direct.html(),/Your devices are a sysadmin’s dream\./);
-  assert.doesNotMatch(direct.html(),/graveyard\.jpg|The graveyard/);
+  assert.doesNotMatch(direct.html(),/The graveyard|graveyard[^"]*\.jpg/);
+  await openTranscode(direct);
+  assert.doesNotMatch(direct.html(),/aria-label="The graveyard"/);
 
   const {html,click} = await page('',{...recap(2),transcodes:1});
   await click('scroll');
   assertTranscode(html(),50,'/assets/transcode-mild.jpg');
-  assert.match(html(),/<img alt="A film reel [^"]+" src="\/assets\/graveyard\.jpg"/);
-  assert.match(html(),/data-number="1">1<\/span> movie<\/h1>/);
   await openTranscode({html,click});
   assertTranscode(html(),50,'/assets/transcode-mild.jpg');
-  await click('next');
-  assert.match(html(),/src="\/assets\/graveyard\.jpg"/);
 });
 
+function loadSample() {
+  return runInNewContext(readFileSync(new URL('./dev/cinema/sample.js',import.meta.url),'utf8')+'\nsample');
+}
+
 test('the demo workload picker shows all five frames without changing the viewer’s history', async () => {
-  const sample = runInNewContext(readFileSync(new URL('./dev/cinema/sample.js',import.meta.url),'utf8')+'\nsample');
+  const sample = loadSample();
   const {html,click} = await page('#transcode-preview',null,{},sample);
   const viewer = sample.years[2026].stories[sample.me.id];
   const before = viewer.transcodes;
-  for (const [i,file] of ['transcode-relaxed','transcode-balanced','transcode-mild','transcode','transcode-overloaded'].entries()) {
+  for (const [i,file] of serverFiles.entries()) {
     await click('workload',String(i));
     assertTranscode(html().split('<div class="workloads"')[0],10+20*i,'assets/'+file+'.jpg');
     assert.ok(html().includes(`data-value="${i}" aria-pressed="true"`));
@@ -192,13 +245,56 @@ test('the demo workload picker shows all five frames without changing the viewer
   assert.equal(viewer.transcodes,before);
 });
 
+test('the graveyard preview picker shows five example counts without changing the viewer’s history', async () => {
+  const sample = loadSample();
+  const before = JSON.stringify(sample);
+  const {html,click} = await page('#graveyard-preview',null,{},sample);
+  const counts = [0,1,8,23,42];
+  for (const [i,count] of counts.entries()) {
+    await click('workload',String(i));
+    const [scene,picker] = html().split('<div class="workloads"');
+    assertGraveyard(scene,count,'assets/'+graveyardFiles[i]+'.jpg');
+    assert.equal(picker.match(/data-cmd="workload"/g)?.length,5);
+    assert.equal(picker.match(/aria-pressed="true"/g)?.length,1);
+    assert.ok(picker.includes(`data-value="${i}" aria-pressed="true"`));
+    assert.ok(JSON.stringify(sample)===before,'The picker must leave the sample history unchanged');
+  }
+});
+
+test('with reduced motion, preview art starts still and switching sets preserves tier and playback preference', async () => {
+  for (const start of ['#transcode-preview','#graveyard-preview']) {
+    const {html,click} = await page(start,null,{},loadSample());
+    const startsOnServer = start==='#transcode-preview';
+    const motionButton = () => html().match(/<button [^>]*data-cmd="motion"[^>]*>/)?.[0];
+    assert.match(motionButton(),/aria-pressed="false"/);
+    function check(onServer,playing) {
+      const [scene,picker] = html().split('<div class="workloads"');
+      if(onServer) assertTranscode(scene,70,'assets/transcode.jpg');
+      else assertGraveyard(scene,23,'assets/graveyard-crowded.jpg');
+      assert.match(picker,/data-value="3" aria-pressed="true"/);
+      assert.match(html(),/<button [^>]*data-cmd="switchart"/);
+      assert.ok(motionButton().includes(`aria-pressed="${playing}"`),`Expected motion ${playing} for ${start}`);
+    }
+    await click('workload','3');
+    check(startsOnServer,false);
+    await click('motion');
+    await click('switchart');
+    check(!startsOnServer,true);
+    await click('switchart');
+    check(startsOnServer,true);
+    await click('motion');
+    await click('switchart');
+    check(!startsOnServer,false);
+  }
+});
+
 test('the chapter preview uses local posters and relative illustration URLs', async () => {
-  const sample = runInNewContext(readFileSync(new URL('./dev/cinema/sample.js',import.meta.url),'utf8')+'\nsample');
+  const sample = loadSample();
   const {html,click} = await page('#chapter-preview',null,{},sample);
   assert.match(html(),/“Just one more,” you said\. Several times\./);
   for(const name of ['matrix','parasite','interstellar']) assert.ok(html().includes('src="assets/'+name+'.jpg"'));
   await click('next');
   assertTranscode(html(),18,'assets/transcode-relaxed.jpg');
   await click('next');
-  assert.match(html(),/src="assets\/graveyard\.jpg"/);
+  assertGraveyard(html(),23,'assets/graveyard-crowded.jpg');
 });

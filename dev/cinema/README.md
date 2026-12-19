@@ -4,6 +4,8 @@ From the repository root, run `node dev/cinema/preview.js` and open [the preview
 
 ## Try the design
 
+- Switch between **Server** and **Graveyard** at the same level. Use **Motion** to compare each scene with the still artwork. Pausing playback also pauses the effects. In scrolling mode, only visible illustrations animate. If your device requests reduced motion, animations start turned off.
+- Compare [all five graveyard scenes](http://127.0.0.1:41827/#graveyard-preview). Choose a count to see the cemetery fill up. The recap uses the number of movie plays stopped before halfway, with an empty clearing at zero. Viewers who only watched TV skip the chapter.
 - Compare [all five transcode illustrations](http://127.0.0.1:41827/#transcode-preview). Choose a range to preview how the chapter looks when that share of 500 sample plays requires transcoding. The regular recap chooses the artwork automatically.
 - Choose **Play Re-View** for a chapter-by-chapter recap. Use the arrow keys to navigate or choose **Chapters → Scroll through** for continuous reading. Reduced motion starts the player paused.
 - Select a poster, switch between shows and movies, or expand the sections under **Explore your year**. Compare 2026 with 2025 using the year picker. Earlier years have no plays in the sample.
