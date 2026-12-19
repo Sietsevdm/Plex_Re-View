@@ -82,15 +82,28 @@ async function app(t, { history = rows, respond } = {}) {
 const image = (ref, kind = 'thumb') => '/api/img?' + new URLSearchParams({ ref, kind });
 const recap = '/api/wrapped?year=2025';
 
-test('real chapter routes serve the graveyard and five transcode illustrations without exposing demo posters', async t => {
+test('the app loads the atmosphere script before the chapter player', async t => {
   const { get, responses } = await app(t);
-  for (const img of ['graveyard', 'transcode-relaxed', 'transcode-balanced', 'transcode-mild', 'transcode', 'transcode-overloaded']) {
+  const html = (await get('/', null)).toString();
+  assert.match(html, /src="\/atmosphere\.js"[\s\S]+src="\/cinema\.js"/);
+  const script = await get('/atmosphere.js', null);
+  assert.match(responses.get('/atmosphere.js').get('content-type'), /^text\/javascript/);
+  assert.ok(script.length > 0);
+});
+
+test('real chapter routes serve five graveyard and five transcode illustrations without exposing demo posters', async t => {
+  const { get, responses } = await app(t);
+  for (const img of [
+    'graveyard-empty', 'graveyard-lone', 'graveyard', 'graveyard-crowded', 'graveyard-overflow',
+    'transcode-relaxed', 'transcode-balanced', 'transcode-mild', 'transcode', 'transcode-overloaded',
+  ]) {
     const path = '/assets/' + img + '.jpg';
     const bytes = await get(path, null);
     assert.equal(responses.get(path).get('content-type'), 'image/jpeg');
     assert.equal(bytes.subarray(0, 3).toString('hex'), 'ffd8ff');
   }
   await get('/assets/parasite.jpg', null, 404);
+  await get('/assets/graveyard-extra.jpg', null, 404);
   await get('/assets/transcode-extra.jpg', null, 404);
 });
 

@@ -1,0 +1,357 @@
+// Transparent, silent effects over the original stills. All anchors use a 768 × 512 frame.
+const chapterMotion = (() => {
+  'use strict';
+  const {sin,cos,PI}=Math, turn=PI*2;
+  const fraction=x=>x-Math.floor(x);
+  const seed=i=>fraction(sin(i*12.9898+7.13)*43758.5453);
+  const pulse=x=>.5+.5*sin(x);
+  const cache=new Map();
+  function texture(key,size,paint){
+    if(!cache.has(key)){
+      const buffer=document.createElement('canvas');
+      buffer.width=buffer.height=size;
+      const ctx=buffer.getContext('2d');
+      if(!ctx) return null;
+      paint(ctx,size);
+      cache.set(key,buffer);
+    }
+    return cache.get(key);
+  }
+
+  // Cache the light falloff and irregular vapor shapes. No per-frame pixel processing.
+  function glow(c,x,y,rx,ry,color,opacity){
+    if(opacity<=0) return;
+    const sprite=texture(color,96,(p,s)=>{
+      const r=s/2, g=p.createRadialGradient(r,r,0,r,r,r);
+      g.addColorStop(0,color);
+      g.addColorStop(.28,color+'9c');
+      g.addColorStop(.65,color+'2a');
+      g.addColorStop(1,color+'00');
+      p.fillStyle=g;
+      p.fillRect(0,0,s,s);
+    });
+    c.globalAlpha=Math.min(1,opacity);
+    c.drawImage(sprite,x-rx,y-ry,2*rx,2*ry);
+    c.globalAlpha=1;
+  }
+  function vapor(c,x,y,w,h,angle,alpha,warm=false){
+    const cloud=texture(warm?'steam':'mist',128,(p,s)=>{
+      const pixels=p.createImageData(s,s);
+      for(let y=0;y<s;y++) for(let x=0;x<s;x++){
+        const i=(y*s+x)*4;
+        const edge=Math.max(0,1-((x-64)**2+(y-64)**2)/4096);
+        if(!edge) continue;
+        let density=0;
+        for(let size=32;size>=2;size/=2){
+          const u=x/size, v=y/size, a=fraction(u), b=fraction(v);
+          const k=Math.floor(u)+Math.floor(v)*137+size*101;
+          density+=((1-b)*((1-a)*seed(k)+a*seed(k+1))
+            +b*((1-a)*seed(k+137)+a*seed(k+138))-.43)*Math.sqrt(size/32);
+        }
+        pixels.data[i]=warm?255:154;
+        pixels.data[i+1]=warm?236:195;
+        pixels.data[i+2]=warm?217:223;
+        pixels.data[i+3]=Math.max(0,density)*edge*edge*430;
+      }
+      p.putImageData(pixels,0,0);
+    });
+    c.save();
+    c.translate(x,y);
+    c.rotate(angle);
+    c.globalAlpha=alpha;
+    c.drawImage(cloud,-w/2,-h/2,w,h);
+    c.restore();
+  }
+
+  const fanColors=['#45dfff','#31ff92','#ffb920','#ff6513','#ff3025'];
+  // Curved moving blades, a stationary hub and a second, fixed grille in front.
+  function fan(c,x,y,t,tier){
+    const color=fanColors[tier];
+    const rotor=texture('rotor'+tier,216,p=>{
+      p.translate(108,108);
+      p.scale(2,2);
+      const shading=p.createRadialGradient(0,0,11,0,0,49);
+      shading.addColorStop(0,'#00000000');
+      shading.addColorStop(.23,'#06080bda');
+      shading.addColorStop(.83,'#06080bb0');
+      shading.addColorStop(1,'#00000000');
+      p.fillStyle=shading;
+      p.fillRect(-50,-50,100,100);
+      const metal=p.createLinearGradient(-7,-12,10,-46);
+      metal.addColorStop(0,color+'22');
+      metal.addColorStop(.62,color);
+      metal.addColorStop(1,color+'00');
+      p.fillStyle=metal;
+      for(let i=0;i<6;i++){
+        p.beginPath();
+        p.moveTo(-7,-13);
+        p.bezierCurveTo(-22,-29,-9,-48,14,-46);
+        p.quadraticCurveTo(23,-44,27,-36);
+        p.bezierCurveTo(2,-39,8,-17,0,-14);
+        p.closePath();
+        p.fill();
+        p.rotate(turn/6);
+      }
+    });
+    const grid=texture('grid',216,p=>{
+      p.translate(108,108);
+      p.scale(2,2);
+      p.beginPath();
+      p.arc(0,0,45,0,turn);
+      p.clip();
+      p.beginPath();
+      for(let i=-8;i<=8;i++) for(let j=-7;j<=7;j++){
+        const dx=i*6.6, dy=(j+(i&1)*.5)*7.62;
+        p.moveTo(dx+4.4,dy);
+        for(let k=1;k<=6;k++) p.lineTo(dx+4.4*cos(k*PI/3),dy+4.4*sin(k*PI/3));
+      }
+      p.strokeStyle='#090c0e';
+      p.lineWidth=1.05;
+      p.stroke();
+    });
+    const speed=[.21,.52,.9,1.35,1.85][tier];
+    c.save();
+    c.translate(x,y);
+    c.save();
+    c.rotate(turn*speed*t+x);
+    c.globalAlpha=[.55,.88,.86,.75,.63][tier];
+    c.drawImage(rotor,-54,-54,108,108);
+    c.restore();
+    c.globalAlpha=.68;
+    c.drawImage(grid,-54,-54,108,108);
+    c.restore();
+    const brightness=pulse(t*(1.9+tier)+x*.04);
+    glow(c,x,y,72,65,color,.035+brightness*.11);
+    glow(c,x,453,41,108,color,.04+brightness*.16);
+  }
+
+  function server(c,t,tier){
+    const color=fanColors[tier];
+    fan(c,364,272,t,tier);
+    fan(c,509,272,t,tier);
+    // Drive activity and corresponding reflections on the floor.
+    for(let i=0;i<6;i++){
+      const x=[363,458,559][i%3], y=(i<3?350:385)+i%3*2;
+      const activity=pulse(t*(3+tier*2)+i*2.7+sin(t*3+i))**3;
+      glow(c,x,y,12,11,'#06090c',.9*activity);
+      glow(c,x,y,15,12,tier?color:'#ffbb32',.55*(1-activity));
+      glow(c,x,450+i*4,5,50,tier?color:'#ffbb32',.22*(1-activity));
+    }
+    // Light runs along the curved film path, wide on input and narrow on output.
+    const film=fraction(t*(.27+.11*tier));
+    glow(c,film*275,268-13*sin(film*turn),43,35,'#ffc252',.42*sin(film*PI));
+    glow(c,616+120*film,290-5*sin(film*turn),20,9,'#ffb32d',.56*sin(film*PI));
+    glow(c,445,173,134,42,color,.025+.075*pulse(t*2.2));
+    if(tier===1||tier===2){
+      const blink=Math.max(0,1-Math.abs(t%4.7-2.6)/.13);
+      if(blink){
+        for(const x of (tier===1?[390,501]:[397,500])){
+          c.save();
+          c.translate(x,tier===1?176:179);
+          // Close the lids towards the center, leaving a luminous slit.
+          const gap=21*(1-blink);
+          c.beginPath();
+          c.arc(0,0,23,0,turn);
+          c.clip();
+          c.fillStyle=tier===1?'#03110c':'#170d05';
+          c.fillRect(-23,-23,46,23-gap);
+          c.fillRect(-23,gap,46,23-gap);
+          glow(c,0,0,22,3,color,blink);
+          c.restore();
+        }
+      }
+    }
+    if(tier>=2){
+      const drop=tier===2?[561,159]:[552,210];
+      glow(c,drop[0]-5,drop[1]-10+18*pulse(t*2.6),3,6,'#c4f6ff',pulse(t*3.1)**3);
+    }
+    if(tier<3) return;
+    // Successive curls climb out of each vent, cooling and dispersing as they rise.
+    for(const x of [386,530]){
+      glow(c,x,113,49,12,color,(tier===4 ? .65:.27)*pulse(t*5+x));
+      for(let i=0;i<14;i++){
+        const age=fraction(i/14+t*(tier===4 ? .73:.51));
+        const drift=age*(25+16*sin(t*3-age*8+x));
+        vapor(c,x+drift+9*sin(i),115-139*age,36+114*age,53+83*age,
+          age*3+sin(i),(.36+.08*(tier-3))*sin(PI*age),true);
+      }
+    }
+    if(tier!==4) return;
+    for(let i=0;i<34;i++){
+      const age=fraction(t*(1.05+seed(i)*.67)+seed(i+53));
+      const vx=seed(i+12)*175-87, vy=98+seed(i+38)*155;
+      const x=(i%2?386:530)+vx*age, y=113-vy*age+67*age*age;
+      const intensity=sin(age*PI);
+      glow(c,x,y,5,5,'#ff6316',intensity);
+      c.strokeStyle='#ffcb53';
+      c.lineWidth=1.3;
+      c.globalAlpha=intensity;
+      c.beginPath();c.moveTo(x,y);c.lineTo(x-vx*.036,y+(vy-134*age)*.036);c.stroke();
+      c.globalAlpha=1;
+    }
+  }
+
+  // Position each flame at the wick painted into its own photograph.
+  const candles=[
+    [],
+    [[442,345,1]],
+    [[316,353,.77],[359,332,1.08],[638,401,1.15]],
+    [[269,383,.54],[291,336,.43],[316,314,.61],[327,306,.67],[356,282,.45],
+     [437,304,.57],[451,287,.74],[464,289,.8],[597,337,.8],[607,346,.68],
+     [618,342,.65],[597,412,.92],[572,431,.43],[720,358,.68],[464,406,.43],[333,244,.46],[220,244,.36]],
+    [[490,413,.72],[476,423,.47],[583,437,.61],[659,467,.81],[368,317,.38],
+     [491,259,.32],[563,270,.41],[398,262,.38],[316,385,.33],[422,373,.36],[651,376,.32],[704,365,.35]],
+  ];
+  function flame(c,x,y,size,t){
+    const phase=t+x*.73;
+    const wind=sin(phase*6)+.6*sin(phase*11.3);
+    const strength=.7+.18*sin(phase*9.4)+.09*sin(phase*18)+.08*sin(phase*3.2);
+    glow(c,x,y,73*size,63*size,'#ff9120',.45*strength);
+    glow(c,x,y-5*size,22*size,33*size,'#ffad31',strength);
+    c.save();
+    c.translate(x,y);
+    c.scale(size,size);
+    c.fillStyle='#ffface';
+    c.beginPath();c.moveTo(0,1);
+    c.quadraticCurveTo(-5,-1,wind*3,-16*strength);
+    c.quadraticCurveTo(5,-2,0,1);c.fill();
+    c.restore();
+  }
+
+  function graveyard(c,t,tier){
+    const day=tier===0;
+    const breeze=sin(t*.72);
+    if(day){
+      glow(c,675,109,166,126,'#ffe7a2',.21+.21*pulse(t*1.35));
+      // Dust hangs in the shaft of sunlight between the branches and the reel.
+      c.save();
+      c.translate(670,108);c.rotate(-.43);
+      for(let i=0;i<5;i++){
+        c.rotate(-.054);
+        glow(c,-165,5*breeze,205,8+5*sin(i),'#ffe7a4',.09+.085*sin(t*1.7+i));
+      }
+      c.restore();
+      glow(c,639+12*breeze,171+10*breeze,16,12,'#fff6ce',pulse(t*2.7)**5);
+    }else{
+      // Haze in the distance travels more slowly than the low foreground mist.
+      for(let i=0;i<9;i++){
+        const age=fraction(i*.618+t*(i<6 ? .032:.055));
+        const horizon=[0,253,278,219,330][tier];
+        vapor(c,age*900-80,(i<6?horizon:434)+24*sin(i*3+t*.59),330,95+27*sin(i),
+          .1*sin(i+t*.25),(.26+.12*sin(t+i))*sin(PI*age));
+      }
+      if(tier===2||tier===3){
+        const [x,y]=tier===2?[670,45]:[600,68];
+        glow(c,x,y,127,108,'#d7f0ff',.1+.2*pulse(t*.9));
+        vapor(c,x+118*sin(t*.4),y+9*breeze,210,63,-.19,.47);
+      }
+      if(tier===1){
+        // Tumbling autumn leaves catch the last light against the grass.
+        for(let i=0;i<7;i++){
+          const a=fraction(t/(7+seed(i)*3)+i/7);
+          const x=171+seed(i)*316+132*a+20*sin(i+15*a);
+          const y=86+285*a+7*sin(23*a+i);
+          c.save();
+          c.translate(x,y);c.rotate(6*a+sin(17*a+i));
+          c.scale(.45+.54*sin(13*a+i),1);
+          c.globalAlpha=sin(a*PI)*.88;c.fillStyle=i%2?'#ab5925':'#e69b45';
+          c.beginPath();c.moveTo(0,-6);c.quadraticCurveTo(-7,1,1,6);
+          c.quadraticCurveTo(6,0,0,-6);c.fill();c.restore();
+        }
+      }
+      for(const [x,y,size] of candles[tier]) flame(c,x,y,size,t);
+    }
+    if(tier===4){
+      // A slow chase around the marquee and distant thunder behind the roof.
+      for(let i=0;i<24;i++){
+        const u=i/23, x=454+137*u;
+        const light=.2+.8*pulse(i*.87-t*5)**3;
+        for(const y of [177-7*u,207-13*u]) glow(c,x,y-8*sin(PI*u),4,4,'#ffe59c',light);
+      }
+      const storm=Math.exp(-(((t%6.8-2.7)/.34)**2));
+      glow(c,414,82,147,120,'#c7e6ff',storm*.53);
+      glow(c,406,105,66,100,'#e1f3ff',storm*.39);
+      glow(c,532,87,42,37,'#ffac29',.16+.2*pulse(t*1.8));
+      for(let i=0;i<120;i++){
+        const y=fraction(seed(i)+t*(.56+.56*seed(i+53)))*554-20;
+        const x=seed(i+97)*865-80-y*.18;
+        c.strokeStyle='rgba(200,225,249,.19)';
+        c.lineWidth=.55+seed(i+21)*.55;
+        c.beginPath();c.moveTo(x,y);c.lineTo(x-1.6,y+9);c.stroke();
+      }
+    }else{
+      for(let i=0;i<(day?74:25);i++){
+        const a=fraction(seed(i)+t*(.066+.084*seed(i+87)));
+        const x=148+seed(i+2)*554+31*sin(i+t*.78)+a*47;
+        const y=(day?382:439)-(day?273:192)*a+26*sin(i*3.17+t);
+        const b=sin(PI*a)*pulse(t*(1+seed(i))+i*3)**2;
+        const r=.7+seed(i+14)*2.1;
+        glow(c,x,y,r*3,r*3,'#ffbf45',b*.49);
+        glow(c,x,y,r,r,'#fff1a4',b);
+      }
+    }
+  }
+
+  // One clock for the visible illustrations. Stop when offscreen, paused or in a hidden tab.
+  let observer, frame=0, last=0;
+  const visible=new Map();
+  function tick(now){
+    frame=0;
+    if(document.hidden) return;
+    if(now-last>=1000/30-1){
+      last=now;
+      for(const [layer,draw] of visible){
+        if(!layer.isConnected) visible.delete(layer);
+        else draw(now/1000);
+      }
+    }
+    if(visible.size) frame=requestAnimationFrame(tick);
+  }
+  function wake(){
+    if(!frame&&visible.size&&!document.hidden) frame=requestAnimationFrame(tick);
+  }
+  document.addEventListener('visibilitychange',wake);
+  function mount(layer){
+    const canvas=document.createElement('canvas');
+    const scale=layer.clientWidth>768?1.5:1;
+    canvas.width=768*scale;canvas.height=512*scale;
+    canvas.setAttribute('aria-hidden','true');
+    const c=canvas.getContext('2d');
+    if(!c) return;
+    c.scale(scale,scale);
+    const paint=layer.dataset.motion==='server'?server:graveyard;
+    const tier=Number(layer.dataset.tier);
+    layer.append(canvas);
+    visible.set(layer,t=>{
+      c.clearRect(0,0,768,512);
+      paint(c,t,tier);
+    });
+    wake();
+  }
+  return (root,enabled)=>{
+    observer?.disconnect();
+    observer=null;
+    visible.clear();
+    cancelAnimationFrame(frame);
+    frame=0;
+    for(const canvas of root.querySelectorAll('.chapter-art canvas')) canvas.remove();
+    if(!enabled) return;
+    const layers=root.querySelectorAll('.chapter-art[data-motion]');
+    if(!layers.length) return;
+    observer=new IntersectionObserver((entries,source)=>{
+      if(source!==observer) return;
+      for(const {target,isIntersecting} of entries){
+        const img=target.querySelector('img');
+        img.onload=null;
+        if(!isIntersecting||!target.isConnected){
+          visible.delete(target);
+          target.querySelector('canvas')?.remove();
+        }else if(!visible.has(target)){
+          if(img.naturalWidth) mount(target);
+          else img.onload=()=>{if(source===observer&&target.isConnected) mount(target)};
+        }
+      }
+    });
+    for(const layer of layers) observer.observe(layer);
+  };
+})();

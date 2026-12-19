@@ -34,7 +34,7 @@
     @container cinema (max-width: 530px){
       #rv-cinema .workloads{
         & img{aspect-ratio:1}
-        & b{display:none}
+        & b,& small span{display:none}
         & small{font-size:clamp(10px,2.8cqw,12px);letter-spacing:-.04em}
       }
     }
@@ -44,6 +44,7 @@
   <div id="rv-cinema" aria-label="Plex Re-View"></div>
   <script src="sample.js"></script>
   <script src="card.js"></script>
+  <script src="atmosphere.js"></script>
   <script src="cinema.js"></script>
 </body>
 </html>

@@ -306,6 +306,8 @@
     mask-image:linear-gradient(90deg,transparent 1%,#0003 21%,#000 37%,#000 94%,transparent 100%),
       linear-gradient(0deg,transparent,#000 22%,#000 84%,transparent);mask-composite:intersect
   }
+  & .chapter-art canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  & [data-cmd=motion][aria-pressed=true] svg{color:var(--gold)}
   & .illustrated>div:last-child{width:45%;text-shadow:0 1px 18px #090a0bd9}
   & .illustrated .big{font-size:clamp(58px,8.7cqw,130px)}
   & .illustrated p{max-width:32ch;text-wrap:pretty}
@@ -393,6 +395,9 @@
 }
 @container cinema (max-width: 705px) {
   #rv-cinema {
+    & .art-preview .row [data-cmd=home],& .story-head [data-cmd=motion] span{display:none}
+    & .art-preview .row{gap:6px}
+    & .art-preview .minor,& .story-head [data-cmd=motion]{min-height:40px;padding-inline:10px}
     & .scene .bookends,& .grid2:has(.play-card){grid-template-columns:1fr}
     & .box.play-card{padding:10px;gap:17px}
     & .play-card .cover{width:clamp(75px,18cqw,96px);border-radius:6px}
@@ -554,6 +559,7 @@
 }
 @container cinema (max-width: 355px) {
   #rv-cinema {
+    & .art-preview [data-cmd=motion] span,& .story-head [data-cmd=chapters] svg{display:none}
     & .credit [data-cmd=feature]{flex-basis:100%}
     & .intro .action{font-size:12px;padding-inline:11px;gap:6px}
     & .shelf h2{font-size:18px}
@@ -584,5 +590,6 @@
 #rv-cinema.rv-modern .intro .display{font-size:clamp(42px,8cqw,110px)}
 #rv-cinema.rv-still *{animation:none!important;transition:none!important}
 #rv-cinema.rv-still [data-cmd=rotate]{display:none}
+#rv-cinema.rv-still [data-cmd=motion]{display:none}
 #rv-cinema .expanded{width:min(100%,520px);margin:auto}
 #rv-cinema .expanded img{height:auto}

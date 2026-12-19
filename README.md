@@ -25,7 +25,18 @@ These screenshots use fictional viewing history and sample artwork from the [int
 |:---:|:---:|
 | [![A 12-hour binge with posters for The Matrix, Parasite and Interstellar](docs/screenshots/review-biggest-binge.jpg)](docs/screenshots/review-biggest-binge.jpg) | [![An 81% taste match with Noor and three shared favourites](docs/screenshots/review-taste-twin.jpg)](docs/screenshots/review-taste-twin.jpg) |
 | **Transcode shame** | **The graveyard** |
-| [![A relaxed server converts video for 18% of the viewer’s plays](docs/screenshots/review-transcode.jpg)](docs/screenshots/review-transcode.jpg) | [![A moonlit film graveyard marks 23 movies stopped before halfway](docs/screenshots/review-graveyard.jpg)](docs/screenshots/review-graveyard.jpg) |
+| [![A relaxed server with blue fans converts video for 18% of the viewer’s plays](docs/screenshots/review-transcode.jpg)](docs/screenshots/review-transcode.jpg) | [![A raven overlooks a crowded candlelit graveyard for 23 movie plays stopped before halfway](docs/screenshots/review-graveyard.jpg)](docs/screenshots/review-graveyard.jpg) |
+
+<details>
+<summary><strong>All five levels of each animated chapter</strong></summary>
+
+The recap picks a scene from your viewing history. In the [local preview](#try-the-design), you can select any level and use **Motion** to compare it with the still artwork.
+
+| Server at 90% transcoding | Graveyard at 42 abandoned movie plays |
+|:---:|:---:|
+| [![Steam rises from an overloaded server above the five transcode ranges](docs/screenshots/transcode-levels.jpg)](docs/screenshots/transcode-levels.jpg) | [![A cinema overlooks the cemetery above the five graveyard ranges](docs/screenshots/graveyard-levels.jpg)](docs/screenshots/graveyard-levels.jpg) |
+
+</details>
 
 <details>
 <summary><strong>Mobile chapters and sharing</strong></summary>
@@ -57,6 +68,8 @@ node dev/cinema/preview.js
 
 Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
 
+To try the animations, open the [server](http://127.0.0.1:41827/#transcode-preview) or [graveyard](http://127.0.0.1:41827/#graveyard-preview) preview. Select a thumbnail, then switch between **Server** and **Graveyard** to compare the same level in both chapters.
+
 ## ✨ Features
 
 ### Your Re-View
@@ -71,8 +84,8 @@ Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapter
 - **Longest streak** of consecutive viewing days
 - **First and most recent play** of the year with their movie or series posters
 - **Trusty sidekick** reveals the device you used most.
-- **Transcode shame** shows the percentage of your plays that needed video conversion. The server goes from relaxed (0–20%) to balanced (21–40%), mildly warm (41–60%), sweating (61–80%) and overloaded (81–100%). [Preview all five illustrations locally](http://127.0.0.1:41827/#transcode-preview).
-- **The graveyard** marks the movies you quit before halfway with a moonlit cemetery of discarded films.
+- **Transcode shame** shows the percentage of plays that needed video conversion. Fans spin faster as the server goes from relaxed (0–20%) to balanced (21–40%), mildly warm (41–60%), sweating (61–80%) and overloaded (81–100%).
+- **The graveyard** counts movie plays that stopped before 50% completion in the selected year. The scene changes from a sunlit clearing (0) to a solitary grave (1–4), a moonlit cemetery (5–14), crowded rows of candles (15–29) and a cinema in a thunderstorm (30+). TV-only recaps skip this chapter.
 - **Server leaderboard rank** and your share of everything watched
 - **Taste twin** finds the viewer with the most similar taste and shows up to three shared favourites.
 - **Viewer personality** gives you a title like Night Owl or Binge Machine.
