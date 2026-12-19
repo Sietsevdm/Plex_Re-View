@@ -9,7 +9,7 @@ A personal movie and TV recap for everyone on your Plex server.
 
 [Screenshots](#screenshots) · [Interactive preview](#try-the-design) · [Portainer](#-deploy-with-portainer) · [Docker Compose](#or-with-plain-docker-compose)
 
-<a href="docs/screenshots/review-intro.jpg"><img src="docs/screenshots/review-intro.jpg" alt="Re-View homepage showing a Dune backdrop, the movie and TV selector, playback controls and the viewer’s yearly totals" width="900"></a>
+<a href="docs/screenshots/review-intro.jpg"><img src="docs/screenshots/review-intro.jpg" alt="Re-View homepage with glass navigation over Severance, movie and TV backdrop controls and the viewer’s yearly totals" width="900"></a>
 
 </div>
 
@@ -39,11 +39,11 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 </details>
 
 <details>
-<summary><strong>Mobile chapters and sharing</strong></summary>
+<summary><strong>Mobile homepage, chapters and sharing</strong></summary>
 
-| Top show | First and last plays | Share card |
-|:---:|:---:|:---:|
-| [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
+| Home | Top show | First and last plays | Share card |
+|:---:|:---:|:---:|:---:|
+| [![Mobile navigation over Dune: Part Two with yearly totals and top shows](docs/screenshots/mobile-home.jpg)](docs/screenshots/mobile-home.jpg) | [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
 
 </details>
 
@@ -66,7 +66,7 @@ Run the preview from the repository root with Node.js. It works without connecti
 node dev/cinema/preview.js
 ```
 
-Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
+Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Switch between the movie and TV backdrops, then scroll down to see the glass navigation darken over the artwork. Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
 
 To try the animations, open the [server](http://127.0.0.1:41827/#transcode-preview) or [graveyard](http://127.0.0.1:41827/#graveyard-preview) preview. Select a thumbnail, then switch between **Server** and **Graveyard** to compare the same level in both chapters.
 
