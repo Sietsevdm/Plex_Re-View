@@ -29,6 +29,35 @@ test('TMDB is optional and receives no requests without a credential or valid lo
   assert.equal(calls.length, 0);
 });
 
+test('direct TMDB IDs beat indirect IDs and one gallery covers both missing and failed images', async t => {
+  const calls = mockApi(t, { id: 123, backdrop_path: '/broken.jpg' }, {
+    posters: [
+      { file_path: '/poster.jpg' }, { file_path: '/other.jpg', iso_639_1: 'fr' },
+      { file_path: '//outside.test/p.jpg', iso_639_1: 'en' }, { file_path: '/first.jpg', iso_639_1: 'en' },
+    ],
+    backdrops: [{ file_path: '/broken.jpg' }, { file_path: '/wide.jpg' }],
+  });
+  const api = createTmdb({ token: 'Bearer test-token' });
+  const item = { type: 'tv', guid: ['imdb://tt999', {id:'tmdb://123'}] };
+  const { src: broken } = await api.select(item, 'art');
+  const [first, wide] = await Promise.all([api.select(item, 'thumb'), api.select(item, 'art', broken)]);
+  assert.equal(first.src, 'https://image.tmdb.org/t/p/w500/first.jpg');
+  assert.equal(wide.src, images.art);
+  assert.deepEqual(await api.select(item, 'thumb', first.src), { src: images.thumb });
+  assert.deepEqual(calls.map(c => c.url.pathname), ['/3/tv/123', '/3/tv/123/images']);
+  assert.equal(calls[0].headers.Authorization, 'Bearer test-token');
+});
+
+test('a gallery rate limit pauses new lookups without suppressing a cached primary poster', async t => {
+  const calls = mockApi(t, { id: 12, poster_path: '/poster.jpg' }, new Response(null, {status:429}));
+  const api = createTmdb({ token: 'test-token' });
+  const item = { type: 'movie', guid: 'tmdb://12' };
+  assert.deepEqual(await api.select(item, 'art'), { reason: 'rate-limited' });
+  assert.deepEqual(await api.select(series, 'art'), { reason: 'rate-limited' });
+  assert.deepEqual(await api.select(item, 'thumb'), { src: images.thumb });
+  assert.equal(calls.length, 2);
+});
+
 test('one server-side search resolves both sizes for all viewers, with token preferred', async t => {
   const calls = mockApi(t, { results: [show] }, { results: [show] });
   const api = createTmdb({ token: 'token', apiKey: 'key' });

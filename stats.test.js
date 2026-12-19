@@ -38,6 +38,61 @@ test('empty year', () => {
   assert.equal(w.server.rank, 0);
 });
 
+test('binge posters collapse repeat plays and keep a TV adaptation separate from its movie', () => {
+  const film = { ...rows[2], title: 'Remake', play_duration: 400 };
+  const repeat = { ...film, play_duration: 200 };
+  const single = buildWrapped([film, repeat], 1, 2025).binge;
+  assert.equal(single.top.plays, 2);
+  assert.deepEqual(single.titles, [{ title: 'Remake', seconds: 600, thumb: '/library/metadata/20/thumb' }]);
+
+  const episode = { ...rows[0], started: film.started, grandparent_title: film.title, duration: 300 };
+  const w = buildWrapped([episode, film, repeat], 1, 2025, [], item => 'ref-' + item.type);
+  assert.deepEqual(w.binge.titles, [
+    { ...single.titles[0], artRef: 'ref-movie' },
+    { title: 'Remake', seconds: 300, thumb: '/library/metadata/10/thumb', artRef: 'ref-tv' },
+  ]);
+  assert.equal(w.binge.top.artRef, w.movies.top[0].artRef);
+});
+
+test('binge ranks three distinct titles using only that viewer and day, with stable ties', () => {
+  const ep = { ...rows[0], duration: 350, rating_key: 11, parent_rating_key: 12, thumb: '/library/metadata/12/thumb' };
+  const movie = { ...rows[2], started: ep.started, play_duration: 500 };
+  const history = [
+    ep, movie, { ...ep, rating_key: 13 },
+    { ...movie, title: 'Movie C', rating_key: 30, play_duration: 300 },
+    { ...movie, title: 'Movie D', rating_key: 40, play_duration: 300 },
+    { ...movie, started: rows[1].started, play_duration: 1600 },
+    { ...movie, user_id: 2, play_duration: 5000 },
+  ];
+  const registered = [];
+  const w = buildWrapped(history, 1, 2025, [], item => {
+    registered.push(item.title);
+    return 'art-' + item.title;
+  });
+  assert.equal(w.binge.day, '2025-03-01');
+  assert.equal(w.binge.seconds, 1800);
+  assert.equal(w.binge.top.plays, 2);
+  assert.equal(w.binge.top.artRef, w.shows.top[0].artRef);
+  assert.deepEqual(w.binge.titles, [
+    { title: 'Show A', seconds: 700, thumb: '/library/metadata/10/thumb', artRef: 'art-Show A' },
+    { title: 'Movie B', seconds: 500, thumb: '/library/metadata/20/thumb', artRef: 'art-Movie B' },
+    { title: 'Movie C', seconds: 300, thumb: '/library/metadata/30/thumb', artRef: 'art-Movie C' },
+  ]);
+  assert.equal(new Set(registered).size, registered.length);
+});
+
+test('binge posters skip music, untitled media, and plays with no watch time', () => {
+  const rowsWithoutTitles = [
+    { ...rows[4], user_id: 1, started: rows[0].started },
+    { ...rows[0], grandparent_title: null, title: 'Episode only', rating_key: 13 },
+    { ...rows[0], grandparent_title: ' ', grandparent_rating_key: 14 },
+    { ...rows[0], grandparent_rating_key: 15, duration: 0 },
+  ];
+  const binge = buildWrapped(rowsWithoutTitles, 1, 2025).binge;
+  assert.deepEqual(binge.titles, []);
+  assert.equal(binge.top, undefined);
+});
+
 test('backdrop compares a viewer’s yearly totals per title, with movies winning ties', () => {
   const history = [
     ...rows,
@@ -189,6 +244,39 @@ test('all displayed occurrences use the newest matching Plex paths and the same 
   assert.deepEqual(new Set(seen), new Set(expected));
   assert.equal(board.shows[0].artRef, 'ref-tv');
   assert.equal(board.movies[0].artRef, 'ref-movie');
+});
+
+test('artwork keeps external IDs across plays even if Plex-only IDs appear first', () => {
+  const history = [
+    { ...rows[0], grandparent_guid: 'plex://show/abc', guid: 'tmdb://111' },
+    { ...rows[1], grandparent_guids: [{ id: 'tvdb://123' }, 'plex://show/abc'], grandparent_guid: 'tmdb://456' },
+    { ...rows[1], grandparent_guids: ['tmdb://456'] },
+    { ...rows[2], guid: 'plex://movie/xyz' },
+    { ...rows[2], guids: [{ id: 'tmdb://789' }], guid: 'tmdb://789' },
+  ];
+  const seen = new Map();
+  const register = ({ type, guid }) => { seen.set(type, guid); return 'ref-' + type; };
+  const recap = buildWrapped(history, 1, 2025, [], register);
+  assert.deepEqual(seen.get('tv'), ['tvdb://123', 'tmdb://456']);
+  assert.equal(seen.get('movie'), 'tmdb://789');
+  assert.doesNotMatch(JSON.stringify(recap), /tmdb:\/\/|tvdb:\/\//);
+  seen.clear();
+  buildLeaderboard(history, 2025, [], register);
+  assert.deepEqual(seen.get('tv'), ['tvdb://123', 'tmdb://456']);
+  assert.equal(seen.get('movie'), 'tmdb://789');
+});
+
+test('legacy episode paths supply a series ID without including episode or season IDs', () => {
+  const ep = { ...rows[0], grandparent_guid: 'plex://show/abc', parent_guid: 'tmdb://100',
+    parent_guids: ['tvdb://200'], guids: ['tmdb://300', { id: 'imdb://tt400' }] };
+  const history = [
+    { ...ep, guid: 'com.plexapp.agents.thetvdb://123/1/1?lang=en' },
+    { ...ep, guid: { id: 'com.plexapp.agents.thetvdb://123/2/5' } },
+    { ...ep, guid: 'com.plexapp.agents.themoviedb://456' },
+  ];
+  const seen = [];
+  buildWrapped(history, 1, 2025, [], ({ guid }) => { seen.push(guid); return 'ref'; });
+  assert.deepEqual(seen, ['com.plexapp.agents.thetvdb://123']);
 });
 
 test('artwork can be registered without a Plex ID and ignores episode years and GUIDs', () => {
