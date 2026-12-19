@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import test from 'node:test';
+import { createArtwork } from './artwork.js';
+
+const users = [{ user_id: 1, username: 'Admin', is_admin: 1 }, { user_id: 2, username: 'Viewer' }];
+const start = Date.parse('2025-03-01T12:00Z') / 1000;
+const rows = users.flatMap(({ user_id }) => [
+  // The episode's title, key and release year do not identify the series.
+  { user_id, started: start, duration: 9000, media_type: 'episode', title: 'Felina', year: 2013,
+    rating_key: 10, grandparent_title: 'Breaking Bad', full_title: 'Breaking Bad - S05E16' },
+  { user_id, started: start + 10000, duration: 600, media_type: 'movie', title: 'Arrival', year: 2016, rating_key: 21 },
+  { user_id, started: start + 20000, duration: 7200, media_type: 'movie', title: 'Dune', year: 2021, rating_key: 20 },
+]);
+const poster = readFileSync(new URL('./dev/cinema/assets/dune.jpg', import.meta.url));
+const backdrop = readFileSync(new URL('./public/assets/dunes.jpg', import.meta.url));
+const plex = readFileSync(new URL('./public/favicon.png', import.meta.url));
+const results = {
+  'Breaking Bad': { id: 1396, name: 'Breaking Bad', first_air_date: '2008-01-20', poster_path: '/a.jpg', backdrop_path: '/b.jpg' },
+  Dune: { id: 438631, title: 'Dune', release_date: '2021-10-22', poster_path: '/a.jpg', backdrop_path: null },
+  Arrival: { id: 329865, title: 'Arrival', release_date: '2016-11-11', poster_path: '/corrupt.jpg' },
+};
+
+// Exercise the real request handler without opening ports or using local credentials.
+async function app(t) {
+  const env = process.env;
+  process.env = { SESSION_SECRET: 'test-secret', TAUTULLI_URL: 'https://tautulli.test',
+    TAUTULLI_API_KEY: 'test-key', TMDB_READ_TOKEN: 'test-token' };
+  t.after(() => { process.env = env; });
+  let handler;
+  t.mock.method(http, 'createServer', fn => { handler = fn; return { listen() {} }; });
+  const requests = [], plexPaths = [];
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const request = new Request(input, options);
+    const { origin, pathname, searchParams } = new URL(request.url);
+    requests.push(request);
+    if (origin === 'https://tautulli.test') {
+      const cmd = searchParams.get('cmd');
+      if (cmd === 'pms_image_proxy') {
+        plexPaths.push(searchParams.get('img'));
+        return new Response(plex, { headers: { 'content-type': 'image/png' } });
+      }
+      const data = { get_users: users, get_history: { data: rows }, get_server_friendly_name: 'Cinema' }[cmd];
+      return Response.json({ response: { result: 'success', data } });
+    }
+    if (origin === 'https://api.themoviedb.org') {
+      const title = searchParams.get('query');
+      const type = title === 'Breaking Bad' ? 'tv' : 'movie';
+      if (pathname === '/3/search/' + type && results[title]) return Response.json({ results: [results[title]] });
+    }
+    if (origin === 'https://image.tmdb.org') {
+      const bytes = { 'a.jpg': poster, 'b.jpg': backdrop, 'corrupt.jpg': 'invalid data' }[pathname.split('/').at(-1)];
+      if (bytes) return new Response(bytes, { headers: { 'content-type': 'image/jpeg' } });
+    }
+    return new Response(null, { status: 404 });
+  });
+  await import('./server.js?test=' + encodeURIComponent(t.name));
+  async function get(url, user = 2, status = 200) {
+    const value = user + '.' + (Date.now() + 60000);
+    const cookie = user ? 'rv=' + value + '.' + createHmac('sha256', 'test-secret').update('rv' + value).digest('base64url') : '';
+    const res = {
+      writeHead(code, headers) { this.status = code; this.headers = new Headers(headers); },
+      end(body) { this.body = body; },
+    };
+    await handler({ method: 'GET', url, headers: { cookie } }, res);
+    assert.equal(res.status, status, url);
+    if (res.headers.get('content-type').includes('json')) {
+      assert.doesNotMatch(res.body, /test-token|test-key|test-secret/);
+      return JSON.parse(res.body);
+    }
+    assert.match(res.headers.get('cache-control'), /private/);
+    return Buffer.from(res.body);
+  }
+  return { get, requests, plexPaths };
+}
+
+const image = (ref, kind = 'thumb') => '/api/img?' + new URLSearchParams({ ref, kind });
+const recap = '/api/wrapped?year=2025';
+
+test('TMDB artwork is shared across the recap and leaderboard, with Plex fallback per image', async t => {
+  const { get, requests, plexPaths } = await app(t);
+  for (const id of [1, 2]) assert.equal((await get('/api/me', id)).tmdbEnabled, true);
+  const w = await get(recap);
+  const board = await get('/api/leaderboard?year=2025');
+  for (const item of [w.first, w.last, ...w.shows.top, ...w.movies.top, ...w.backdrops, ...board.shows, ...board.movies]) {
+    assert.ok(item.artRef, item.title);
+  }
+  const [show, movie] = w.backdrops;
+  assert.equal(w.first.artRef, show.artRef);
+  assert.equal(w.last.artRef, movie.artRef);
+  assert.deepEqual(w.twin.sharedRefs, [show.artRef, movie.artRef, w.movies.top[1].artRef]);
+  assert.deepEqual(await get(image(show.artRef, 'art')), backdrop);
+  assert.deepEqual(await get(image(w.first.artRef)), poster);
+  assert.deepEqual(await get(image(w.twin.sharedRefs[0])), poster);
+  assert.deepEqual(await get(image(board.shows[0].artRef)), poster);
+  assert.deepEqual(await get(image(movie.artRef)), poster);
+  assert.deepEqual(plexPaths, []);
+  assert.deepEqual(await get(image(movie.artRef, 'art')), plex);
+  assert.deepEqual(await get(image(w.movies.top[1].artRef)), plex);
+  assert.deepEqual(plexPaths, ['/library/metadata/20/art', '/library/metadata/21/thumb']);
+  assert.ok(requests.some(r => r.url.endsWith('/corrupt.jpg')));
+  const series = requests.filter(r => new URL(r.url).pathname === '/3/search/tv');
+  assert.equal(series.length, 1);
+  assert.doesNotMatch(series[0].url, /first_air_date_year/);
+  for (const r of requests) {
+    const api = new URL(r.url).origin === 'https://api.themoviedb.org';
+    assert.equal(r.headers.get('authorization'), api ? 'Bearer test-token' : null);
+    assert.ok(!r.url.includes('test-token'));
+  }
+});
+
+test('image references belong to the signed-in viewer, including when an admin previews another recap', async t => {
+  const { get, requests } = await app(t);
+  await get(recap + '&user=1', 2, 403);
+  const viewer = await get(recap, 2);
+  const preview = await get(recap + '&user=2', 1);
+  const url = image(preview.first.artRef);
+  const before = requests.length;
+  await get(url, null, 401);
+  await get(url, 2, 404);
+  await get(image(viewer.first.artRef), 1, 404);
+  await get(image('unknown'), 2, 404);
+  await get('/api/img?src=https://example.com/image.jpg', 2, 400);
+  assert.equal(requests.length, before);
+  assert.deepEqual(await get(url, 1), poster);
+  assert.deepEqual(await get('/api/img?src=/library/metadata/20/thumb'), plex);
+});
+
+test('Plex alone handles a stale series key, including simultaneous poster and backdrop requests', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    const query = url.searchParams;
+    calls.push({url, options});
+    if (url.host === 'plex.test' && url.pathname === '/library/metadata/42/thumb') return new Response(plex);
+    if (query.get('cmd') === 'search') return Response.json({
+      response: { data: { results_list: { show: [{ title: 'Breaking Bad', rating_key: '42' }] } } },
+    });
+    if (query.get('img') === '/library/metadata/42/art') return new Response(backdrop);
+    return Response.json({ error: 'missing' });
+  });
+  const art = createArtwork({
+    sign: () => 'reference', plexUrl: 'https://plex.test/', plexToken: 'plex-only',
+    tautulliUrl: (cmd, params) => 'https://tautulli.test/?' + new URLSearchParams({cmd,...params}),
+  });
+  assert.equal(art.enabled,false);
+  const ref = art.register('2')({type:'tv',title:'Breaking Bad',
+    thumb:'/library/metadata/5/thumb/123',art:'/library/metadata/5/art'});
+  const [cover, wide] = await Promise.all(['thumb','art'].map(kind => art.get('2',ref,kind)));
+  assert.deepEqual(cover.data,plex);
+  assert.deepEqual(wide.data,backdrop);
+  assert.equal(calls.filter(({url})=>url.searchParams.get('cmd')==='search').length,1);
+  for (const {url,options} of calls) {
+    assert.ok(['tautulli.test','plex.test'].includes(url.host));
+    assert.equal(options.headers?.['X-Plex-Token'],url.host==='plex.test'?'plex-only':undefined);
+    assert.equal(options.redirect,'error');
+  }
+});

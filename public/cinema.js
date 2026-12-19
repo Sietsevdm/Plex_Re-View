@@ -10,7 +10,7 @@
   let account = demo?.me, payload, requestId = 0;
   const labels = {home:'My Re-View',leaderboard:'Leaderboard',data:'Data',admin:'Admin'};
   const boardTabs = {viewers:'Viewers',shows:'Top 25 shows',movies:'Top 25 movies',shame:'Transcode shame'};
-  const defaults = {year:account?.years[0],viewer:account?.id,user:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0};
+  const defaults = {year:account?.years[0],viewer:account?.id,user:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0,feature:'',rotate:!reduced.matches};
   let state = {...defaults}, paused = true, elapsed = 0, raf = 0, cardFile, lastSaved;
   const me = () => demo ? demo.years[state.year].stories[state.viewer].user : account;
   const admin = () => !!account?.isAdmin && state.viewer === account.id;
@@ -18,8 +18,10 @@
   const serverName = () => esc(account.server);
   const localTime = demo ? {timeZone:'Europe/Amsterdam'} : {};
   const imageURL = path => path?.startsWith('/library/') ? '/api/img?src='+encodeURIComponent(path) : '';
-  const posterURL = item => demo ? demo.assets[item?.title] : imageURL(item?.thumb);
-  const backdropURL = d => demo ? demo.backdrops[mostWatched(d)?.title] : imageURL(d?.backdrop?.art);
+  const mediaURL = (item,kind) => item?.artRef ? '/api/img?ref='+encodeURIComponent(item.artRef)+'&kind='+kind : imageURL(item?.[kind]);
+  const posterURL = item => demo ? demo.assets[item?.title] : mediaURL(item,'thumb');
+  const wideURL = item => demo ? demo.backdrops[item?.title] : mediaURL(item,'art');
+  const backdropURL = d => wideURL(d?.backdrops?.[0] || (demo ? mostWatched(d) : d?.backdrop));
   const fmt = n => Number(n).toLocaleString('en-GB',{maximumFractionDigits:1});
   const hours = s => fmt(s < 36000 ? Math.round(s/360)/10 : Math.round(s/3600));
   const pct = (n,t) => Math.round(n/(t||1)*100)+'%';
@@ -70,7 +72,7 @@
     return top?.seconds > 0 ? top : null;
   }
   const art = (src = backdropURL(wrapped())) =>
-    `<div class="photo">${src?`<img alt="" src="${src}"${demo && src===demo.backdrops.Severance?' class="focus-right"':''}>`:''}</div><div class="shade"></div>`;
+    `<div class="photo">${src?`<img alt="" src="${esc(src)}"${demo && src===demo.backdrops.Severance?' class="focus-right"':''}>`:''}</div><div class="shade"></div>`;
   const kicker = s => `<div class="kicker">${s}</div>`;
   const big = s => `<h1 class="display">${s}</h1>`;
   const metric = (label,value,detail='',cls='') => `<div class="box ${cls}"><small>${label}</small><strong>${value}</strong>${detail?`<p>${detail}</p>`:''}</div>`;
@@ -84,7 +86,7 @@
     const src = posterURL(item);
     const title = item.title || 'Untitled';
     const hue = [...title].reduce((n,c)=>n+c.charCodeAt(0),0)%360;
-    return `<span class="cover"><span class="fallback" aria-hidden="true" style="--hue:${hue}">${esc(title)}</span>${src?`<img src="${esc(src)}" alt="">`:''}${rank?`<span class="number">${rank}</span>`:''}</span>`;
+    return `<span class="cover"><span class="fallback" aria-hidden="true" style="--hue:${hue}">${esc(title)}</span>${src?`<img src="${esc(src)}" alt="" loading="lazy">`:''}${rank?`<span class="number">${rank}</span>`:''}</span>`;
   }
   function tabs(cmd,options,current,label,icons=false){
     return `<div class="tabs ${cmd}" role="group" aria-label="${label}">${Object.entries(options).map(([v,name])=>button(cmd,name,icons?v:'','',`data-value="${v}" aria-pressed="${String(v)===String(current)}"`)).join('')}</div>`;
@@ -104,7 +106,10 @@
         </div>
       </div></header>`;
   }
-  const footer = () => `<footer class="footer pad"><small>${serverName()}${demo?' · Demo data':''}</small>
+  const footer = () => `<footer class="footer pad"><div><small>${serverName()}${demo?' · Demo data':''}</small>
+    ${account.tmdbEnabled?`<section class="credits" aria-label="Artwork credits">
+      <a href="https://www.themoviedb.org" rel="noreferrer" target="_blank"><img src="/assets/tmdb.svg" alt="TMDB"></a>
+      <small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></section>`:''}</div>
     <div class="cluster">${button('top','Back to top','up','textlink')}${button('logout','Sign out','logout','textlink')}</div></footer>`;
   function stats(list){
     const compact = {'Hours watched':'Hours','Day streak':'Streak','Server rank':'Rank'};
@@ -142,19 +147,85 @@
   const topTitles = d => `<div class="posters">${d[state.media].top.map((item,i)=>`<button data-cmd="poster" class="poster" data-value="${i}" style="animation-delay:${i*40}ms">
       ${cover(item,i+1)}<span class="title">${esc(item.title)}</span><small>${many(item.plays,state.media==='shows'?'episode':'play')} · ${hours(item.seconds)} h</small></button>`).join('')}</div>`;
   const headline = () => `<h1 class="display">Your year<br>on <span class="gold">Plex.</span></h1>`;
+  // The static preview and older servers only have ranked lists and a single backdrop.
+  function features(d){
+    if(d.backdrops) return d.backdrops;
+    return ['movies','shows'].map(kind=>{
+      const top=d[kind].top[0];
+      return top?.seconds>0 && {kind,...top,art:top===mostWatched(d)?d.backdrop?.art:null};
+    }).filter(Boolean).sort((a,b)=>b.seconds-a.seconds);
+  }
+  const mediaLabel = kind => kind==='shows'?'TV show':'movie';
+  const featureLabel = item => `<span class="byline">${icon(item.kind)}Most watched ${mediaLabel(item.kind)}</span>
+    <span class="row"><b>${esc(item.title)}</b><span>${hours(item.seconds)} h</span>${icon('next')}</span>`;
+  function heroImage(item,preview=false){
+    const wide=wideURL(item), poster=posterURL(item);
+    if(!wide && !poster) return '';
+    const cls=!wide?'poster-wash':demo && wide===demo.backdrops.Severance?'focus-right':'';
+    return `<img alt="" class="${cls}" src="${esc(wide||poster)}" ${wide&&poster?'data-poster="'+esc(poster)+'"':''}
+      fetchpriority="${!preview && item.kind===state.feature?'high':'low'}">`;
+  }
+  function featureStrip(items){
+    if(items.length<2) return '';
+    return `<div class="reel" role="group" aria-label="Homepage backdrops">
+      ${items.map(item=>button('backdrop',heroImage(item,true)+icon(item.kind),'','shot',
+        `data-value="${item.kind}" aria-pressed="${item.kind===state.feature}" aria-label="Show ${mediaLabel(item.kind)} backdrop for ${esc(item.title)}"`)).join('')}
+      ${round('rotate',state.rotate?'Pause backdrop rotation':'Resume backdrop rotation',state.rotate?'pause':'play')}
+    </div>`;
+  }
+  let featureTimer;
+  function stopRotation(){
+    if(featureTimer) clearTimeout(featureTimer);
+    featureTimer=undefined;
+  }
+  function scheduleRotation(){
+    stopRotation();
+    const reel=$('.reel');
+    if(!reel || reel.hidden || !state.rotate || document.hidden || !theme.animated) return;
+    featureTimer=setTimeout(()=>{
+      if(!reel.isConnected) return;
+      const next=$('.shot[aria-pressed=false]');
+      const img=next && $(`[data-scene-art="${next.dataset.value}"] img`);
+      if(img?.naturalWidth && !$('.credit [data-cmd=feature]:focus')) selectFeature(next.dataset.value);
+      else scheduleRotation();
+    },8000);
+  }
+  function selectFeature(kind){
+    const item=features(wrapped()).find(x=>x.kind===kind);
+    const caption=$('.credit [data-cmd=feature]');
+    if(!item || !caption) return;
+    state.feature=kind;
+    for(const layer of root.querySelectorAll('[data-scene-art]')) layer.classList.toggle('current',layer.dataset.sceneArt===kind);
+    for(const shot of root.querySelectorAll('.shot')) shot.setAttribute('aria-pressed',String(shot.dataset.value===kind));
+    caption.dataset.value=kind;
+    caption.innerHTML=featureLabel(item);
+    scheduleRotation();
+  }
+  function setRotation(on){
+    state.rotate=on;
+    const toggle=$('[data-cmd=rotate]');
+    if(!toggle) return;
+    toggle.innerHTML=icon(on?'pause':'play');
+    toggle.setAttribute('aria-label',on?'Pause backdrop rotation':'Resume backdrop rotation');
+    $('[data-cmd=feature]').setAttribute('aria-live',on?'off':'polite');
+    scheduleRotation();
+  }
   function home(d){
     const who = esc(d.user.name);
-    const top = mostWatched(d);
-    const kind = top === d.shows.top[0] ? 'shows' : 'movies';
-    const credit = top ? `<div class="credit" aria-live="polite">
-      <button data-cmd="feature" data-value="${kind}">
-        <span class="byline">${icon(kind)}Most watched</span>
-        <span class="row"><b>${esc(top.title)}</b><span>${hours(top.seconds)} h</span>${icon('next')}</span>
-      </button></div>` : '';
+    const ranked = features(d);
+    const available = ranked.filter(x=>wideURL(x)||posterURL(x));
+    const items = available.length ? available : ranked.slice(0,1);
+    const top = items.find(x=>x.kind===state.feature) || items[0];
+    state.feature=top?.kind||'';
+    const credit = top ? `<div class="credit">
+      <button data-cmd="feature" data-value="${top.kind}" aria-live="${state.rotate?'off':'polite'}">${featureLabel(top)}</button>
+      ${featureStrip(items)}</div>` : '';
+    const photos = items.map(item=>`<div data-scene-art="${item.kind}" class="${item===top?'current':''}">${heroImage(item)}</div>`).join('');
     const other = state.page==='user'?`<div class="return pad between">${button('admin','All users','back','textlink')}<b>Viewing ${who}’s Re-View</b></div>`:'';
     const latest = demo ? account.years.find(y=>demo.years[y].stories[state.user].plays) : account.years.find(y=>y!==d.year);
     const intro = d.plays ? headline()+introActions() : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):button('profiles','Switch demo viewer','user','action primary')}`;
-    const hero = `<section class="hero pad${d.plays?'':' login'}">${art(backdropURL(d))}<div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}</div>${credit}</section>`;
+    const hero = `<section class="hero pad${d.plays?'':' login'}"><div class="photo">${photos}</div><div class="shade"></div>
+      <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}</div>${credit}</section>`;
     if(!d.plays) return other+hero;
     const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,'Server rank']]);
     const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
@@ -183,7 +254,7 @@
   // Demo play labels include the episode code. Keep it separate from the series artwork key.
   function playInfo(play){
     const episode = /\s+-\s+(S\d+E\d+)$/i.exec(play.title);
-    return {title:episode?play.title.slice(0,episode.index):play.title,episode:episode?.[1],thumb:play.thumb};
+    return {title:episode?play.title.slice(0,episode.index):play.title,episode:episode?.[1],thumb:play.thumb,artRef:play.artRef};
   }
   function playCard(label,play){
     const item = playInfo(play);
@@ -198,8 +269,9 @@
     </article>`;
   }
   const bookends = d => playCard('First play',d.first)+playCard('Most recent play',d.last);
+  const sharedItem = (twin,i) => ({title:twin.shared[i],thumb:twin.sharedThumbs?.[i],artRef:twin.sharedRefs?.[i]});
   function sharedPosters(twin){
-    return `<div class="shared-posters" aria-hidden="true">${twin.shared.map((title,i)=>cover({title,thumb:twin.sharedThumbs?.[i]})).join('')}</div>`;
+    return `<div class="shared-posters" aria-hidden="true">${twin.shared.map((_,i)=>cover(sharedItem(twin,i))).join('')}</div>`;
   }
   function twinScene(twin){
     const name=esc(twin.name);
@@ -348,7 +420,7 @@
     add('Transcode shame',number(pct(d.transcodes,d.plays)),`For ${fmt(d.transcodes)} of your ${many(d.plays,'play')}, the server converted video on the fly for your device.`,d.transcodes?'The server fans send their regards.':'Your devices are a sysadmin’s dream.','',d.movies.top[0]);
     if(d.abandoned) add('The graveyard',number(d.abandoned,'movies'),'You stopped watching before the halfway point.','Life’s too short for bad movies.','',d.movies.top[2]);
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
-    if(d.twin) entries.push({label:'Taste twin',cover:{title:d.twin.shared[0],thumb:d.twin.sharedThumbs?.[0]},html:twinScene(d.twin)});
+    if(d.twin) entries.push({label:'Taste twin',cover:sharedItem(d.twin,0),html:twinScene(d.twin)});
     const [main,...more] = personality(d);
     add('Viewer personality',big(main[1]),main[2],more.length?'Also a bit of '+more.map(t=>t[1]).join(' · '):'','',d.movies.top[3]);
     add(esc(d.user.name)+' · '+d.year,big('Your Re-View'),'','',
@@ -494,6 +566,7 @@
     root.classList.toggle('rv-modern',theme.display==='Modern');
     root.classList.toggle('rv-still',!theme.animated);
     if(!theme.animated&&!paused) togglePlay();
+    if(!theme.animated) setRotation(false);
     if(state.panel==='card') prepareCard();
   }
   function restore(saved){
@@ -508,6 +581,8 @@
     if(Object.hasOwn(labels,s.page)&& (s.page!=='admin'||admin())) state.page=s.page;
     if(s.page==='user'&&admin()&&Object.hasOwn(identities,s.user)){state.page='user';state.user=String(s.user)}
     if(s.media==='movies') state.media=s.media;
+    if(['shows','movies'].includes(s.feature)) state.feature=s.feature;
+    if(typeof s.rotate==='boolean') state.rotate=s.rotate && !reduced.matches;
     if(Object.hasOwn(boardTabs,s.board)) state.board=s.board;
     if(Number.isInteger(s.unit)&&units[s.unit]) state.unit=s.unit;
     paused=true;elapsed=0;
@@ -519,8 +594,9 @@
     if(page==='home'||page==='user'){
       modelContent.viewer=wrapped().user.name;
       modelContent.mostWatched=mostWatched(wrapped())?.title||null;
+      modelContent.backdrop=features(wrapped()).find(x=>x.kind===state.feature)?.title||null;
     }
-    const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board};
+    const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate};
     lastSaved=JSON.stringify(privateContent);
     window.openai.setWidgetState({modelContent,privateContent}).catch(()=>{});
   }
@@ -545,6 +621,7 @@
       body=header()+'<main>'+content+'</main>'+footer();
     }
     root.innerHTML=body;
+    scheduleRotation();
     bindCharts();
     if(state.panel==='scroll'){
       root.querySelectorAll('.scene').forEach(section=>reveal.observe(section));
@@ -561,6 +638,7 @@
   }
   // One response belongs to one route. Discard slower requests after switching years or users.
   function showLogin(error=''){
+    stopRotation();
     requestId++;
     account=null;payload=null;cardFile=null;
     state={...defaults,page:'logout'};
@@ -575,6 +653,8 @@
       ${button('retry','Try again','refresh','action primary')}</section>`;
   }
   async function loadPage(focus=''){
+    stopRotation();
+    state.feature='';
     const id=++requestId;
     cancelAnimationFrame(raf);
     reveal.disconnect();
@@ -615,7 +695,7 @@
       return;
     }
     paused=true;elapsed=0;
-    Object.assign(state,{page,user,panel:'',scene:0,index:0});
+    Object.assign(state,{page,user,panel:'',scene:0,index:0,feature:''});
     render({reset:true});
   }
   let returnTo='', beforePanel='', scrollBefore=0;
@@ -650,12 +730,33 @@
     state.index=(state.index+delta+count)%count;
     render({focus:delta>0?'[data-cmd=posternext]':'[data-cmd=posterprev]'});
   }
+  document.addEventListener('visibilitychange',scheduleRotation);
+  reduced.addEventListener?.('change',e=>{if(e.matches) setRotation(false)});
   root.addEventListener('error',e=>{
-    if(e.target.matches?.('.photo img,.avatar img,.wash img,.cover img')) e.target.remove();
+    const img=e.target;
+    if(!img.matches?.('.photo img,.avatar img,.wash img,.cover img,.shot img')) return;
+    if(img.dataset.poster){
+      const {poster}=img.dataset;
+      delete img.dataset.poster;
+      img.classList.add('poster-wash');
+      img.src=poster;
+      return;
+    }
+    const layer=img.closest('[data-scene-art]');
+    img.remove();
+    // No backdrop or poster for this title. Keep the other title on screen.
+    const reel=$('.reel');
+    if(layer && reel){
+      reel.hidden=true;
+      stopRotation();
+      const other=$('[data-scene-art] img');
+      if(other) selectFeature(other.parentElement.dataset.sceneArt);
+    }
   },true);
   root.addEventListener('change',e=>{
     if(!e.target.matches('.year select')) return;
     state.year=Number(e.target.value);
+    state.feature='';
     if(!demo) return loadPage('.year select');
     render({reset:true,focus:'.year select'});
   });
@@ -730,6 +831,12 @@
       },520);return;
     }
     if(cmd==='viewer'&&admin()) return go('user',value);
+    if(cmd==='backdrop'){
+      setRotation(false);
+      selectFeature(value);
+      remember();return;
+    }
+    if(cmd==='rotate'){setRotation(!state.rotate);remember();return}
     if(demo&&cmd==='signin'){state={...defaults,year:state.page==='logout'?defaults.year:state.year,viewer:value,user:value};return go('home')}
     if(demo&&cmd==='profiles') return openPanel('profiles');
     if(cmd==='feature'){state.media=value;state.index=0;return openPanel('poster')}

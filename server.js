@@ -1,7 +1,8 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { buildWrapped, buildLeaderboard, bandwidthByYear, plexArtPath } from './stats.js';
+import { buildWrapped, buildLeaderboard, bandwidthByYear } from './stats.js';
+import { createArtwork } from './artwork.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -22,6 +23,7 @@ const files = new Map([
   ['/logo.svg', 'image/svg+xml'],
   ['/favicon.png', 'image/png'],
   ['/assets/dunes.jpg', 'image/jpeg'],
+  ['/assets/tmdb.svg', 'image/svg+xml'],
   ['/assets/anton-latin-400-normal.woff2', 'font/woff2'],
   ['/assets/inter-latin-wght-normal.woff2', 'font/woff2'],
   ['/assets/Anton-LICENSE.txt', 'text/plain; charset=utf-8'],
@@ -59,6 +61,11 @@ function auth(req) {
 // --- upstreams ---
 const tautulliUrl = (cmd, params = {}) =>
   `${TAUTULLI_URL.replace(/\/+$/, '')}/api/v2?${new URLSearchParams({ apikey: TAUTULLI_API_KEY, cmd, ...params })}`;
+
+const artwork = createArtwork({
+  token: process.env.TMDB_READ_TOKEN?.trim(), apiKey: process.env.TMDB_API_KEY?.trim(),
+  plexUrl: PLEX_URL, plexToken: PLEX_TOKEN, tautulliUrl, sign,
+});
 
 async function tautulli(cmd, params) {
   const j = await (await fetch(tautulliUrl(cmd, params))).json();
@@ -168,6 +175,7 @@ const routes = {
     return {
       id: String(user.user_id),
       isAdmin: isAdmin(user),
+      tmdbEnabled: artwork.enabled,
       name: user.friendly_name || user.username,
       thumb: user.user_thumb || user.thumb,
       server: await cached('server', 3600e3, () => tautulli('get_server_friendly_name')),
@@ -194,7 +202,7 @@ const routes = {
     const lastRows = (await history(year - 1)).filter(r => !samePeriod || (r.started || r.date) < cutoff);
     const last = buildWrapped(lastRows, target, year - 1);
     return {
-      ...buildWrapped(await history(year), target, year, all),
+      ...buildWrapped(await history(year), target, year, all, artwork.register(self)),
       elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
       previous: last.plays ? { year: year - 1, samePeriod, until, totalSeconds: last.totalSeconds, plays: last.plays, topShow: last.shows.top[0]?.title, topMovie: last.movies.top[0]?.title } : null,
@@ -202,9 +210,9 @@ const routes = {
   },
 
   'GET /api/leaderboard': async (req, res, url) => {
-    auth(req);
+    const self = auth(req);
     const year = parseYear(url);
-    return buildLeaderboard(await history(year), year, await users());
+    return buildLeaderboard(await history(year), year, await users(), artwork.register(self));
   },
 
   'GET /api/admin': async (req, res, url) => {
@@ -227,18 +235,22 @@ const routes = {
     return { bandwidth: bw.value || null, bandwidthError: bw.reason?.message, records: rec.value || null };
   },
 
-  'POST /api/admin/refresh': async req => { await requireAdmin(req); cache.clear(); return { ok: true }; },
+  'POST /api/admin/refresh': async req => { await requireAdmin(req); cache.clear(); artwork.clear(); return { ok: true }; },
 
-  // Proxy posters and full-width backdrops without exposing the Tautulli API key.
+  // Keep the images same-origin for share cards. Old clients can still request a Plex path.
   'GET /api/img': async (req, res, url) => {
-    auth(req);
-    const src = url.searchParams.get('src') || '';
-    if (!/^\/library\/[\w/.-]+$/.test(src)) throw httpErr(400, 'Bad image');
-    const size = plexArtPath.test(src) ? { width: 1920, height: 1080, img_format: 'jpg' } : { width: 400 };
-    const r = await fetch(tautulliUrl('pms_image_proxy', { img: src, ...size }));
-    if (!r.ok) throw httpErr(404, 'No image');
-    res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'private, max-age=86400' });
-    res.end(Buffer.from(await r.arrayBuffer()));
+    const self = auth(req);
+    const { ref, kind, src } = Object.fromEntries(url.searchParams);
+    if (!ref && !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src)) throw httpErr(400, 'Bad image');
+    const result = ref ? await artwork.get(self, ref, kind) : await artwork.plexImage(src);
+    if (!result) throw httpErr(404, 'No image');
+    res.writeHead(200, {
+      'Content-Type': result.type, 'X-Content-Type-Options': 'nosniff',
+      'X-Artwork-Source': result.source || 'plex',
+      'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+      'Cache-Control': 'private, max-age=' + (artwork.enabled && result.source === 'plex' ? 300 : 86400),
+    });
+    res.end(result.data);
   },
 };
 

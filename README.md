@@ -15,14 +15,14 @@ with a cinematic chapter player, a server leaderboard, streaming stats and a sha
 
 Your users sign in with their own **Plex account**, the stats come from **[Tautulli](https://tautulli.com/)**, and the whole thing runs as **one small Docker container** that you can deploy from Portainer in a couple of minutes. No database, no build step, no external dependencies.
 
-> [Try the interactive demo](dev/cinema/README.md) with fictional viewers and sample artwork. When you sign in to your server, Re-View uses your own Plex library artwork.
+> [Try the interactive demo](dev/cinema/README.md) with fictional viewers and sample artwork. On your server, you can [enable TMDB for everyone](#artwork-for-everyone) with Plex as the backup.
 
 ## ✨ Features
 
 ### Your Re-View
 Start on your personal homepage. Play the recap, pick a chapter or scroll through the whole year. Use the arrow keys to navigate and the space bar to pause.
 
-- **Personalized opening backdrop** from the movie or series you spent the most time watching that year. Episodes count towards their series. If Plex has no background artwork, a dark gradient keeps the text readable.
+- **Personalized backdrops** alternate every eight seconds between your most watched movie and TV show. The title with the most watch time appears first. Select either thumbnail to keep it on screen, press play to resume rotation, or click the title for details.
 - **Total watch time** in hours and days, plus a breakdown of episodes, shows and movies
 - **Year vs. last year**, comparing the same period while the year is still running
 - **Top show and top movie** with real posters, plus your top 5 of each
@@ -47,7 +47,7 @@ How much the server has streamed to people **outside your home**, in total and p
 Server totals, watch time per month, devices, every user (including the ones who never press play) and a button to open anyone's Re-View.
 
 ### And also
-- 🎬 Dark cinema theme with locally hosted fonts, Plex backdrops and posters
+- 🎬 Dark cinema theme with locally hosted fonts and posters and backdrops from TMDB or Plex
 - 📱 Works on phones and desktops
 - 🔐 Plex sign-in. Only people who have access to your server (according to Tautulli) can get in
 - 🗓️ Look back at previous years with the year picker
@@ -83,6 +83,7 @@ The preview and the self-hosted app use the same interface. The demo history and
    TZ=Europe/Amsterdam
    PLEX_URL=https://plex.example.com
    PLEX_TOKEN=your-plex-token
+   TMDB_READ_TOKEN=
    ```
 5. Click **Deploy the stack**. Portainer downloads the code and builds the image (the first time takes a minute).
 6. Open `http://<your-docker-host>:8080` and sign in with Plex.
@@ -102,7 +103,7 @@ cp .env.example .env   # then fill in your values
 docker compose up -d
 ```
 
-To update later: `git pull && docker compose up -d`.
+To update later, run `git pull && docker compose up -d --build`.
 
 ## ⚙️ Configuration
 
@@ -115,7 +116,19 @@ To update later: `git pull && docker compose up -d`.
 | `PORT` | | Port on the Docker host. Default `8080`. |
 | `PLEX_URL` | | Your Plex server. Enables the Data page and the "added this year" record. |
 | `PLEX_TOKEN` | | The server owner's Plex token. Needed together with `PLEX_URL`. |
+| `TMDB_READ_TOKEN` | | One TMDB API Read Access Token for all viewers. Enables TMDB as the primary artwork source. |
+| `TMDB_API_KEY` | | Alternative TMDB v3 API key. The read token takes priority if both are set. |
 | `ADMIN_USERS` | | Extra admins: Plex usernames (not emails), comma-separated. The server owner is always admin. |
+
+### Artwork for everyone
+
+1. Copy your **API Read Access Token** from [TMDB API settings](https://www.themoviedb.org/settings/api).
+2. In Portainer, open the Re-View stack and add `TMDB_READ_TOKEN` under **Environment variables**. Paste the token without a `Bearer` prefix. With Docker Compose, put it in your local `.env` file.
+3. Choose **Pull and redeploy** in Portainer or run `docker compose up -d --build`. Everyone continues to sign in with Plex. No viewer needs a TMDB account.
+
+Re-View requests posters and backdrops separately. It first tries a known media ID or an unambiguous title match, using the movie release year or series premiere year when available. If TMDB is unavailable, has no matching title or lacks an image, Re-View requests that image from Plex through Tautulli. It can also retry directly when `PLEX_URL` and `PLEX_TOKEN` are set. Leave both TMDB settings blank to use Plex alone.
+
+The homepage counts all episodes towards their series. A movie wins a tie. Manual selection pauses the rotation, and reduced motion starts it paused. A title with only a poster gets a softened poster background. A single available title stays on screen.
 
 ### 🔑 Finding your settings
 
@@ -156,14 +169,16 @@ Plex Re-View listens on port `8080` over plain HTTP. To reach it from outside yo
 ## 🔍 How it works
 
 ```
-Browser ──► Plex Re-View (Node, one container) ──► Tautulli API   (watch history, users, posters)
-   │                    │                     └──► Plex server     (bandwidth stats, library counts; optional)
+Browser ──► Plex Re-View (Node, one container) ──► Tautulli API   (watch history, users, Plex artwork)
+   │                                          ├──► TMDB          (optional artwork)
+   │                                          └──► Plex server   (optional stats and direct artwork)
    └── signs in at plex.tv; the server checks the account is a user in Tautulli
 ```
 
 - **`public/`** contains the interface, styles, fonts and PNG card generator. The live client handles Plex sign-in and fetches one page at a time.
 - **`server.js`**: a small Node server with **zero npm dependencies**. It handles the Plex sign-in, keeps your API key and token server-side, proxies posters and backdrops and caches answers.
 - **`stats.js`**: turns raw watch history into the yearly stats. Covered by tests (`npm test`).
+- **`artwork.js`** and **`tmdb.js`** look up artwork on demand, cache title matches across viewers and serve images through the signed-in session.
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.
 
 Good to know:
@@ -175,7 +190,7 @@ Good to know:
 
 ### Privacy and security
 - Users sign in with Plex. Only accounts that exist in Tautulli (people you share your server with) get in; anyone else sees *"you're not on this server's guest list"*.
-- Your Tautulli API key and Plex token never reach the browser. Posters go through the app's own image proxy, and only for signed-in users.
+- Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
 - Everyone signed in can see the leaderboard, including names, hours, favourite titles and taste twins.
 - The Data page shows **server totals only**, never per person, and counts **remote streams only**. Watching on your own home network doesn't count. If your Plex is hosted elsewhere (seedbox, Appbox), practically every stream is remote.
 - Sessions are signed cookies, valid for 30 days. Nothing is stored on disk.
@@ -190,7 +205,7 @@ Good to know:
 | *"Login expired, try again"* | The sign-in took longer than 15 minutes, or cookies are blocked. Click **Sign in with Plex** again. |
 | No **Admin** item in the menu | Admin is the server owner according to Tautulli. Add your Plex username to `ADMIN_USERS` and redeploy. |
 | *"Something broke. Check the server logs."* | Open the container's logs in Portainer. Usually `TAUTULLI_URL` or `TAUTULLI_API_KEY` is wrong; test them with the link in [Finding your settings](#-finding-your-settings). |
-| Posters are empty frames | Tautulli can't fetch artwork from Plex. Check Tautulli's own Plex connection (Settings → Plex Media Server). |
+| Missing posters or backdrops | Check the TMDB token and the container's access to `api.themoviedb.org` and `image.tmdb.org`. For Plex fallback, verify Tautulli's connection under **Settings → Plex Media Server**. The `X-Artwork-Source` response header on a successful `/api/img` request shows which service supplied the image. |
 | Data page: *"Streamed data isn't set up yet"* | Add `PLEX_URL` and `PLEX_TOKEN`. |
 | Data page: *"Plex refused the bandwidth statistics"* | The token isn't the owner's, or the server has no Plex Pass. Check that `<PLEX_URL>/identity` works. |
 | Data page shows little or no data | Plex keeps bandwidth history for a limited time, and only remote streams count. |
@@ -241,5 +256,9 @@ Plex Re-View was inspired by these great projects:
 [MIT](LICENSE): free to use, change and share, also commercially, as long as the copyright notice is kept.
 
 ---
+
+<a href="https://www.themoviedb.org"><img src="public/assets/tmdb.svg" alt="TMDB" width="100"></a>
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 <sub>Not affiliated with or endorsed by Plex Inc. or Tautulli. Plex is a trademark of Plex Inc.</sub>
