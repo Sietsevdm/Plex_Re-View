@@ -9,7 +9,10 @@
   let motion = !reduced.matches;
   const theme = { accent:'#ffb31a', corners:9, display:'Condensed', animated:true };
   let account = demo?.me, payload, requestId = 0;
-  const labels = {home:'My Re-View',leaderboard:'Leaderboard',data:'Data',admin:'Admin'};
+  const pages = {
+    home:['My Re-View','home'], leaderboard:['Leaderboard','trophy'],
+    data:['Data','chart'], admin:['Admin','settings'],
+  };
   const boardTabs = {viewers:'Viewers',shows:'Top 25 shows',movies:'Top 25 movies',shame:'Transcode shame'};
   const defaults = {year:account?.years[0],viewer:account?.id,user:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0,feature:'',rotate:!reduced.matches};
   let state = {...defaults}, paused = true, elapsed = 0, raf = 0, cardFile, lastSaved;
@@ -37,6 +40,8 @@
   const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const times = Array.from({length:24},(_,i)=>String(i).padStart(2,'0')+':00');
   const iconPaths = {
+    home:'M3 10 12 2l9 8v11h-6v-7H9v7H3Z',
+    settings:'M10 2h4l.6 2 1.5.6 1.9-1 2.4 2.4-1 1.9.6 1.5 2 .6v4l-2 .6-.6 1.5 1 1.9-2.4 2.4-1.9-1-1.5.6-.6 2h-4l-.6-2-1.5-.6-1.9 1L3.6 18l1-1.9-.6-1.5-2-.6v-4l2-.6.6-1.5-1-1.9L6 3.6l1.9 1L9.4 4ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z',
     close:'M6 6l12 12M6 18 18 6', next:'m9 6 6 6-6 6', prev:'m15 6-6 6 6 6', down:'m6 9 6 6 6-6',
     back:'M20 12H4m7-7-7 7 7 7', up:'M12 20V4m-7 7 7-7 7 7', arrow:'M4 12h16m-7-7 7 7-7 7',
     calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M8 3v4m8-4v4',
@@ -94,9 +99,9 @@
     return `<div class="tabs ${cmd}" role="group" aria-label="${label}">${Object.entries(options).map(([v,name])=>button(cmd,name,icons?v:'','',`data-value="${v}" aria-pressed="${String(v)===String(current)}"`)).join('')}</div>`;
   }
   function header(){
-    const nav = Object.entries(labels).filter(([id])=>id!=='admin'||admin()).map(([id,name])=>{
-      const current = state.page==='user'?'admin':state.page;
-      return button(id,name,'','',id===current?'aria-current="page"':'');
+    const current = state.page==='user'?'admin':state.page;
+    const nav = Object.entries(pages).filter(([id])=>id!=='admin'||admin()).map(([id,[name,symbol]])=>{
+      return button(id,name,symbol,'',id===current?'aria-current="page"':'');
     }).join('');
     const year = `<label class="year">${icon('calendar')}<select aria-label="Year">${account.years.map(y=>`<option${y===state.year?' selected':''}>${y}</option>`).join('')}</select>${icon('down')}</label>`;
     return `<header class="mast">${brand()}<nav aria-label="Main">${nav}</nav>
@@ -692,7 +697,7 @@
     if(account.years.includes(s.year)) state.year=s.year;
     if(Object.hasOwn(identities,s.viewer)) state.viewer=String(s.viewer);
     state.user=state.viewer;
-    if(Object.hasOwn(labels,s.page)&& (s.page!=='admin'||admin())) state.page=s.page;
+    if(Object.hasOwn(pages,s.page)&& (s.page!=='admin'||admin())) state.page=s.page;
     if(s.page==='user'&&admin()&&Object.hasOwn(identities,s.user)){state.page='user';state.user=String(s.user)}
     if(s.media==='movies') state.media=s.media;
     if(['shows','movies'].includes(s.feature)) state.feature=s.feature;
@@ -742,6 +747,15 @@
     if(embedded) root.scrollIntoView({block:'start',behavior:'instant'});
     else window.scrollTo({top:0,behavior:'instant'});
   }
+  // Match Watchpath's fade over the first 175px of artwork. Other pages use the solid end of the range.
+  function updateGlass(){
+    if(state.page!=='home'||state.panel) return;
+    const mast=$('header.mast');
+    if(!mast) return;
+    const progress=String(Math.min(1,Math.max(0,window.scrollY/175)));
+    if(mast.style.getPropertyValue('--nav-progress')!==progress) mast.style.setProperty('--nav-progress',progress);
+  }
+  window.addEventListener('scroll',updateGlass,{passive:true});
   function render({reset=false,animate=true,focus='',save=true}={}){
     cancelAnimationFrame(raf);
     reveal.disconnect();
@@ -767,6 +781,7 @@
       root.querySelectorAll('.scene').forEach(section=>reveal.observe(section));
     }else if(animate) countUp();
     if(reset) top();
+    updateGlass();
     if(focus) $(focus)?.focus({preventScroll:true});
     if(state.panel==='card') prepareCard();
     if(state.panel==='story') timeline();
@@ -822,7 +837,7 @@
     }
     const [page,idParam]=location.hash.slice(1).split('/');
     const other=page==='user'&&admin()&&/^\d+$/.test(idParam);
-    const target=other?'user':Object.hasOwn(labels,page)&&(page!=='admin'||admin())?page:'home';
+    const target=other?'user':Object.hasOwn(pages,page)&&(page!=='admin'||admin())?page:'home';
     Object.assign(state,{page:target,user:other?idParam:state.viewer,panel:'',scene:0,index:0,bingeIndex:0});
     paused=true;elapsed=0;
     return loadPage();
@@ -957,7 +972,7 @@
       return render({animate:false,focus:`[data-cmd=workload][data-value="${state.index}"]`});
     }
     if(cmd==='home'&&state.page==='logout') return;
-    if(Object.hasOwn(labels,cmd)||cmd==='logout') return go(cmd);
+    if(Object.hasOwn(pages,cmd)||cmd==='logout') return go(cmd);
     if(cmd==='bar'){
       const previous=t.getAttribute('aria-pressed')==='true';
       for(const b of t.parentElement.children) b.setAttribute('aria-pressed','false');

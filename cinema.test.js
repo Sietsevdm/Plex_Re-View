@@ -32,6 +32,21 @@ async function page(hash, response, profile={}, sample) {
   };
 }
 
+test('main navigation pairs icons with labels and marks one current page for each role', async () => {
+  for (const [hash,isAdmin,current] of [['',false,'home'],['#admin',false,'home'],['#user/2',true,'admin'],['#data',true,'data']]) {
+    const data = current==='data' ? {bandwidth:null,records:{totalPlays:0}} : recap(2);
+    const {html} = await page(hash,data,{isAdmin});
+    const nav = html().match(/<nav aria-label="Main">(.*?)<\/nav>/)[1];
+    const links = [...nav.matchAll(/data-cmd="([^"]+)"([^>]*)><svg aria-hidden="true".*?<\/svg>([^<]+)<\/button>/g)];
+    const labels = ['My Re-View','Leaderboard','Data'];
+    if(isAdmin) labels.push('Admin');
+    assert.deepEqual(links.map(link=>link[3]),labels);
+    assert.deepEqual(links.filter(link=>link[2].includes('aria-current="page"')).map(link=>link[1]),[current]);
+    assert.doesNotMatch(nav,/undefined/);
+    assert.equal(html().includes('aria-label="Year"'),current!=='data');
+  }
+});
+
 test('Data keeps all eight comparisons and four server records with dynamic values', async () => {
   const years = Array.from({length:12}, (_, i) => ({year:2026-i,bytes:4e9}));
   const {html} = await page('#data', {
