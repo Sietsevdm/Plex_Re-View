@@ -1,7 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { buildWrapped, buildLeaderboard, bandwidthByYear } from './stats.js';
+import { buildWrapped, buildLeaderboard, bandwidthByYear, plexArtPath } from './stats.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -12,11 +12,26 @@ const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('he
 if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET not set: everyone gets logged out on restart');
 const CLIENT_ID = 'plex-re-view-' + crypto.createHash('sha256').update('client' + SECRET).digest('hex').slice(0, 16);
 const PLEX_HEADERS = { Accept: 'application/json', 'X-Plex-Product': 'Plex Re-View', 'X-Plex-Client-Identifier': CLIENT_ID };
-const INDEX = readFileSync(new URL('./public/index.html', import.meta.url));
-const FILES = { // small static files: path -> [bytes, type]
-  '/logo.svg': [readFileSync(new URL('./public/logo.svg', import.meta.url)), 'image/svg+xml'],
-  '/favicon.png': [readFileSync(new URL('./public/favicon.png', import.meta.url)), 'image/png'],
-};
+// Only these files are public. Keep sample profiles and their artwork out of the web root.
+const files = new Map([
+  ['/', 'text/html; charset=utf-8'],
+  ['/cinema.css', 'text/css; charset=utf-8'],
+  ['/live.js', 'text/javascript; charset=utf-8'],
+  ['/card.js', 'text/javascript; charset=utf-8'],
+  ['/cinema.js', 'text/javascript; charset=utf-8'],
+  ['/logo.svg', 'image/svg+xml'],
+  ['/favicon.png', 'image/png'],
+  ['/assets/dunes.jpg', 'image/jpeg'],
+  ['/assets/anton-latin-400-normal.woff2', 'font/woff2'],
+  ['/assets/inter-latin-wght-normal.woff2', 'font/woff2'],
+  ['/assets/Anton-LICENSE.txt', 'text/plain; charset=utf-8'],
+  ['/assets/Inter-LICENSE.txt', 'text/plain; charset=utf-8'],
+].map(([path, type]) => {
+  const name = path === '/' ? '/index.html' : path;
+  const data = readFileSync(new URL('./public' + name, import.meta.url));
+  const cache = /\.(woff2|svg|png|jpg)$/.test(path) ? 'public, max-age=86400' : 'no-cache';
+  return [path, { data, type, cache }];
+}));
 
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 
@@ -169,13 +184,20 @@ const routes = {
     const all = await users();
     // For the running year, compare with the same stretch of last year (1 Jan up to today's date), not a full year.
     const now = new Date(), samePeriod = year === now.getFullYear();
-    const cutoff = new Date(year - 1, now.getMonth(), now.getDate() + 1) / 1000;
+    // Count calendar days in the server's timezone without subtracting across DST changes.
+    const end = samePeriod ? Date.UTC(year, now.getMonth(), now.getDate() + 1) : Date.UTC(year + 1, 0, 1);
+    const elapsedDays = (end - Date.UTC(year, 0, 1)) / 864e5;
+    // February 29 has no counterpart in the previous year.
+    const lastDay = Math.min(now.getDate(), new Date(year - 1, now.getMonth() + 1, 0).getDate());
+    const cutoff = new Date(year - 1, now.getMonth(), lastDay + 1) / 1000;
+    const until = samePeriod ? new Date(year - 1, now.getMonth(), lastDay).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
     const lastRows = (await history(year - 1)).filter(r => !samePeriod || (r.started || r.date) < cutoff);
     const last = buildWrapped(lastRows, target, year - 1);
     return {
       ...buildWrapped(await history(year), target, year, all),
+      elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
-      previous: last.plays ? { year: year - 1, samePeriod, totalSeconds: last.totalSeconds, plays: last.plays, topShow: last.shows.top[0]?.title, topMovie: last.movies.top[0]?.title } : null,
+      previous: last.plays ? { year: year - 1, samePeriod, until, totalSeconds: last.totalSeconds, plays: last.plays, topShow: last.shows.top[0]?.title, topMovie: last.movies.top[0]?.title } : null,
     };
   },
 
@@ -207,12 +229,13 @@ const routes = {
 
   'POST /api/admin/refresh': async req => { await requireAdmin(req); cache.clear(); return { ok: true }; },
 
-  // Proxies posters so the Tautulli API key never reaches the browser.
+  // Proxy posters and full-width backdrops without exposing the Tautulli API key.
   'GET /api/img': async (req, res, url) => {
     auth(req);
     const src = url.searchParams.get('src') || '';
     if (!/^\/library\/[\w/.-]+$/.test(src)) throw httpErr(400, 'Bad image');
-    const r = await fetch(tautulliUrl('pms_image_proxy', { img: src, width: 400 }));
+    const size = plexArtPath.test(src) ? { width: 1920, height: 1080, img_format: 'jpg' } : { width: 400 };
+    const r = await fetch(tautulliUrl('pms_image_proxy', { img: src, ...size }));
     if (!r.ok) throw httpErr(404, 'No image');
     res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'private, max-age=86400' });
     res.end(Buffer.from(await r.arrayBuffer()));
@@ -227,14 +250,10 @@ const send = (res, status, body) => {
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
   try {
-    if (req.method === 'GET' && url.pathname === '/') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end(INDEX);
-    }
-    const file = req.method === 'GET' && FILES[url.pathname];
+    const file = req.method === 'GET' && files.get(url.pathname);
     if (file) {
-      res.writeHead(200, { 'Content-Type': file[1], 'Cache-Control': 'public, max-age=86400' });
-      return res.end(file[0]);
+      res.writeHead(200, { 'Content-Type': file.type, 'Cache-Control': file.cache, 'X-Content-Type-Options': 'nosniff' });
+      return res.end(file.data);
     }
     const route = routes[`${req.method} ${url.pathname}`];
     if (!route) throw httpErr(404, 'Not found');
@@ -244,4 +263,4 @@ http.createServer(async (req, res) => {
     if (!e.status) console.error(e);
     if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'Something broke. Check the server logs.' });
   }
-}).listen(PORT, () => console.log(`Plex Re-View listening on :${PORT}`));
+}).listen(PORT, process.env.LISTEN_HOST, () => console.log(`Plex Re-View listening on :${PORT}`));

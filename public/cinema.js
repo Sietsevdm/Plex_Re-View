@@ -1,0 +1,834 @@
+(() => {
+  'use strict';
+  const root = document.getElementById('rv-cinema');
+  const $ = sel => root.querySelector(sel);
+  // The standalone demo loads sample.js instead of the Plex client.
+  const demo = typeof sample === 'undefined' ? null : sample;
+  const embedded = !!demo && window.parent !== window;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const theme = { accent:'#ffb31a', corners:9, display:'Condensed', animated:true };
+  let account = demo?.me, payload, requestId = 0;
+  const labels = {home:'My Re-View',leaderboard:'Leaderboard',data:'Data',admin:'Admin'};
+  const boardTabs = {viewers:'Viewers',shows:'Top 25 shows',movies:'Top 25 movies',shame:'Transcode shame'};
+  const defaults = {year:account?.years[0],viewer:account?.id,user:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0};
+  let state = {...defaults}, paused = true, elapsed = 0, raf = 0, cardFile, lastSaved;
+  const me = () => demo ? demo.years[state.year].stories[state.viewer].user : account;
+  const admin = () => !!account?.isAdmin && state.viewer === account.id;
+  const wrapped = () => demo ? demo.years[state.year].stories[state.user] : payload;
+  const serverName = () => esc(account.server);
+  const localTime = demo ? {timeZone:'Europe/Amsterdam'} : {};
+  const imageURL = path => path?.startsWith('/library/') ? '/api/img?src='+encodeURIComponent(path) : '';
+  const posterURL = item => demo ? demo.assets[item?.title] : imageURL(item?.thumb);
+  const backdropURL = d => demo ? demo.backdrops[mostWatched(d)?.title] : imageURL(d?.backdrop?.art);
+  const fmt = n => Number(n).toLocaleString('en-GB',{maximumFractionDigits:1});
+  const hours = s => fmt(s < 36000 ? Math.round(s/360)/10 : Math.round(s/3600));
+  const pct = (n,t) => Math.round(n/(t||1)*100)+'%';
+  const many = (n,t) => fmt(n)+' '+t+(n===1?'':'s');
+  const esc = text => String(text??'').replace(/[<>"'&]/g,c=>'&#'+c.charCodeAt(0)+';');
+  const peak = a => a.indexOf(Math.max(...a));
+  const date = (value,opts) => new Date(value).toLocaleDateString('en-GB',opts);
+  const day = value => date(value+'T12:00',{weekday:'long',day:'numeric',month:'long'});
+  const timestamp = t => date(t*1000,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',...localTime});
+  const months = Array.from({length:12},(_,i)=>date(new Date(2026,i,1),{month:'long'}));
+  const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const times = Array.from({length:24},(_,i)=>String(i).padStart(2,'0')+':00');
+  const iconPaths = {
+    close:'M6 6l12 12M6 18 18 6', next:'m9 6 6 6-6 6', prev:'m15 6-6 6 6 6', down:'m6 9 6 6 6-6',
+    back:'M20 12H4m7-7-7 7 7 7', up:'M12 20V4m-7 7 7-7 7 7', arrow:'M4 12h16m-7-7 7 7-7 7',
+    calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M3 10h18M8 3v4m8-4v4',
+    clock:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM12 6.3V12l3.8 2.2',
+    trophy:'M6 3h12v5a6 6 0 1 1-12 0ZM6 5H2v1c0 3.5 2 5 5 5m11-6h4v1c0 3.5-2 5-5 5M12 14v4m-4 3h8m-7 0 3-3 3 3',
+    shows:'M4 7h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V9q0-2 2-2M8 3l4 4 4-4',
+    movies:'M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10 2 6q-.2-1 .9-1.2L18 1.7q1.2-.3 1.5.8l1 3.6ZM6.5 4l3.7 4.4m2.8-5.7 3.7 4.2',
+    flame:'M12 22c5 0 8-3.4 8-8 0-2.7-1.2-5-3-7 .2 3-1.8 4.3-2.8 4.6C15 7 12.5 3.8 9.5 2c1 5-5.5 7.3-5.5 12 0 4.8 3.2 8 8 8Zm0 0c-4.1-1.3-3-4.7.5-7.5 3.1 3.4 3.2 6.5-.5 7.5Z',
+    play:'M5.2 4.6c0-1.5 1.5-2.3 2.8-1.6l12.1 7.4a1.87 1.87 0 0 1 0 3.2L8 21c-1.3.8-2.8-.1-2.8-1.6Z',
+    pause:'M5 4h5v16H5zm9 0h5v16h-5z',
+    share:'M8.6 10.5 15.5 6.6M8.6 13.5l6.9 3.9M9 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM21 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+    download:'M4 15v4q0 2 2 2h12q2 0 2-2v-4M12 3v12m-5-5 5 5 5-5',
+    refresh:'M3 11a9 9 0 0 1 16-5l2 2m0-5v5h-5M21 13a9 9 0 0 1-16 5l-2-2m0 5v-5h5',
+    user:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0',
+    logout:'M10 3H5a2 2 0 0 0-2 2v14q0 2 2 2h5m5-14 5 5-5 5m5-5H8',
+    list:'M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3',
+    chart:'M4 20v-6m5 6V7m6 13V4m5 16v-9',
+    screen:'M4 3h16q2 0 2 2v11q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M12 18v3m-4 0h8',
+    star:'m12 2 3 6.5 7 1-5 5L18.2 22 12 18.4 5.8 22 7 14.5l-5-5 7-1Z',
+    twin:'M8 3a3 3 0 1 1 0 6 3 3 0 1 1 0-6ZM1 20v-2a7 6 0 0 1 14 0v2M16 3a3 3 0 0 1 0 6m2 3a6 6 0 0 1 5 6v2',
+    check:'M4 12l5 5L20 6'
+  };
+  function icon(id){
+    const fill = ['play','pause'].includes(id);
+    return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${fill?'currentColor':'none'}" stroke="${fill?'none':'currentColor'}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85"><path d="${iconPaths[id]}"/></svg>`;
+  }
+  const mark = `<svg viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linejoin="round" stroke-linecap="round"><path d="M7.5 8A14 14 0 1 1 4 18M7.5 1.9V9h7.1"/><path d="M14.8 12.6v11l9-5.5z" fill="currentColor" stroke-width="2.2"/></svg>`;
+  const button = (cmd,label,symbol='',style='action',extra='') => `<button type="button" class="${style}" data-cmd="${cmd}" ${extra}>${symbol?icon(symbol):''}${label}</button>`;
+  const round = (cmd,label,symbol,style='round',extra='') => button(cmd,'',symbol,style,`aria-label="${esc(label)}" ${extra}`);
+  const brand = () => button('home',mark+'Re-View','','brand','aria-label="Re-View home"');
+  // Both lists are already ranked by total watch time, including every episode of each show.
+  function mostWatched(d){
+    const show = d.shows.top[0], movie = d.movies.top[0];
+    const top = (show?.seconds||0) > (movie?.seconds||0) ? show : movie;
+    return top?.seconds > 0 ? top : null;
+  }
+  const art = (src = backdropURL(wrapped())) =>
+    `<div class="photo">${src?`<img alt="" src="${src}"${demo && src===demo.backdrops.Severance?' class="focus-right"':''}>`:''}</div><div class="shade"></div>`;
+  const kicker = s => `<div class="kicker">${s}</div>`;
+  const big = s => `<h1 class="display">${s}</h1>`;
+  const metric = (label,value,detail='',cls='') => `<div class="box ${cls}"><small>${label}</small><strong>${value}</strong>${detail?`<p>${detail}</p>`:''}</div>`;
+  function avatar(name,thumb){
+    const src = imageURL(thumb) || (/^https:\/\//.test(thumb) ? thumb : '');
+    const letter = String(name||'?')[0].toUpperCase();
+    const tone = ['#715133','#735274','#395069','#3d6557','#745052','#575187'][letter.charCodeAt(0)%6];
+    return `<span class="avatar" aria-hidden="true" style="--tone:${tone}">${esc(letter)}${src?`<img alt="" referrerpolicy="no-referrer" src="${esc(src)}">`:''}</span>`;
+  }
+  function cover(item,rank){
+    const src = posterURL(item);
+    const title = item.title || 'Untitled';
+    const hue = [...title].reduce((n,c)=>n+c.charCodeAt(0),0)%360;
+    return `<span class="cover"><span class="fallback" aria-hidden="true" style="--hue:${hue}">${esc(title)}</span>${src?`<img src="${esc(src)}" alt="">`:''}${rank?`<span class="number">${rank}</span>`:''}</span>`;
+  }
+  function tabs(cmd,options,current,label,icons=false){
+    return `<div class="tabs ${cmd}" role="group" aria-label="${label}">${Object.entries(options).map(([v,name])=>button(cmd,name,icons?v:'','',`data-value="${v}" aria-pressed="${String(v)===String(current)}"`)).join('')}</div>`;
+  }
+  function header(){
+    const nav = Object.entries(labels).filter(([id])=>id!=='admin'||admin()).map(([id,name])=>{
+      const current = state.page==='user'?'admin':state.page;
+      return button(id,name,'','',id===current?'aria-current="page"':'');
+    }).join('');
+    const year = `<label class="year">${icon('calendar')}<select aria-label="Year">${account.years.map(y=>`<option${y===state.year?' selected':''}>${y}</option>`).join('')}</select>${icon('down')}</label>`;
+    return `<header class="mast">${brand()}<nav aria-label="Main">${nav}</nav>
+      <div class="row tools">${state.page==='data'?'':year}
+        <div class="account">
+          ${button('account',avatar(me().name,me().thumb)+icon('down'),'','row',`aria-label="${esc(me().name)} account" aria-expanded="false"`)}
+          <div class="popover" hidden><div class="identity"><b>${esc(me().name)}</b><small>${serverName()} · ${admin()?'Admin':'Viewer'}</small></div>
+          ${demo?button('profiles','Switch demo viewer','user',''):''}${button('logout','Sign out','logout','')}</div>
+        </div>
+      </div></header>`;
+  }
+  const footer = () => `<footer class="footer pad"><small>${serverName()}${demo?' · Demo data':''}</small>
+    <div class="cluster">${button('top','Back to top','up','textlink')}${button('logout','Sign out','logout','textlink')}</div></footer>`;
+  function stats(list){
+    const compact = {'Hours watched':'Hours','Day streak':'Streak','Server rank':'Rank'};
+    return `<div class="stats" style="--n:${list.length}">${list.map(([symbol,n,label])=>`<div class="stat">${icon(symbol)}<div><b data-number="${n}">${n}</b><small class="wide-label">${label}</small><small class="short-label">${compact[label]||label}</small></div></div>`).join('')}</div>`;
+  }
+  function bars(title,data,names,format=s=>hours(s)+' h'){
+    const high = Math.max(...data,1);
+    const label = i => names===times ? (i%6===0?names[i].slice(0,2):'') : names===months?names[i].slice(0,1):String(names[i]).slice(0,4);
+    const read = i => esc(names[i])+' · '+format(data[i]);
+    return `<div class="chartbox"><h3>${title}</h3><div class="chart" role="group" aria-label="${esc(title)}">${data.map((v,i)=>
+      `<button class="bar${v===high?' peak':''}" data-cmd="bar" aria-label="${read(i)}" aria-pressed="false"><i style="--h:${(v/high*81).toFixed(2)}%"></i><small>${label(i)}</small></button>`).join('')}</div>
+      <span class="readout" aria-live="polite">${read(peak(data))}</span></div>`;
+  }
+  function personality(d){
+    const list = [
+      [peak(d.hours)<5,'The Night Owl','Your prime time begins when everyone else is asleep.'],
+      [d.binge?.seconds>=28800,'The Binge Machine','“One more episode” sounds a lot like a plan for the whole evening.'],
+      [d.shows.count<=3&&d.shows.plays>=40,'The Loyalist','You found your favourites and stuck with them.'],
+      [d.movies.seconds>=.6*(d.totalSeconds||1),'The Cinephile','You prefer a story that wraps up before bedtime. Usually.'],
+      [d.streak>=21,'The Daily Ritualist','Your watch queue has a permanent place in your daily routine.'],
+      [(d.weekdays[0]+d.weekdays[6])>=.45*(d.totalSeconds||1),'The Weekend Warrior','Friday night is the start of your very own film festival.'],
+      [d.shows.count>=15,'The Channel Surfer','You gave plenty of pilots a chance this year.'],
+      [d.abandoned>=5,'The Harsh Critic','A movie has half its runtime to win you over.']
+    ].filter(x=>x[0]);
+    return list.length?list:[[true,'The Casual Connoisseur','A little of everything, with time left for life off screen.']];
+  }
+  function summary(d){
+    const lines = [
+      ['Viewer personality',personality(d)[0][1]],['Top show',d.shows.top[0]?.title],['Top movie',d.movies.top[0]?.title],
+      ['Taste twin',d.twin?.name],['Peak hour',times[peak(d.hours)]],['Favourite device',d.platforms[0]?.title]
+    ];
+    return `<dl class="summary-lines">${lines.filter(x=>x[1]).map(([label,v])=>`<div><dt>${label}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+  }
+  const introActions = () => `<div class="cluster">${button('play','Play Re-View','play','action primary')}${button('card','Share card','share')}</div>`;
+  const topTitles = d => `<div class="posters">${d[state.media].top.map((item,i)=>`<button data-cmd="poster" class="poster" data-value="${i}" style="animation-delay:${i*40}ms">
+      ${cover(item,i+1)}<span class="title">${esc(item.title)}</span><small>${many(item.plays,state.media==='shows'?'episode':'play')} · ${hours(item.seconds)} h</small></button>`).join('')}</div>`;
+  const headline = () => `<h1 class="display">Your year<br>on <span class="gold">Plex.</span></h1>`;
+  function home(d){
+    const who = esc(d.user.name);
+    const top = mostWatched(d);
+    const kind = top === d.shows.top[0] ? 'shows' : 'movies';
+    const credit = top ? `<div class="credit" aria-live="polite">
+      <button data-cmd="feature" data-value="${kind}">
+        <span class="byline">${icon(kind)}Most watched</span>
+        <span class="row"><b>${esc(top.title)}</b><span>${hours(top.seconds)} h</span>${icon('next')}</span>
+      </button></div>` : '';
+    const other = state.page==='user'?`<div class="return pad between">${button('admin','All users','back','textlink')}<b>Viewing ${who}’s Re-View</b></div>`:'';
+    const latest = demo ? account.years.find(y=>demo.years[y].stories[state.user].plays) : account.years.find(y=>y!==d.year);
+    const intro = d.plays ? headline()+introActions() : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):button('profiles','Switch demo viewer','user','action primary')}`;
+    const hero = `<section class="hero pad${d.plays?'':' login'}">${art(backdropURL(d))}<div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}</div>${credit}</section>`;
+    if(!d.plays) return other+hero;
+    const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,'Server rank']]);
+    const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
+    if(!d[state.media].top.length) state.media = d.shows.top.length?'shows':'movies';
+    const shelf = !d[state.media].top.length ? '' : `<section class="shelf"><div class="between"><h2>Your top 5</h2>${Object.keys(choices).length>1?tabs('media',choices,state.media,'Top titles',true):''}</div>${topTitles(d)}</section>`;
+    const chapter = (ico,title,caption,html) => `<details><summary class="row"><span class="gold">${icon(ico)}</span><span class="stretch headline">${title}</span><small>${caption}</small>${icon('down')}</summary><div class="details">${html}</div></details>`;
+    const p = d.previous, device = d.platforms[0], twin = d.twin, traits = personality(d);
+    const compare = p ? metric('Watch time in '+p.year,hours(p.totalSeconds)+' h',many(p.plays,'play')+(p.samePeriod?' · 1 Jan – '+esc(p.until):''))+
+      metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
+    return `${other}${hero}<div class="pad">${strip}${shelf}
+      <section class="lower"><h2>Explore your year</h2><div class="chapterlist">
+        ${chapter('chart','Viewing habits',many(d.activeDays,'active day'),`<div class="grid2">${bars('By hour',d.hours,times)}${bars('By month',d.months,months)}${compare}${metric('Time watched',(d.totalSeconds/86400).toFixed(1)+' days',many(d.plays,'play')+' · '+many(d.shows.count,'TV show'))}${metric('Favourite day',weekdays[peak(d.weekdays)],'Peak hour at '+times[peak(d.hours)]+', busiest month in '+months[peak(d.months)])}</div>`)}
+        ${chapter('flame','Memorable days',hours(d.binge.seconds)+' h in one day',`<div class="grid2">${metric('Biggest binge',hours(d.binge.seconds)+' hours',day(d.binge.day)+' · '+esc(d.binge.top?.title))}${metric('Longest streak',many(d.streak,'day'),'Ending '+day(d.streakEnd))}${bookends(d)}</div>`)}
+        ${chapter('screen','Devices & playback',esc(device?.title),`<div class="grid3">${d.platforms.map(t=>metric(esc(t.title),pct(t.seconds,d.totalSeconds),hours(t.seconds)+' h · '+many(t.plays,'play'))).join('')}${metric('Transcodes',pct(d.transcodes,d.plays),many(d.transcodes,'play')+' converted by the server')}${d.abandoned?metric('The graveyard',many(d.abandoned,'movie'),'Stopped before halfway') : ''}</div>`)}
+        ${chapter('twin','Your server',twin?esc(twin.name)+' · '+twin.match+'% match':serverName(),`<div class="grid2">${metric('Rank on '+serverName(),'#'+d.server.rank+' of '+d.server.users,share(d)+' of total watch time')}${twin?`<div class="box shared-preview"><div><small>Taste twin</small><strong>${esc(twin.name)} · ${twin.match}%</strong><p>${esc(twin.shared.join(' · '))}</p></div>${sharedPosters(twin)}</div>`:''}</div><div class="space">${button('leaderboard','See leaderboard','trophy')}</div>`)}
+        ${chapter('star','Viewer personality',traits[0][1],`<div class="grid2">${traits.map(([,name,line])=>metric(d.year,name,line,'persona')).join('')}</div>`)}
+        ${chapter('list','Your summary',many(d.plays,'play'),summary(d)+'<div class="space">'+introActions()+'</div>')}
+      </div></section></div>`;
+  }
+  const share = d => (100*d.totalSeconds/(d.server.seconds||1)).toFixed(1)+'%';
+  const change = d => {
+    if(!d.previous.totalSeconds) return 'New';
+    const n = Math.round((d.totalSeconds/d.previous.totalSeconds-1)*100);
+    return (n>=0?'+':'')+n+'%';
+  };
+  // Demo play labels include the episode code. Keep it separate from the series artwork key.
+  function playInfo(play){
+    const episode = /\s+-\s+(S\d+E\d+)$/i.exec(play.title);
+    return {title:episode?play.title.slice(0,episode.index):play.title,episode:episode?.[1],thumb:play.thumb};
+  }
+  function playCard(label,play){
+    const item = playInfo(play);
+    return `<article class="box play-card">
+      ${cover(item)}
+      <div class="play-copy">
+        <small>${label}</small>
+        <strong>${esc(item.title)}</strong>
+        ${item.episode?`<span class="episode">${esc(item.episode)}</span>`:''}
+        <time datetime="${new Date(play.at*1000).toISOString()}">${timestamp(play.at)}</time>
+      </div>
+    </article>`;
+  }
+  const bookends = d => playCard('First play',d.first)+playCard('Most recent play',d.last);
+  function sharedPosters(twin){
+    return `<div class="shared-posters" aria-hidden="true">${twin.shared.map((title,i)=>cover({title,thumb:twin.sharedThumbs?.[i]})).join('')}</div>`;
+  }
+  function twinScene(twin){
+    const name=esc(twin.name);
+    const titles=esc(new Intl.ListFormat('en').format(twin.shared.map(t=>t||'Untitled')));
+    return `<div class="twin-scene"><div class="copy">
+      ${kicker('Taste twin')}${big(name+' <span class="gold">'+twin.match+'%</span>')}
+      <p>You both kept coming back to ${titles}.</p>
+      <span class="aside">Movie night at ${name}’s place?</span>
+    </div>${sharedPosters(twin)}</div>`;
+  }
+
+  function list(items,render,empty='No plays recorded for this year.'){
+    return items.length ? `<ol class="list">${items.map(render).join('')}</ol>` : `<div class="empty">${empty}</div>`;
+  }
+  const rank = i => `<span class="rank">${i+1}</span>`;
+  const desc = (name,sub='') => `<div class="stretch"><span class="label">${esc(name)}</span>${sub?`<small>${esc(sub)}</small>`:''}</div>`;
+  const labelValue = v => `<span class="metric">${v}</span>`;
+  function titleList(top,kind,viewers=false){
+    return list(top,(t,i)=>`<li>${rank(i)}${cover(t)}${desc(t.title,(viewers?many(t.viewers,'viewer')+' · ':'')+many(t.plays,kind==='shows'?'episode':'play'))}${labelValue(hours(t.seconds)+' h')}</li>`);
+  }
+  const pageHead = (title,context,actions='') => `<div class="between"><div>${kicker(context)}${big(title)}</div>${actions}</div>`;
+  function leaderboard(board){
+    let content;
+    if(state.board==='movies'||state.board==='shows'){
+      content = titleList(board[state.board],state.board,true);
+    }else{
+      const shame = state.board==='shame';
+      const viewers = shame?board.viewers.filter(v=>v.plays>=5).sort((a,b)=>b.transcodes/b.plays-a.transcodes/a.plays):board.viewers;
+      content = shame?'<p class="note">How often the server converted video for a device. Ranked by percentage, with at least five plays.</p>':'';
+      content += list(viewers,(v,i)=>{
+        const mine = v.id===state.viewer;
+        const sub = shame?fmt(v.transcodes)+' of '+many(v.plays,'play')+' transcoded':
+          [v.topShow&&'Top show · '+v.topShow,v.topMovie&&'Top movie · '+v.topMovie].filter(Boolean).join('   /   ')||many(v.plays,'play');
+        return `<li class="${mine?'current':''}">${rank(i)}${avatar(v.name,v.thumb)}${desc(v.name+(mine?' (you)':''),sub)}${labelValue(shame?pct(v.transcodes,v.plays):hours(v.seconds)+' h')}</li>`;
+      },shame?'No viewers with at least five plays.':'No viewers this year.');
+    }
+    return `<div class="route">${pageHead('Leaderboard',serverName()+' · '+state.year)}${tabs('board',boardTabs,state.board,'Ranking') }${content}</div>`;
+  }
+  function adminPage(a){
+    const active = a.viewers.filter(v=>v.plays).length;
+    return `<div class="route">
+      ${pageHead('Server overview',serverName()+' · Admin',button('refresh','Refresh data','refresh','action minor'))}
+      <div class="refresh-status" role="status"></div>
+      ${stats([['clock',hours(a.seconds),'Hours streamed'],['play',fmt(a.plays),'Plays'],['twin',active+'/'+a.totalUsers,'Active viewers'],['user',active?hours(a.seconds/active):'0','Hours per viewer']])}
+      <h2>Watch time by month</h2>${bars('Hours streamed',a.months,months)}
+      <h2>Devices</h2>${list(a.platforms,(t,i)=>`<li>${rank(i)}<span class="device">${icon('screen')}</span>${desc(t.title,many(t.plays,'play'))}${labelValue(hours(t.seconds)+' h')}</li>`)}
+      <h2>All users</h2>${list(a.viewers,v=>`<li>${avatar(v.name,v.thumb)}${desc(v.name,v.plays?many(v.plays,'play'):'No plays')}${labelValue(hours(v.seconds)+' h')}${v.plays?button('viewer','View','play','action minor',`data-value="${esc(v.id)}" aria-label="View ${esc(v.name)}’s Re-View"`):''}</li>`)}
+      <p class="note">Tautulli history is cached for 10 minutes. ${demo?'Refresh reloads the sample data in this preview.':'Refresh to get the latest viewing activity.'}</p></div>`;
+  }
+  const units = ['MB','GB','TB','PB'];
+  const volume = (b,u) => (b/1e6/1000**u).toLocaleString('en-GB',{maximumSignificantDigits:4});
+  const readable = b => {const u=Math.max(0,units.findLastIndex((_,i)=>b>=1e6*1000**i));return volume(b,u)+' '+units[u]};
+  function dataPage({bandwidth:b,records:r,bandwidthError}){
+    const n = v => Number(v).toLocaleString('en-GB',v>=100?{maximumFractionDigits:0}:{maximumSignificantDigits:3});
+    const record = ([value,text]) => `<div class="box record"><strong>${value}</strong><p>${text}</p></div>`;
+    let bandwidth = `<p class="note">${esc(bandwidthError||'No remote streams recorded yet.')}</p>`;
+    if(b?.bytes){
+      const size = b.bytes, years = [...b.years].reverse(), max = Math.max(...years.map(y=>y.bytes));
+      const floppies = size/1.44e6, songs = size/4e6;
+      const facts = [
+        [n(floppies),`floppy disks. Stacked up that's ${n(floppies*3.3e-6)} km of plastic.`],
+        [n(size/4.7e9),'DVDs. Your shelves are relieved this was streamed.'],
+        [n(size/25e9),'Blu-ray discs, if you prefer your nostalgia in HD.'],
+        [n(size*8/56000/31557600),'years to download it all over a 56k dial-up modem. Beeeeep-krrrrr.'],
+        [n(size/128e9),'phones with 128 GB, filled to the brim. "Storage almost full."'],
+        [n(songs*3.5/525600),`years of non-stop music, at about 4 MB per song (${n(songs)} songs).`],
+        [n(size/4e9),'full-HD movies at roughly 4 GB each. Popcorn not included.'],
+        [n(size/1.5e9),'months of a typical 1.5 GB-a-month phone plan. Your ISP sends its regards.']
+      ];
+      bandwidth = `<div class="datahead"><p>Streamed outside your home${b.since?' since '+date(b.since*1000,{month:'long',year:'numeric',...localTime}):''}</p>
+        <div class="between"><strong aria-live="polite">${volume(size,state.unit)} <span>${units[state.unit]}</span></strong>
+        ${tabs('unit',units,state.unit,'Data unit')}</div></div>
+        <h2>Remote streams by year</h2>
+        ${bars('Data streamed',years.map(y=>y.bytes),years.map(y=>y.year),v=>volume(v,state.unit)+' '+units[state.unit])}
+        ${list(years,(y)=>`<li>${desc(y.year+(y.bytes===max?' · Busiest':''),n(y.bytes/4.7e9)+' DVDs')}${labelValue(volume(y.bytes,state.unit)+' '+units[state.unit])}</li>`)}
+        <h2>Fun facts</h2><p>All of that data, put in perspective:</p>
+        <div class="grid4 space">${facts.map(record).join('')}</div>`;
+    }
+    const records = [
+      r?.longest && [hours(r.longest.seconds)+' h',`Longest single session: ${esc(r.longest.name)} watched ${esc(r.longest.title)} in one go${r.longest.at?' ('+timestamp(r.longest.at)+')':''}. Hydrate, please.`],
+      r?.peak && [fmt(r.peak.streams),`people watching at the same time on ${day(r.peak.date)}. The server's busiest moment.`],
+      r?.totalPlays!=null && [n(r.totalPlays),'plays all-time. Every single press of play, counted.'],
+      r?.added && [n(r.added.movies),`new movies added in ${esc(r.added.year)}, plus ${n(r.added.shows)} new shows and ${n(r.added.episodes)} new episodes. The library keeps growing.`]
+    ].filter(Boolean);
+    return `<div class="route">${pageHead('Data streamed',serverName()+' · All time')}${bandwidth}
+      ${records.length?`<h2>Server records</h2><div class="grid2">${records.map(record).join('')}</div>`:''}</div>`;
+  }
+  function signedOut(error=''){
+    return `<div class="mast signin"><div class="brand">${mark}Re-View</div></div><section class="hero pad login">${art('assets/dunes.jpg')}<div class="intro">${kicker('Your year on Plex')}${big('Plex<br><span class="gold">Re-View</span>')}
+      <p>Relive your favourite shows, movie nights and “just one more” episodes.</p>
+      ${button(demo?'profiles':'login','Sign in with Plex','play','action primary')}${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}</div></section>`;
+  }
+  function profiles(){
+    return `<section class="route"><div class="profiles">${button('back','Back','back','textlink')}${kicker(serverName())}<h2>Choose a demo viewer</h2>
+      ${list(sample.years[2026].admin.viewers,v=>`<li><button class="row" data-cmd="signin" data-value="${v.id}">${avatar(v.name,v.thumb)}${desc(v.name,v.id===sample.me.id?'Admin':'Viewer')}${icon('next')}</button></li>`)}</div></section>`;
+  }
+  const closebar = () => `<div class="between">${brand()}${round('back','Close','close')}</div>`;
+  const pad = n => String(n).padStart(2,'0');
+
+  function spotlight(item,kind,index,asStory){
+    const show = kind==='shows', group = show?'show':'movie';
+    const comment = show?'The cast practically knows your name by now.':'The popcorn industry thanks you for your service.';
+    const sub = (!show && item.year ? esc(item.year)+' · ' : '') + many(item.plays,show?'episode':'play')+' · '+hours(item.seconds)+' hours';
+    const d = wrapped();
+    return `<div class="copy">${kicker('Your #'+(index+1)+' '+group+' · '+state.year)}${big(esc(item.title))}<p>${sub}</p>
+      <span class="aside">${asStory?comment:pct(item.seconds,d[kind].seconds)+' of your '+(show?'TV':'movie')+' watch time'}</span></div>${cover(item)}`;
+  }
+  const wash = item => posterURL(item)?`<div class="wash"><img src="${esc(posterURL(item))}" alt=""></div>`:art();
+  function detailsPage(d){
+    const list = d[state.media].top, t = list[state.index];
+    return `<section class="screen">${wash(t)}${closebar()}
+      <div class="scene withposter" aria-live="polite">${spotlight(t,state.media,state.index,false)}</div>
+      <div class="transport">${button('back','Top 5','back','textlink')}<div class="row">
+      ${round('posterprev','Previous title','prev')}<span class="badge">${pad(state.index+1)} / ${pad(list.length)}</span>${round('posternext','Next title','next')}</div></div></section>`;
+  }
+  function scenes(d){
+    const entries = [];
+    function add(label,title,body,aside='',extra='',cover=null){
+      entries.push({label,cover,html:`<div>${kicker(label)}${title}${body?`<p>${body}</p>`:''}${extra}${aside?`<span class="aside">${aside}</span>`:''}</div>`});
+    }
+    const number = (value,suffix='') => `<h1 class="display big"><span class="gold" data-number="${value}">${value}</span> ${suffix}</h1>`;
+    const days = d.elapsedDays;
+    add('Total watch time',number(hours(d.totalSeconds),'hours'),`That’s <b>${(d.totalSeconds/86400).toFixed(1)} days</b> of screen time across ${many(d.plays,'play')}.`,d.totalSeconds>=2700000?'At this point, Plex should be paying you.':'Your couch remembers every minute.');
+    add('Your breakdown',number(d.activeDays,'days'),`You pressed play on ${d.activeDays} of ${days} days in ${d.year}.`,'',stats([['shows',fmt(d.shows.plays),'Episodes'],['list',fmt(d.shows.count),'Shows'],['movies',fmt(d.movies.plays),'Movies']]));
+    const prev = d.previous;
+    if(prev){
+      const was = prev.topShow, now = d.shows.top[0]?.title;
+      add(prev.year+' vs '+d.year,number(change(d)),'Watch time compared with '+prev.year+(prev.samePeriod?' · 1 Jan – '+esc(prev.until)+' both years.':'.'),
+        was&&now?(was===now?esc(was)+' was your top show two years running.':esc(now)+' took the top spot from '+esc(was)+'.'):'',
+        `<div class="grid2">${metric(prev.year,hours(prev.totalSeconds)+' h',many(prev.plays,'play'))}${metric(d.year,hours(d.totalSeconds)+' h',many(d.plays,'play'))}</div>`);
+    }
+    for(const kind of ['shows','movies']){
+      const top = d[kind].top;
+      if(!top.length) continue;
+      entries.push({label:kind==='shows'?'Top show':'Top movie',cover:top[0],poster:true,html:spotlight(top[0],kind,0,true)});
+      if(top.length>1) add('Top '+kind,big(kind==='shows'?'The usual suspects':'Now showing'),'','',titleList(top,kind),top[0]);
+    }
+    add('Daily rhythm',big(times[peak(d.hours)]),'Your peak hour. '+weekdays[peak(d.weekdays)]+' was your favourite day to watch.','',bars('Watch time by hour',d.hours,times),d.shows.top[0]);
+    const m=peak(d.months);
+    add('Busiest month',big(months[m]),hours(d.months[m])+' hours in a single month.','',bars('Watch time by month',d.months,months));
+    if(d.binge) add('Biggest binge',number(hours(d.binge.seconds),'hours'),day(d.binge.day)+(d.binge.top?' · Mostly '+esc(d.binge.top.title):''),'“Just one more episode,” you said. Several times.','',d.binge.top);
+    if(d.streak>1) add('Longest streak',number(d.streak,'days'),'Back-to-back viewing days, ending '+day(d.streakEnd)+'.','Consistency is a virtue. Even on the couch.');
+    add('Bookends',big('First and last plays'),'','',`<div class="grid2 bookends">${bookends(d)}</div>`,playInfo(d.first));
+    const device = d.platforms[0];
+    if(device) add('Trusty sidekick',big(esc(device.title)),pct(device.seconds,d.totalSeconds)+' of your watch time was on this device.',d.platforms.length>1?'Also on rotation · '+esc(d.platforms.slice(1).map(p=>p.title).join(' and ')):'');
+    add('Transcode shame',number(pct(d.transcodes,d.plays)),`For ${fmt(d.transcodes)} of your ${many(d.plays,'play')}, the server converted video on the fly for your device.`,d.transcodes?'The server fans send their regards.':'Your devices are a sysadmin’s dream.','',d.movies.top[0]);
+    if(d.abandoned) add('The graveyard',number(d.abandoned,'movies'),'You stopped watching before the halfway point.','Life’s too short for bad movies.','',d.movies.top[2]);
+    add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
+    if(d.twin) entries.push({label:'Taste twin',cover:{title:d.twin.shared[0],thumb:d.twin.sharedThumbs?.[0]},html:twinScene(d.twin)});
+    const [main,...more] = personality(d);
+    add('Viewer personality',big(main[1]),main[2],more.length?'Also a bit of '+more.map(t=>t[1]).join(' · '):'','',d.movies.top[3]);
+    add(esc(d.user.name)+' · '+d.year,big('Your Re-View'),'','',
+      stats([['clock',hours(d.totalSeconds),'Hours'],['play',fmt(d.plays),'Plays'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,'Server rank']])+summary(d)+
+      `<div class="cluster">${button('card','Share card','share','action primary')}${button('leaderboard','Leaderboard','trophy')}</div>`);
+    return entries;
+  }
+  function player(d){
+    const all=scenes(d);
+    state.scene=Math.max(0,Math.min(all.length-1,state.scene));
+    const s=all[state.scene], last=state.scene===all.length-1;
+    if(last||state.panel==='chapters') paused=true;
+    const top=`<div class="between">${brand()}<div class="row">${button('chapters',state.panel==='chapters'?'Resume':'Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>`;
+    if(state.panel==='chapters') return `<section class="screen">${art()}${top}<div class="between"><h2>Chapters</h2>${button('scroll','Scroll through','down','action minor')}</div><div class="scene-index">${all.map((x,i)=>button('goto',`<b>${pad(i+1)}</b> ${x.label}`,'','',`data-value="${i}"`)).join('')}</div></section>`;
+    const timeline = all.map((x,i)=>round('goto',x.label,'',i<state.scene?'visited':i===state.scene?'active':'',`data-value="${i}"`)).join('');
+    return `<section class="screen">${wash(s.cover)}${top}<section aria-live="polite" class="scene${s.poster?' withposter':''}">${s.html}</section>
+      <div><div class="segments">${timeline}</div><div class="transport">
+        <span class="badge">${pad(state.scene+1)} / ${pad(all.length)}</span>
+        <div class="row">${round('prev','Previous chapter','prev','round',state.scene===0?'disabled':'')}
+        ${last?round('play','Replay','refresh','round primary'):round('pause',paused?'Play':'Pause',paused?'play':'pause','round primary')}
+        ${round('next','Next chapter','next','round',last?'disabled':'')}</div>
+        ${button(last?'back':'card',last?'Finish':'Share card',last?'check':'share','action minor')}</div></div></section>`;
+  }
+  function continuous(d){
+    const sections=scenes(d);
+    return `<div class="continuous"><div class="between pad story-head">${brand()}<div class="row">${button('chapters','Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>
+      ${sections.map((s,i)=>`<section class="screen" data-scene="${i}">${wash(s.cover)}
+        <div class="scene${s.poster?' withposter':''}">${s.html}</div>
+        <div class="between"><small>${pad(i+1)} / ${sections.length}</small>${i<sections.length-1?round('advance','Next chapter','down','round',`data-value="${i+1}"`):button('back','Finish','check','action minor')}</div>
+      </section>`).join('')}</div>`;
+  }
+  function cardPage(d){
+    return `<section class="screen">${art()}${closebar()}<div class="share">
+      <div class="copy">${kicker(esc(d.user.name)+' · '+d.year)}${big('Your share card')}
+      <p>Save your highlights as a story-size image.</p>
+      <div class="cluster">${button('download','Save image','download','action primary','disabled')}
+      ${button('share','Share','share','action','hidden')}</div>
+      <small>PNG · 1080 × 1920</small><span class="status" role="status"></span></div>
+      <canvas class="print" width="1080" height="1920" role="img" aria-label="${esc(d.user.name)}’s ${d.year} share card, ${hours(d.totalSeconds)} hours, ${d.plays} plays, ${d.streak} day streak, ranked ${d.server.rank}"></canvas>
+      </div></section>`;
+  }
+  async function prepareCard(){
+    const d = wrapped(), fav = d.shows.top[0]||d.movies.top[0], canvas=$('canvas'), status=$('.status');
+    cardFile = null;
+    async function load(src){
+      if(!src) return null;
+      const image = new Image();
+      image.src = src;
+      try{await image.decode();return image}catch{return null}
+    }
+    try{
+      const [hero,poster] = await Promise.all([load(backdropURL(d)),load(posterURL(fav))]);
+      const opts = {canvas,d,persona:personality(d)[0][1],server:account.server,hero,poster,accent:theme.accent};
+      await drawReviewCard(opts);
+      if(!canvas.isConnected) return;
+      const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(!canvas.isConnected||!blob) return;
+      cardFile = new File([blob],'plex-re-view-'+d.year+'.png',{type:'image/png'});
+      const save = $('[data-cmd=download]');
+      if(embedded){
+        save.textContent='View image';
+        save.dataset.cmd='expand';
+      }
+      save.disabled=false;
+      $('[data-cmd=share]').hidden=embedded||!navigator.canShare?.({files:[cardFile]});
+    }catch(error){status.textContent='Image export is unavailable in this browser.'}
+  }
+  function saveFile(){
+    if(!cardFile) return;
+    const url = URL.createObjectURL(cardFile);
+    const anchor = Object.assign(document.createElement('a'),{href:url,download:cardFile.name});
+    anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+  }
+  const duration = 8500;
+
+  function timeline(){
+    cancelAnimationFrame(raf);
+    const segment=$('.segments .active');
+    if(!segment) return;
+    let last = performance.now();
+    const update = now => {
+      if(!root.isConnected) return;
+      if(!document.hidden&&!paused) elapsed += Math.max(0,Math.min(100,now-last));
+      last=now;
+      segment.style.setProperty('--progress',pct(elapsed,duration));
+      if(!paused){
+        if(elapsed>=duration) jump(state.scene+1);
+        else raf=requestAnimationFrame(update);
+      }
+    };
+    update(last);
+  }
+  function togglePlay(){
+    const t=$('[data-cmd=pause]');
+    if(!t) return;
+    paused=!paused;
+    t.innerHTML=icon(paused?'play':'pause');
+    t.setAttribute('aria-label',paused?'Play':'Pause');
+    timeline();
+  }
+  function countUp(scope=root){
+    if(reduced.matches||!theme.animated) return;
+    const elements = [...scope.querySelectorAll('[data-number]')];
+    if(!elements.length) return;
+    const start=performance.now();
+    for(const el of elements){
+      const parts=el.dataset.number.replaceAll(',','').match(/^([#+-]?)([0-9.]+)(%?)$/);
+      if(!parts||parts[1]==='#') continue;
+      const frame=now=>{
+        if(!el.isConnected) return;
+        const progress=Math.min(1,Math.max(0,(now-start)/650));
+        const count=Number(parts[2])*(1-(1-progress)**3);
+        el.textContent=progress===1?el.dataset.number:parts[1]+fmt(parts[2].includes('.')?count:Math.floor(count))+parts[3];
+        if(progress<1) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }
+  }
+  const reveal = new IntersectionObserver(items=>{
+    for(const entry of items){
+      if(!entry.isIntersecting) continue;
+      entry.target.classList.add('in');
+      countUp(entry.target);
+      reveal.unobserve(entry.target);
+    }
+  },{threshold:.12});
+  function bindCharts(){
+    for(const chart of root.querySelectorAll('.chart')){
+      const readout=chart.nextElementSibling;
+      const initial=readout.textContent;
+      const show = el => readout.textContent=el?.getAttribute('aria-label')||initial;
+      const reset = () => show(chart.querySelector('[aria-pressed=true]'));
+      chart.addEventListener('pointerover',e=>show(e.target.closest('.bar')));
+      chart.addEventListener('pointerleave',reset);
+      chart.addEventListener('focusin',e=>show(e.target.closest('.bar')));
+      chart.addEventListener('focusout',reset);
+    }
+  }
+  function applyTheme(){
+    root.style.setProperty('--gold',theme.accent);
+    root.style.setProperty('--round',theme.corners+'px');
+    root.classList.toggle('rv-modern',theme.display==='Modern');
+    root.classList.toggle('rv-still',!theme.animated);
+    if(!theme.animated&&!paused) togglePlay();
+    if(state.panel==='card') prepareCard();
+  }
+  function restore(saved){
+    const s = saved?.privateContent;
+    if(!s||s.version!==1||s.start!==root.dataset.start) return;
+    lastSaved=JSON.stringify(s);
+    const identities = sample.years[2026].stories;
+    state = {...defaults};
+    if(account.years.includes(s.year)) state.year=s.year;
+    if(Object.hasOwn(identities,s.viewer)) state.viewer=String(s.viewer);
+    state.user=state.viewer;
+    if(Object.hasOwn(labels,s.page)&& (s.page!=='admin'||admin())) state.page=s.page;
+    if(s.page==='user'&&admin()&&Object.hasOwn(identities,s.user)){state.page='user';state.user=String(s.user)}
+    if(s.media==='movies') state.media=s.media;
+    if(Object.hasOwn(boardTabs,s.board)) state.board=s.board;
+    if(Number.isInteger(s.unit)&&units[s.unit]) state.unit=s.unit;
+    paused=true;elapsed=0;
+  }
+  function remember(){
+    if(!embedded || !window.openai?.setWidgetState) return;
+    const {page,year,media,user,viewer,unit,board} = state;
+    const modelContent = {view:page,year,section:state.panel||media};
+    if(page==='home'||page==='user'){
+      modelContent.viewer=wrapped().user.name;
+      modelContent.mostWatched=mostWatched(wrapped())?.title||null;
+    }
+    const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board};
+    lastSaved=JSON.stringify(privateContent);
+    window.openai.setWidgetState({modelContent,privateContent}).catch(()=>{});
+  }
+  function top(){
+    if(embedded) root.scrollIntoView({block:'start',behavior:'instant'});
+    else window.scrollTo({top:0,behavior:'instant'});
+  }
+  function render({reset=false,animate=true,focus='',save=true}={}){
+    cancelAnimationFrame(raf);
+    reveal.disconnect();
+    const d=wrapped(), year=demo?.years[state.year];
+    let body;
+    if(state.panel==='profiles') body=profiles();
+    else if(state.page==='logout') body=signedOut();
+    else if(state.panel==='card') body=cardPage(d);
+    else if(state.panel==='scroll') body=continuous(d);
+    else if(state.panel==='story'||state.panel==='chapters') body=player(d);
+    else if(state.panel==='poster') body=detailsPage(d);
+    else{
+      const content = state.page==='admin'&&admin()?adminPage(demo?year.admin:payload):
+        state.page==='leaderboard'?leaderboard(demo?year.board:payload):state.page==='data'?dataPage(demo?demo.data:payload):home(d);
+      body=header()+'<main>'+content+'</main>'+footer();
+    }
+    root.innerHTML=body;
+    bindCharts();
+    if(state.panel==='scroll'){
+      root.querySelectorAll('.scene').forEach(section=>reveal.observe(section));
+    }else if(animate) countUp();
+    if(reset) top();
+    if(focus) $(focus)?.focus({preventScroll:true});
+    if(state.panel==='card') prepareCard();
+    if(state.panel==='story') timeline();
+    if(save) remember();
+  }
+  function jump(index){
+    state.scene=index;state.panel='story';elapsed=0;
+    render({focus:':is([data-cmd=pause],[data-cmd=next]):not(:disabled)'});
+  }
+  // One response belongs to one route. Discard slower requests after switching years or users.
+  function showLogin(error=''){
+    requestId++;
+    account=null;payload=null;cardFile=null;
+    state={...defaults,page:'logout'};
+    cancelAnimationFrame(raf);
+    root.innerHTML=signedOut(error);
+    top();
+  }
+  function loadError(error){
+    if(error.status===401) return showLogin('Your session expired. Sign in again to continue.');
+    root.innerHTML=(account?header():'')+`<section class="loading" role="alert">
+      <h2>Couldn’t load your Re-View</h2><p>${esc(error.message)}</p>
+      ${button('retry','Try again','refresh','action primary')}</section>`;
+  }
+  async function loadPage(focus=''){
+    const id=++requestId;
+    cancelAnimationFrame(raf);
+    reveal.disconnect();
+    payload=null;
+    root.innerHTML=header()+'<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>Loading your '+state.year+' Re-View…</p></section>';
+    top();
+    try{
+      const data=await live.load(state.page,state.year,state.user);
+      if(id!==requestId) return;
+      payload=data;
+      render({reset:true,focus});
+    }catch(error){if(id===requestId) loadError(error)}
+  }
+  async function route(){
+    const id=++requestId;
+    if(!account){
+      root.innerHTML='<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>Connecting to Plex…</p></section>';
+      try{
+        const profile=await live.connect();
+        if(id!==requestId) return;
+        if(!profile) return showLogin();
+        account=profile;
+        state={...defaults,year:account.years[0],viewer:account.id,user:account.id};
+      }catch(error){if(id===requestId) showLogin(error.message);return}
+    }
+    const [page,idParam]=location.hash.slice(1).split('/');
+    const other=page==='user'&&admin()&&/^\d+$/.test(idParam);
+    const target=other?'user':Object.hasOwn(labels,page)&&(page!=='admin'||admin())?page:'home';
+    Object.assign(state,{page:target,user:other?idParam:state.viewer,panel:'',scene:0,index:0});
+    paused=true;elapsed=0;
+    return loadPage();
+  }
+  function go(page,user=state.viewer){
+    if(!demo){
+      const hash=page==='home'?'':page==='user'?'user/'+encodeURIComponent(user):page;
+      if(location.hash.slice(1)===hash) return route();
+      location.hash=hash;
+      return;
+    }
+    paused=true;elapsed=0;
+    Object.assign(state,{page,user,panel:'',scene:0,index:0});
+    render({reset:true});
+  }
+  let returnTo='', beforePanel='', scrollBefore=0;
+  let expanded=[];
+  function openPanel(panel){
+    if(!state.panel) expanded=[...root.querySelectorAll('details')].map(e=>e.open);
+    beforePanel=state.panel;
+    returnTo=document.activeElement?.dataset.cmd||'';
+    scrollBefore=window.scrollY;
+    state.panel=panel;
+    render({reset:true,focus:'[data-cmd=back]'});
+  }
+  function closePanel(){
+    paused=true;
+    const from = state.panel;
+    state.panel=from==='card'&&['story','scroll'].includes(beforePanel)?beforePanel:'';
+    const target=from==='poster'&&returnTo!=='feature'?`[data-cmd=poster][data-value="${state.index}"]`:
+      (from==='story'||from==='chapters'?'[data-cmd=play]':returnTo?`[data-cmd="${returnTo}"]`:'');
+    beforePanel='';
+    render({animate:false,focus:target});
+    if(!state.panel) root.querySelectorAll('details').forEach((el,i)=>el.open=!!expanded[i]);
+    if(!embedded) window.scrollTo({top:state.panel==='story'?0:scrollBefore,behavior:'instant'});
+    if(state.panel==='scroll') scrollBefore=0;
+  }
+  function hideAccount(){
+    const menu=$('.popover');if(!menu) return;
+    menu.hidden=true;
+    $('[data-cmd=account]').setAttribute('aria-expanded','false');
+  }
+  function stepPoster(delta){
+    const count=wrapped()[state.media].top.length;
+    state.index=(state.index+delta+count)%count;
+    render({focus:delta>0?'[data-cmd=posternext]':'[data-cmd=posterprev]'});
+  }
+  root.addEventListener('error',e=>{
+    if(e.target.matches?.('.photo img,.avatar img,.wash img,.cover img')) e.target.remove();
+  },true);
+  root.addEventListener('change',e=>{
+    if(!e.target.matches('.year select')) return;
+    state.year=Number(e.target.value);
+    if(!demo) return loadPage('.year select');
+    render({reset:true,focus:'.year select'});
+  });
+  document.addEventListener('click',e=>{if(!e.target.closest?.('.account')) hideAccount()});
+  root.addEventListener('click',async e=>{
+    const t=e.target.closest('button');
+    if(!t||t.disabled) return;
+    const {cmd,value}=t.dataset;
+    if(!demo&&cmd==='login'){
+      t.disabled=true;
+      try{await live.signIn()}catch(error){showLogin(error.message)}
+      return;
+    }
+    if(!demo&&cmd==='logout'){
+      t.disabled=true;
+      try{
+        await live.signOut();
+        history.replaceState(null,'',location.pathname);
+        showLogin();
+      }catch(error){loadError(error)}
+      return;
+    }
+    if(cmd==='retry') return route();
+    if(cmd==='account'){
+      const menu=$('.popover');
+      menu.hidden=!menu.hidden;t.setAttribute('aria-expanded',String(!menu.hidden));return;
+    }
+    hideAccount();
+    if(cmd==='home'&&state.page==='logout') return;
+    if(Object.hasOwn(labels,cmd)||cmd==='logout') return go(cmd);
+    if(cmd==='bar'){
+      const previous=t.getAttribute('aria-pressed')==='true';
+      for(const b of t.parentElement.children) b.setAttribute('aria-pressed','false');
+      t.setAttribute('aria-pressed',String(!previous));
+      t.parentElement.nextElementSibling.textContent=t.getAttribute('aria-label');
+      return;
+    }
+    if(cmd==='top') return top();
+    if(cmd==='latest'){state.year=Number(value);return go(state.page,state.user)}
+    if(cmd==='media'){
+      state.media=value;
+      for(const b of t.parentElement.children) b.setAttribute('aria-pressed',String(t===b));
+      $('.posters').outerHTML=topTitles(wrapped());
+      remember();return;
+    }
+    if(cmd==='unit'||cmd==='board'){
+      state[cmd]=cmd==='unit'?Number(value):value;
+      render({animate:false,focus:`[data-cmd="${cmd}"][data-value="${value}"]`});return;
+    }
+    if(cmd==='refresh'){
+      const status=$('.refresh-status');
+      t.disabled=true;
+      if(!demo){
+        status.textContent='Refreshing data…';
+        try{
+          await live.refresh();
+          if(!t.isConnected) return;
+          await loadPage('[data-cmd=refresh]');
+          const current=$('.refresh-status');
+          if(current) current.textContent='Data refreshed.';
+        }catch(error){
+          if(error.status===401) return showLogin();
+          t.disabled=false;status.textContent=error.message;
+        }
+        return;
+      }
+      status.textContent='Refreshing demo data…';
+      setTimeout(()=>{
+        if(!t.isConnected) return;
+        render({focus:'[data-cmd=refresh]'});
+        $('.refresh-status').textContent='Sample data refreshed. No connection to Tautulli.';
+      },520);return;
+    }
+    if(cmd==='viewer'&&admin()) return go('user',value);
+    if(demo&&cmd==='signin'){state={...defaults,year:state.page==='logout'?defaults.year:state.year,viewer:value,user:value};return go('home')}
+    if(demo&&cmd==='profiles') return openPanel('profiles');
+    if(cmd==='feature'){state.media=value;state.index=0;return openPanel('poster')}
+    if(cmd==='poster'){state.index=Number(value);return openPanel('poster')}
+    if(cmd==='posterprev'||cmd==='posternext') return stepPoster(cmd==='posternext'?1:-1);
+    if(cmd==='back') return closePanel();
+    if(cmd==='play'){
+      paused=reduced.matches||!theme.animated;elapsed=0;state.scene=0;
+      if(state.panel==='story') return jump(0);
+      return openPanel('story');
+    }
+    if(cmd==='pause') return togglePlay();
+    if(cmd==='scroll'){
+      state.panel='scroll';paused=true;
+      return render({reset:true,focus:'[data-cmd=back]'});
+    }
+    if(cmd==='advance'){
+      $('[data-scene="'+value+'"]').scrollIntoView({block:'start',behavior:reduced.matches||!theme.animated?'instant':'smooth'});
+      return;
+    }
+    if(cmd==='chapters'){
+      if(state.panel==='scroll'){
+        const current=[...root.querySelectorAll('[data-scene]')].find(el=>el.getBoundingClientRect().bottom>180);
+        state.scene=Number(current?.dataset.scene||0);
+      }
+      state.panel=state.panel==='chapters'?'story':'chapters';paused=true;
+      return render({reset:true,focus:'[data-cmd=chapters]'});
+    }
+    if(cmd==='next'||cmd==='prev'||cmd==='goto'){
+      return jump(cmd==='goto'?Number(value):state.scene+(cmd==='next'?1:-1));
+    }
+    if(cmd==='card'){paused=true;return openPanel('card')}
+    if(cmd==='download') return saveFile();
+    if(cmd==='expand'){
+      const image=new Image();
+      image.src=$('canvas').toDataURL('image/png');image.alt=$('canvas').getAttribute('aria-label');
+      $('.share').outerHTML=`<div class="expanded">${image.outerHTML}</div>`;
+      return;
+    }
+    if(cmd==='share'&&cardFile){
+      try{await navigator.share({files:[cardFile],title:'My Plex Re-View'})}
+      catch(err){if(err.name!=='AbortError'&&$('.status')) $('.status').textContent='Use Save image to share this card.'}
+    }
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.target.matches('select,input')) return;
+    if(e.key==='Escape'){
+      if($('.popover:not([hidden])')){hideAccount();$('[data-cmd=account]').focus()}
+      else if(state.panel==='chapters') $('[data-cmd=chapters]').click();
+      else if(state.panel) closePanel();
+      return;
+    }
+    if(state.panel==='story'){
+      if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+        e.preventDefault();$(e.key==='ArrowRight'?'[data-cmd=next]':'[data-cmd=prev]').click();
+      }
+      if(e.key===' '&&!e.target.closest('button')){e.preventDefault();togglePlay()}
+    }
+    if(state.panel==='poster'&&['ArrowRight','ArrowLeft'].includes(e.key)) stepPoster(e.key==='ArrowRight'?1:-1);
+  });
+  function startPreview(slug){
+    if(!slug) return;
+    if(slug==='data'){state={...defaults,page:'data'};return}
+    if(account.years.includes(Number(slug))){
+      state={...defaults,year:Number(slug)};
+      return;
+    }
+    const chapters=scenes(sample.years[defaults.year].stories[defaults.viewer]);
+    const index=chapters.findIndex(s=>s.label.toLowerCase().replaceAll(' ','-')===slug);
+    if(index<0) return;
+    state={...defaults,panel:'story',scene:index};
+    elapsed=0;
+    paused=true;
+  }
+  if(!demo){
+    window.addEventListener('hashchange',route);
+    route();
+    return;
+  }
+  startPreview(embedded?root.dataset.start:location.hash.slice(1));
+  if(embedded) restore(window.openai?.widgetState);
+  if(!embedded) window.addEventListener('hashchange',()=>{
+    if(!location.hash) return go('home');
+    startPreview(location.hash.slice(1));
+    render({reset:true});
+  });
+  render({save:false});
+  applyTheme();
+  window.addEventListener('openai:set_globals',e=>{
+    const saved=e.detail?.globals?.widgetState;
+    if(saved?.privateContent&&JSON.stringify(saved.privateContent)!==lastSaved){
+      restore(saved);render({save:false,animate:false});
+    }
+  });
+  if(globalThis.Tweak){
+    const panel=new Tweak({container:root,onChange:applyTheme});
+    panel.addColorPicker(theme,'accent',{label:'Accent',reference:'--gold'});
+    panel.addSelect(theme,'display',{label:'Headline',options:['Condensed','Modern']});
+    panel.addSlider(theme,'corners',{min:0,max:18,step:1,unit:'px',label:'Corner radius'});
+    panel.addToggle(theme,'animated',{label:'Motion & autoplay'});
+  }
+})();

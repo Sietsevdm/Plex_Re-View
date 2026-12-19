@@ -3,9 +3,11 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const SECRET = 'demo-secret';
+// Use a fresh key for this local demo process and its child only.
+const SECRET = crypto.randomBytes(32).toString('hex');
 const users = [
   { user_id: 1, username: 'sietse', friendly_name: 'Sietse', is_admin: 1 },
   { user_id: 2, username: 'mila', friendly_name: 'Mila' },
@@ -35,6 +37,12 @@ function poster(t) {
     <text x="16" y="285" font-family="Arial" font-size="11" fill="rgba(255,255,255,.6)">DEMO POSTER</text></svg>`;
 }
 const rows = [];
+// Spread out repeated plays in the seeded history so the top title changes with the viewer and year.
+const rotation = (count, ...choices) => Array.from({ length: count }, (_, i) => choices[i % choices.length]);
+const reassign = {
+  2025: { 1: rotation(28, 'Inception', 'Interstellar', 'Arrival', 'Hot Fuzz', 'The Grand Budapest Hotel'), 4: rotation(12, 'Interstellar') },
+  2026: { 2: rotation(12, 'Oppenheimer'), 3: rotation(12, 'Interstellar'), 5: rotation(4, 'Arrival') },
+};
 for (const year of [2025, 2026]) {
   for (let i = 0; i < 2500; i++) {
     const u = users[Math.floor(rnd() ** 1.5 * 6)]; // Ghost Account never watches
@@ -47,13 +55,18 @@ for (const year of [2025, 2026]) {
       const s = any(shows);
       rows.push({ ...base, media_type: 'episode', duration: 1500 + Math.floor(rnd() * 2400), grandparent_title: s, grandparent_rating_key: titles.indexOf(s) /* like real Tautulli: no grandparent_thumb */, full_title: `${s} - S0${1 + Math.floor(rnd() * 4)}E0${1 + Math.floor(rnd() * 9)}` });
     } else {
-      const m = any(movies);
+      let m = any(movies);
+      if (m === 'Dune: Part Two') m = reassign[year]?.[u.user_id]?.shift() || m;
       rows.push({ ...base, media_type: 'movie', duration: 5400 + Math.floor(rnd() * 3600), title: m, full_title: m, rating_key: m, thumb: thumb(m), year: 2000 + Math.floor(rnd() * 25), percent_complete: rnd() < .08 ? 25 : 100 });
     }
   }
 }
 
 const data = { get_users: users, get_server_friendly_name: 'Couchflix (demo)' };
+const backgrounds = {
+  'Dune: Part Two': 'dunes.jpg', Severance: 'severance-wide.jpg',
+  Oppenheimer: 'oppenheimer-wide.jpg', Interstellar: 'interstellar-wide.jpg',
+};
 
 // Fake Plex /statistics/bandwidth: monthly local + remote buckets since March 2022, growing over time.
 const bandwidth = [];
@@ -83,8 +96,17 @@ http.createServer((req, res) => {
   if (url.pathname === '/api/v2') {
     const cmd = url.searchParams.get('cmd');
     if (cmd === 'pms_image_proxy') {
-      const t = titles[Number(/metadata\/(\d+)/.exec(url.searchParams.get('img'))?.[1])];
+      const path = url.searchParams.get('img');
+      const t = titles[Number(/metadata\/(\d+)/.exec(path)?.[1])];
       if (!t) { res.writeHead(404); return res.end(); }
+      if (/\/art(?:\/\d+)?$/.test(path)) {
+        if (!backgrounds[t]) return res.writeHead(404).end();
+        const base = backgrounds[t] === 'dunes.jpg' ? '../public/assets/' : './cinema/assets/';
+        return readFile(new URL(base + backgrounds[t], import.meta.url)).then(
+          bytes => res.writeHead(200, { 'Content-Type': 'image/jpeg' }).end(bytes),
+          () => res.writeHead(404).end()
+        );
+      }
       res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
       return res.end(poster(t));
     }
@@ -103,9 +125,13 @@ http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(`<body style="background:#05060d;color:#eee;font:18px system-ui;padding:40px"><h1>Plex Re-View demo</h1><p>Log in as:</p>
     ${users.map(u => `<p><a style="color:#22e3ff" href="/login?user=${u.user_id}">${u.friendly_name}</a>${u.is_admin ? ' (admin)' : ''}</p>`).join('')}</body>`);
-}).listen(8181, () => console.log('Demo login page: http://localhost:8181'));
+}).listen(8181, 'localhost', () => console.log('Demo login page: http://localhost:8181'));
 
 spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], {
   stdio: 'inherit',
-  env: { ...process.env, TAUTULLI_URL: 'http://localhost:8181', TAUTULLI_API_KEY: 'demo', PLEX_URL: 'http://localhost:8181', PLEX_TOKEN: 'demo', SESSION_SECRET: SECRET, PORT: '8080' },
+  env: {
+    ...process.env, LISTEN_HOST: 'localhost', PORT: '8080', SESSION_SECRET: SECRET,
+    TAUTULLI_URL: 'http://localhost:8181', TAUTULLI_API_KEY: crypto.randomUUID(),
+    PLEX_URL: 'http://localhost:8181', PLEX_TOKEN: crypto.randomUUID(),
+  },
 });
