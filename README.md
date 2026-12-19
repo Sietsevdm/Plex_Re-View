@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/logo.svg" width="120" alt="Plex Re-View logo">
+<a href="public/Re-View.png"><img src="public/Re-View.png" width="128" height="128" alt="Plex Re-View logo"></a>
 
 # Plex Re-View
 
