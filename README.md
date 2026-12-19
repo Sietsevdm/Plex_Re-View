@@ -27,11 +27,12 @@ Start on your personal homepage. Play the recap, pick a chapter or scroll throug
 - **Year vs. last year**, comparing the same period while the year is still running
 - **Top show and top movie** with real posters, plus your top 5 of each
 - **Daily rhythm and seasons**: your peak hour, favourite day and busiest month
-- **Biggest binge day** and **longest streak**
+- **Biggest binge day** with up to three posters ranked by watch time. Select a poster to see how long you watched that movie or series on the day.
+- **Longest streak** of consecutive viewing days
 - **First and most recent play** of the year with their movie or series posters
 - **Trusty sidekick**: the device you used most
-- **Transcode shame**: how often your devices made the server sweat
-- **The graveyard**: movies you quit before halfway
+- **Transcode shame** shows how often your devices made the server sweat, illustrated by a server shrinking a strip of film.
+- **The graveyard** marks the movies you quit before halfway with a moonlit cemetery of discarded films.
 - **Server leaderboard rank** and your share of everything watched
 - **Taste twin**: the person on your server whose taste matches yours best, with posters for up to three shared titles
 - **Viewer personality**: Night Owl, Binge Machine, Loyalist, Cinephile and more
@@ -55,7 +56,7 @@ Server totals, watch time per month, devices, every user (including the ones who
 
 ## Try the design
 
-Run `node dev/cinema/preview.js` from the repository root and open [the interactive preview](http://127.0.0.1:41827/). Switch between 2025 and 2026 or choose another demo viewer in the account menu. Try [Fun facts and server records](http://127.0.0.1:41827/#data), [Bookends](http://127.0.0.1:41827/#bookends) and [Taste twin](http://127.0.0.1:41827/#taste-twin).
+Run `node dev/cinema/preview.js` from the repository root and open [the interactive preview](http://127.0.0.1:41827/). Switch between 2025 and 2026 or choose another demo viewer in the account menu. Try [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview), [Fun facts and server records](http://127.0.0.1:41827/#data), [Bookends](http://127.0.0.1:41827/#bookends) and [Taste twin](http://127.0.0.1:41827/#taste-twin).
 
 The preview and the self-hosted app use the same interface. The demo history and sample posters stay outside the Docker image.
 
@@ -126,7 +127,16 @@ To update later, run `git pull && docker compose up -d --build`.
 2. In Portainer, open the Re-View stack and add `TMDB_READ_TOKEN` under **Environment variables**. Paste the token without a `Bearer` prefix. With Docker Compose, put it in your local `.env` file.
 3. Choose **Pull and redeploy** in Portainer or run `docker compose up -d --build`. Everyone continues to sign in with Plex. No viewer needs a TMDB account.
 
-Re-View requests posters and backdrops separately. It first tries a known media ID or an unambiguous title match, using the movie release year or series premiere year when available. If TMDB is unavailable, has no matching title or lacks an image, Re-View requests that image from Plex through Tautulli. It can also retry directly when `PLEX_URL` and `PLEX_TOKEN` are set. Leave both TMDB settings blank to use Plex alone.
+Re-View requests posters and backdrops separately. It prefers a TMDB ID and can also match by IMDb, TVDB or an unambiguous title. When history alone cannot identify a title, Re-View checks the movie or series metadata in Tautulli for an external ID or release year. If the default image is missing or fails to load, it checks that title’s TMDB image gallery before trying Plex through Tautulli. It can also retry Plex directly when `PLEX_URL` and `PLEX_TOKEN` are set. Leave both TMDB settings blank to use Plex alone.
+
+The TMDB credit shows that a credential is configured. To check a specific poster, open the browser’s Network panel, reload the page and inspect the `/api/img` response. `X-Artwork-Source` shows which service supplied the image. When Plex supplies a fallback, `X-Artwork-Fallback` explains why. With TMDB enabled, the container also logs each fallback reason once until **Admin → Refresh data** or a restart.
+
+| Fallback reason | What to check |
+|---|---|
+| `not-configured` or `credentials-rejected` | Check the token or API key in the stack settings, then redeploy. |
+| `ambiguous-title` or `no-match` | Check the library match and series premiere or movie release year in Plex. |
+| `no-image` | TMDB had no usable image of the requested kind. |
+| `rate-limited`, `api-timeout`, `api-unavailable` or `image-unavailable` | Check the container’s access to TMDB and try again after the service recovers. |
 
 The homepage counts all episodes towards their series. A movie wins a tie. Manual selection pauses the rotation, and reduced motion starts it paused. A title with only a poster gets a softened poster background. A single available title stays on screen.
 
@@ -205,7 +215,7 @@ Good to know:
 | *"Login expired, try again"* | The sign-in took longer than 15 minutes, or cookies are blocked. Click **Sign in with Plex** again. |
 | No **Admin** item in the menu | Admin is the server owner according to Tautulli. Add your Plex username to `ADMIN_USERS` and redeploy. |
 | *"Something broke. Check the server logs."* | Open the container's logs in Portainer. Usually `TAUTULLI_URL` or `TAUTULLI_API_KEY` is wrong; test them with the link in [Finding your settings](#-finding-your-settings). |
-| Missing posters or backdrops | Check the TMDB token and the container's access to `api.themoviedb.org` and `image.tmdb.org`. For Plex fallback, verify Tautulli's connection under **Settings → Plex Media Server**. The `X-Artwork-Source` response header on a successful `/api/img` request shows which service supplied the image. |
+| Missing posters or backdrops | Check the [artwork fallback reason](#artwork-for-everyone) and the container's access to `api.themoviedb.org` and `image.tmdb.org`. For Plex fallback, verify Tautulli's connection under **Settings → Plex Media Server**. |
 | Data page: *"Streamed data isn't set up yet"* | Add `PLEX_URL` and `PLEX_TOKEN`. |
 | Data page: *"Plex refused the bandwidth statistics"* | The token isn't the owner's, or the server has no Plex Pass. Check that `<PLEX_URL>/identity` works. |
 | Data page shows little or no data | Plex keeps bandwidth history for a limited time, and only remote streams count. |

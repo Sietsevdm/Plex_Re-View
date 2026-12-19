@@ -71,6 +71,28 @@ const sample = (() => {
     2023: emptyYear(2023),
     2022: emptyYear(2022),
   };
+  // Distinct titles on each viewer's busiest day, ordered by that day's watch time.
+  const bingeTitles = {
+    2025: {
+      1: [{"title":"The Iron Giant","seconds":12429},{"title":"The Matrix","seconds":8705},{"title":"Dune: Part Two","seconds":6839}],
+      2: [{"title":"Heat","seconds":8785},{"title":"Dune: Part Two","seconds":8644},{"title":"Better Call Saul","seconds":3582}],
+      3: [{"title":"Dune: Part Two","seconds":15576},{"title":"Oppenheimer","seconds":7939},{"title":"Taskmaster","seconds":3577}],
+      4: [{"title":"The Matrix","seconds":7464},{"title":"Ted Lasso","seconds":7330},{"title":"Dune: Part Two","seconds":7126}],
+      5: [{"title":"Heat","seconds":8053},{"title":"Interstellar","seconds":7333},{"title":"Gladiator","seconds":5558}],
+      6: [{"title":"Mad Max: Fury Road","seconds":8651},{"title":"The Iron Giant","seconds":8617},{"title":"Dark","seconds":3542}],
+    },
+    2026: {
+      1: [{"title":"The Matrix","seconds":8484},{"title":"Parasite","seconds":7898},{"title":"Interstellar","seconds":7393}],
+      2: [{"title":"Paddington 2","seconds":7834},{"title":"Interstellar","seconds":7077},{"title":"Inception","seconds":6896}],
+      3: [{"title":"The Iron Giant","seconds":8159},{"title":"Hot Fuzz","seconds":7884},{"title":"Arrival 2: Just Kidding","seconds":7624}],
+      4: [{"title":"Spirited Away","seconds":8710},{"title":"Heat","seconds":7230},{"title":"Dark","seconds":3692}],
+      5: [{"title":"The Grand Budapest Hotel","seconds":8786},{"title":"Dune: Part Two","seconds":7026},{"title":"Interstellar","seconds":6462}],
+      6: [{"title":"Top Gun: Maverick","seconds":8171},{"title":"Jaws","seconds":7035},{"title":"Slow Horses","seconds":3522}],
+    },
+  };
+  for (const [year, viewers] of Object.entries(bingeTitles)) {
+    for (const [id, titles] of Object.entries(viewers)) years[year].stories[id].binge.titles = titles;
+  }
   const backdrops = {
     'Dune: Part Two':'assets/dunes.jpg', Severance:'assets/severance-wide.jpg',
     Oppenheimer:'assets/oppenheimer-wide.jpg', Interstellar:'assets/interstellar-wide.jpg'
@@ -84,7 +106,12 @@ const sample = (() => {
     'The Grand Budapest Hotel':'assets/budapest.jpg', Andor:'assets/andor.jpg',
     Reacher:'assets/reacher.jpg', 'Breaking Bad':'assets/breaking-bad.jpg', 'The Office':'assets/the-office.jpg',
     Bluey:'assets/bluey.jpg', 'Ted Lasso':'assets/ted-lasso.jpg', 'Hot Fuzz':'assets/hot-fuzz.jpg',
-    Jaws:'assets/jaws.jpg', 'Stranger Things':'assets/stranger-things.jpg'
+    Jaws:'assets/jaws.jpg', 'Stranger Things':'assets/stranger-things.jpg',
+    Parasite:'assets/parasite.jpg', 'The Iron Giant':'assets/iron-giant.jpg', Heat:'assets/heat.jpg',
+    'Better Call Saul':'assets/better-call-saul.jpg', Taskmaster:'assets/taskmaster.jpg',
+    Gladiator:'assets/gladiator.jpg', 'Mad Max: Fury Road':'assets/fury-road.jpg', Dark:'assets/dark.jpg',
+    'Arrival 2: Just Kidding':'assets/arrival-2.jpg', 'Spirited Away':'assets/spirited-away.jpg',
+    'Top Gun: Maverick':'assets/maverick.jpg'
   };
   return { me, years, data, assets, backdrops };
 })();

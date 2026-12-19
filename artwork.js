@@ -37,10 +37,12 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
   const tmdb = createTmdb({ token, apiKey });
   const enabled = !!(token || apiKey);
   const items = new Map();
+  const identities = new Map();
   // Only items returned in a viewer's authorized recap or leaderboard can trigger
   // lookups. Keep titles, GUIDs and credentials out of browser image URLs.
   const register = viewer => item => {
-    const ref = sign('art:' + JSON.stringify([viewer, enabled, item]));
+    // Invalidate Plex fallbacks cached by the earlier, title-only lookup.
+    const ref = sign('art:v2:' + JSON.stringify([viewer, enabled, item]));
     const entry = items.get(ref) || { viewer, item };
     items.delete(ref);
     items.set(ref, entry);
@@ -76,17 +78,72 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     }
   }
 
+  // get_history often has only an episode's own year and GUID. Ask Tautulli
+  // for the movie or series itself when a title search cannot identify it.
+  async function metadata(id) {
+    try {
+      const r = await fetch(tautulliUrl('get_metadata', { rating_key: id }), {
+        redirect: 'error', signal: AbortSignal.timeout(3000),
+      });
+      if (!r.ok) return null;
+      const data = (await r.json()).response?.data;
+      if (!data || String(data.rating_key) !== id) return null;
+      const { title, year, media_type, guid, guids } = data;
+      return { title, year, media_type, guid: [guids, guid].flat().filter(Boolean) };
+    } catch {
+      return null;
+    }
+  }
+
+  async function identify(item) {
+    // A standalone thumb may belong to a season. stats.js only builds art
+    // paths from verified movie/show keys, never a season or episode key.
+    const id = libraryImage.exec(item.art)?.[1];
+    if (!id) return null;
+    let hit = identities.get(id);
+    if (!hit || hit.until <= Date.now()) {
+      if (identities.size >= 512) identities.delete(identities.keys().next().value);
+      hit = { until: Infinity };
+      hit.promise = metadata(id).then(data => {
+        hit.until = Date.now() + (data ? 600000 : 60000);
+        return data;
+      });
+      identities.set(id, hit);
+    }
+    const info = await hit.promise;
+    if (info?.media_type !== (item.type === 'tv' ? 'show' : 'movie')) return null;
+    // Protect against stale keys that now point to an unrelated library item.
+    if (info.title?.trim().toLowerCase() !== item.title.trim().toLowerCase()
+      || (item.year && info.year && Number(item.year) !== Number(info.year))) return null;
+    return { ...item, year: item.year || info.year, guid: info.guid };
+  }
+
+  async function tmdbImageFor(item, kind) {
+    let choice = await tmdb.select(item, kind);
+    if (choice.reason === 'ambiguous-title' || choice.reason === 'no-match') {
+      const resolved = await identify(item);
+      if (resolved) {
+        item = resolved;
+        choice = await tmdb.select(item, kind);
+      }
+    }
+    if (!tmdbImage.test(choice.src)) return choice;
+    const result = await image(choice.src);
+    if (result) return { ...result, source: 'tmdb' };
+    const alternative = await tmdb.select(item, kind, choice.src);
+    if (tmdbImage.test(alternative.src)) {
+      const retry = await image(alternative.src);
+      if (retry) return { ...retry, source: 'tmdb' };
+    }
+    return { reason: alternative.reason || 'image-unavailable' };
+  }
+
   async function get(viewer, ref, kind) {
     const entry = items.get(ref);
     if (!entry || entry.viewer !== viewer || !['art', 'thumb'].includes(kind)) return null;
     const { item } = entry;
-    if (enabled) {
-      const src = (await tmdb.lookup(item))?.[kind];
-      if (tmdbImage.test(src)) {
-        const result = await image(src);
-        if (result) return { ...result, source: 'tmdb' };
-      }
-    }
+    const primary = enabled ? await tmdbImageFor(item, kind) : { reason: 'not-configured' };
+    if (primary.source === 'tmdb') return primary;
     let result = await plexImage(item[kind]);
     if (!result) {
       if (!entry.search || entry.until < Date.now()) {
@@ -98,10 +155,11 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
         result = await plexImage('/library/metadata/' + id + '/' + kind);
       }
     }
-    return result && { ...result, source: 'plex' };
+    return result && { ...result, source: 'plex', fallback: primary.reason };
   }
   function clear() {
     tmdb.clear();
+    identities.clear();
     for (const entry of items.values()) delete entry.search;
   }
   return { enabled, register, get, plexImage, clear };

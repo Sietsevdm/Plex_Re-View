@@ -24,25 +24,27 @@ const results = {
 };
 
 // Exercise the real request handler without opening ports or using local credentials.
-async function app(t) {
+async function app(t, { history = rows, respond } = {}) {
   const env = process.env;
   process.env = { SESSION_SECRET: 'test-secret', TAUTULLI_URL: 'https://tautulli.test',
     TAUTULLI_API_KEY: 'test-key', TMDB_READ_TOKEN: 'test-token' };
   t.after(() => { process.env = env; });
   let handler;
   t.mock.method(http, 'createServer', fn => { handler = fn; return { listen() {} }; });
-  const requests = [], plexPaths = [];
+  const requests = [], plexPaths = [], responses = new Map();
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const request = new Request(input, options);
     const { origin, pathname, searchParams } = new URL(request.url);
     requests.push(request);
+    const reply = respond?.(new URL(request.url));
+    if (reply) return reply;
     if (origin === 'https://tautulli.test') {
       const cmd = searchParams.get('cmd');
       if (cmd === 'pms_image_proxy') {
         plexPaths.push(searchParams.get('img'));
         return new Response(plex, { headers: { 'content-type': 'image/png' } });
       }
-      const data = { get_users: users, get_history: { data: rows }, get_server_friendly_name: 'Cinema' }[cmd];
+      const data = { get_users: users, get_history: { data: history }, get_server_friendly_name: 'Cinema' }[cmd];
       return Response.json({ response: { result: 'success', data } });
     }
     if (origin === 'https://api.themoviedb.org') {
@@ -57,27 +59,100 @@ async function app(t) {
     return new Response(null, { status: 404 });
   });
   await import('./server.js?test=' + encodeURIComponent(t.name));
-  async function get(url, user = 2, status = 200) {
+  async function get(url, user = 2, status = 200, method = 'GET') {
     const value = user + '.' + (Date.now() + 60000);
     const cookie = user ? 'rv=' + value + '.' + createHmac('sha256', 'test-secret').update('rv' + value).digest('base64url') : '';
     const res = {
       writeHead(code, headers) { this.status = code; this.headers = new Headers(headers); },
       end(body) { this.body = body; },
     };
-    await handler({ method: 'GET', url, headers: { cookie } }, res);
+    await handler({ method, url, headers: { cookie } }, res);
     assert.equal(res.status, status, url);
+    responses.set(url, res.headers);
     if (res.headers.get('content-type').includes('json')) {
       assert.doesNotMatch(res.body, /test-token|test-key|test-secret/);
       return JSON.parse(res.body);
     }
-    assert.match(res.headers.get('cache-control'), /private/);
+    if (url.startsWith('/api/')) assert.match(res.headers.get('cache-control'), /private/);
     return Buffer.from(res.body);
   }
-  return { get, requests, plexPaths };
+  return { get, requests, plexPaths, responses };
 }
 
 const image = (ref, kind = 'thumb') => '/api/img?' + new URLSearchParams({ ref, kind });
 const recap = '/api/wrapped?year=2025';
+
+test('real chapter routes serve the two illustrations without exposing demo posters', async t => {
+  const { get, responses } = await app(t);
+  for (const img of ['graveyard', 'transcode']) {
+    const path = '/assets/' + img + '.jpg';
+    const bytes = await get(path, null);
+    assert.equal(responses.get(path).get('content-type'), 'image/jpeg');
+    assert.equal(bytes.subarray(0, 3).toString('hex'), 'ffd8ff');
+  }
+  await get('/assets/parasite.jpg', null, 404);
+});
+
+test('top shows recover ambiguous titles using series metadata, then TMDB gallery before Plex', async t => {
+  const titles = ['Silo', 'Elementary', 'Vikings'];
+  const history = users.flatMap(({ user_id }) => titles.map((title, i) => ({
+    ...rows[0], user_id, grandparent_title: title, grandparent_rating_key: 100 + i,
+    rating_key: 201 + i, parent_rating_key: 301 + i, guid: 'plex://episode/example',
+    started: start + 3600 * i, duration: 3600 - i, year: 2025,
+  })));
+  const metadataKeys = [];
+  const { get, requests, plexPaths, responses } = await app(t, { history, respond({ pathname, searchParams }) {
+    if (searchParams.get('cmd') === 'get_metadata') {
+      const key = searchParams.get('rating_key');
+      metadataKeys.push(key);
+      return Response.json({ response: { data: {
+        rating_key: key, media_type: 'show', title: titles[key - 100],
+        year: key === '100' ? '2023' : '2013',
+        guids: key === '100' ? ['imdb://tt999', 'tmdb://123'] : ['plex://show/example'],
+      } } });
+    }
+    if (pathname === '/3/search/tv') {
+      const name = searchParams.get('query');
+      const series = { id: 456, name, first_air_date: '2013-03-03', poster_path: '/a.jpg', backdrop_path: '/b.jpg' };
+      return Response.json({ results: name === 'Elementary' ? [{...series, poster_path: null}] :
+        [series, { ...series, id: 789, first_air_date: '1992-11-01', poster_path: '/other.jpg' }] });
+    }
+    if (pathname === '/3/tv/123') return Response.json({ id: 123, poster_path: '/a.jpg', backdrop_path: '/b.jpg' });
+    if (pathname === '/3/tv/456/images') return Response.json({ posters: [{file_path:'/a.jpg'}] });
+  } });
+  const [a, b] = await Promise.all([get(recap, 1), get(recap, 2)]);
+  assert.deepEqual(b.binge.titles.map(t => t.title), titles);
+  const urls = b.shows.top.map(s => image(s.artRef));
+  const images = await Promise.all([...urls.map(url => get(url)), get(image(a.binge.titles[0].artRef), 1),
+    get(image(b.backdrops[0].artRef, 'art'))]);
+  assert.deepEqual(images, [poster, poster, poster, poster, backdrop]);
+  for (const url of urls) assert.equal(responses.get(url).get('x-artwork-source'), 'tmdb');
+  assert.deepEqual(metadataKeys.sort(), ['100', '102']);
+  assert.equal(requests.filter(r => r.url.endsWith('/3/tv/123')).length, 1);
+  assert.ok(requests.some(r => r.url.includes('first_air_date_year=2013')));
+  assert.ok(!requests.some(r => r.url.includes('first_air_date_year=2025')));
+  assert.deepEqual(plexPaths, []);
+});
+
+test('rejected credentials explain Plex fallback and refresh can recover the same image URL', async t => {
+  let blocked = true;
+  const warnings = [];
+  t.mock.method(console, 'warn', msg => warnings.push(msg));
+  const { get, responses } = await app(t, { respond({ host }) {
+    if (blocked && host === 'api.themoviedb.org') return new Response(null, {status:401});
+  } });
+  const w = await get(recap);
+  const url = image(w.movies.top[0].artRef);
+  assert.deepEqual(await get(url), plex);
+  assert.equal(responses.get(url).get('x-artwork-fallback'), 'credentials-rejected');
+  assert.equal(responses.get(url).get('cache-control'), 'private, no-store');
+  assert.deepEqual(warnings, ['TMDB artwork fallback to Plex (credentials-rejected)']);
+  blocked = false;
+  await get('/api/admin/refresh', 1, 200, 'POST');
+  assert.deepEqual(await get(url), poster);
+  assert.equal(responses.get(url).get('x-artwork-fallback'), null);
+  assert.equal(responses.get(url).get('x-artwork-source'), 'tmdb');
+});
 
 test('TMDB artwork is shared across the recap and leaderboard, with Plex fallback per image', async t => {
   const { get, requests, plexPaths } = await app(t);

@@ -23,6 +23,8 @@ const files = new Map([
   ['/logo.svg', 'image/svg+xml'],
   ['/favicon.png', 'image/png'],
   ['/assets/dunes.jpg', 'image/jpeg'],
+  ['/assets/graveyard.jpg', 'image/jpeg'],
+  ['/assets/transcode.jpg', 'image/jpeg'],
   ['/assets/tmdb.svg', 'image/svg+xml'],
   ['/assets/anton-latin-400-normal.woff2', 'font/woff2'],
   ['/assets/inter-latin-wght-normal.woff2', 'font/woff2'],
@@ -66,6 +68,8 @@ const artwork = createArtwork({
   token: process.env.TMDB_READ_TOKEN?.trim(), apiKey: process.env.TMDB_API_KEY?.trim(),
   plexUrl: PLEX_URL, plexToken: PLEX_TOKEN, tautulliUrl, sign,
 });
+// Report each problem once per refresh. Never log the title, viewer, URL or credential.
+const artworkWarnings = new Set();
 
 async function tautulli(cmd, params) {
   const j = await (await fetch(tautulliUrl(cmd, params))).json();
@@ -235,7 +239,13 @@ const routes = {
     return { bandwidth: bw.value || null, bandwidthError: bw.reason?.message, records: rec.value || null };
   },
 
-  'POST /api/admin/refresh': async req => { await requireAdmin(req); cache.clear(); artwork.clear(); return { ok: true }; },
+  'POST /api/admin/refresh': async req => {
+    await requireAdmin(req);
+    cache.clear();
+    artwork.clear();
+    artworkWarnings.clear();
+    return { ok: true };
+  },
 
   // Keep the images same-origin for share cards. Old clients can still request a Plex path.
   'GET /api/img': async (req, res, url) => {
@@ -244,11 +254,17 @@ const routes = {
     if (!ref && !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src)) throw httpErr(400, 'Bad image');
     const result = ref ? await artwork.get(self, ref, kind) : await artwork.plexImage(src);
     if (!result) throw httpErr(404, 'No image');
+    const fallback = artwork.enabled && result.fallback;
+    if (fallback && !artworkWarnings.has(fallback)) {
+      artworkWarnings.add(fallback);
+      console.warn('TMDB artwork fallback to Plex (' + fallback + ')');
+    }
     res.writeHead(200, {
       'Content-Type': result.type, 'X-Content-Type-Options': 'nosniff',
       'X-Artwork-Source': result.source || 'plex',
+      ...(result.fallback && { 'X-Artwork-Fallback': result.fallback }),
       'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-      'Cache-Control': 'private, max-age=' + (artwork.enabled && result.source === 'plex' ? 300 : 86400),
+      'Cache-Control': fallback ? 'private, no-store' : 'private, max-age=86400',
     });
     res.end(result.data);
   },

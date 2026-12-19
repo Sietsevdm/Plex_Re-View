@@ -24,14 +24,18 @@ function newest(current, candidate, id) {
   return !current || Number(candidate[2]) > Number(current[2] || 0) ? candidate : current;
 }
 
-function mediaGuid(row, show) {
-  const guids = show ? row.grandparent_guids : row.guids;
-  if (guids?.length) return guids;
-  if (!show) return row.guid;
-  // Only legacy episode GUIDs that include season and episode numbers after
-  // a series ID are safe to use when the series' own GUID isn't available.
-  const legacy = /^com\.plexapp\.agents\.(?:thetvdb|themoviedb):\/\/\d+\/\d+\/\d+(?:\?|$)/i;
-  return row.grandparent_guid || (legacy.test(row.guid) ? row.guid : null);
+// Different plays can expose different providers for the same Plex item.
+// Only legacy episode paths embed the series ID before the season/episode.
+const legacySeries = /^(com\.plexapp\.agents\.(?:thetvdb|themoviedb):\/\/\d+)\/\d+\/\d+(?:\?|$)/i;
+function collectGuids(image, values, fromEpisode = false) {
+  if (!values) return;
+  for (const value of Array.isArray(values) ? values : [values]) {
+    const raw = typeof value === 'string' ? value : value?.id;
+    if (typeof raw !== 'string') continue;
+    const guid = fromEpisode ? legacySeries.exec(raw.trim())?.[1] : raw.trim();
+    if (!guid || /^plex:\/\//i.test(guid)) continue;
+    (image.guids ??= new Set()).add(guid);
+  }
 }
 
 // History rows for the same title can have different artwork versions or no artwork.
@@ -46,7 +50,14 @@ function mediaLibrary(rows, register) {
     const image = library.get(identity) || {};
     image.title ||= title;
     image.year ||= (show ? r.grandparent_year : r.year) || null;
-    image.guid ||= mediaGuid(r, show) || null;
+    if (register) {
+      if (show) {
+        collectGuids(image, r.grandparent_guids);
+        collectGuids(image, r.grandparent_guid);
+      }
+      collectGuids(image, r.guids, show);
+      collectGuids(image, r.guid, show);
+    }
     const ratingKey = show ? r.grandparent_rating_key : r.rating_key;
     const thumb = plexThumbPath.exec(show ? r.grandparent_thumb : r.thumb);
     const art = plexArtPath.exec(show ? r.grandparent_art : r.art);
@@ -73,12 +84,14 @@ function mediaLibrary(rows, register) {
     const image = library.get(item?.identity);
     if (!image) return { thumb: null, art: null };
     if (image.resolved) return image.resolved;
-    const { id, title, year, guid } = image;
+    const { id, title, year } = image;
     const thumb = image.thumb?.[0] || (id ? `/library/metadata/${id}/thumb` : image.fallback || null);
     const art = image.art?.[0] || (id ? `/library/metadata/${id}/art` : null);
     const resolved = { thumb, art };
     if (register && title) {
       const type = item.kind === 'shows' ? 'tv' : 'movie';
+      const guids = image.guids ? [...image.guids] : [];
+      const guid = guids.length > 1 ? guids : guids[0] ?? null;
       resolved.artRef = register({ type, title, year, thumb, art, guid });
     }
     image.resolved = resolved;
@@ -232,7 +245,11 @@ export function buildWrapped(allRows, userId, year, users = [], register) {
   const backdrop = first ? { title: first.title, seconds: first.seconds, art: first.art } : null;
   const sorted = [...mine].sort((a, b) => when(a) - when(b));
   const label = r => r && { title: r.full_title || r.title, at: r.started || r.date, ...poster(media(r)) };
-  const bingeTop = top(bingeRows, r => media(r) || { key: r.grandparent_rating_key || r.grandparent_title, title: r.grandparent_title }, 1)[0];
+  // Rank only the selected day's plays, combining episodes under their series.
+  const bingeTop = top(bingeRows, r => {
+    const item = media(r);
+    return typeof item?.title === 'string' && item.title.trim() && secs(r) > 0 ? item : null;
+  }, 3);
 
   return {
     year,
@@ -244,7 +261,11 @@ export function buildWrapped(allRows, userId, year, users = [], register) {
     hours, weekdays, months,
     activeDays: days.size,
     streak, streakEnd,
-    binge: bingeDay && { day: bingeDay, seconds: bingeSeconds, top: bingeTop && withPoster(bingeTop) },
+    binge: bingeDay && {
+      day: bingeDay, seconds: bingeSeconds,
+      top: bingeTop[0] && withPoster(bingeTop[0]),
+      titles: bingeTop.map(item => ({ title: item.title, seconds: item.seconds, ...poster(item) })),
+    },
     platforms: top(mine, r => ({ key: r.platform, title: r.platform }), 3),
     abandoned: movies.filter(r => Number(r.percent_complete) < 50).length,
     transcodes: mine.filter(isTranscode).length,

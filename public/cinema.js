@@ -380,6 +380,26 @@
       <span class="aside">${asStory?comment:pct(item.seconds,d[kind].seconds)+' of your '+(show?'TV':'movie')+' watch time'}</span></div>${cover(item)}`;
   }
   const wash = item => posterURL(item)?`<div class="wash"><img src="${esc(posterURL(item))}" alt=""></div>`:art();
+  const chapterArt = {
+    transcode: {src:'assets/transcode.jpg',alt:'A sweating server with glowing fans turns a wide filmstrip into a smaller one.'},
+    graveyard: {src:'assets/graveyard.jpg',alt:'A film reel and a half-buried videocassette lie beside a headstone carved with a play button.'},
+  };
+  function bingeTime(seconds){
+    const minutes=Math.max(1,Math.round(seconds/60));
+    const h=Math.floor(minutes/60), m=minutes%60;
+    return [h&&h+' h',m&&m+' min'].filter(Boolean).join(' ');
+  }
+  function bingeCaption(item){
+    return `<strong>${esc(item.title)}</strong><span>${icon('clock')}${bingeTime(item.seconds)}</span>`;
+  }
+  function bingePosters(items){
+    const titles=items.slice(0,3);
+    const picked=titles[state.bingeIndex]?state.bingeIndex:0;
+    const posters=titles.map((item,i)=>titles.length===1 ? cover(item) :
+      button('binge',cover(item,i+1),'','',`data-value="${i}" aria-pressed="${i===picked}" aria-label="${esc(item.title)}, ${bingeTime(item.seconds)}"`));
+    return `<figure class="binge-posters"><div class="fan">${posters.join('')}</div>
+      <figcaption aria-live="polite">${bingeCaption(titles[picked])}</figcaption></figure>`;
+  }
   function detailsPage(d){
     const list = d[state.media].top, t = list[state.index];
     return `<section class="screen">${wash(t)}${closebar()}
@@ -389,8 +409,11 @@
   }
   function scenes(d){
     const entries = [];
-    function add(label,title,body,aside='',extra='',cover=null){
-      entries.push({label,cover,html:`<div>${kicker(label)}${title}${body?`<p>${body}</p>`:''}${extra}${aside?`<span class="aside">${aside}</span>`:''}</div>`});
+    function add(label,title,body,aside='',extra='',cover=null,illustration=''){
+      const html=`<div>${kicker(label)}${title}${body?`<p>${body}</p>`:''}${extra}${aside?`<span class="aside">${aside}</span>`:''}</div>`;
+      const scene={label,cover,illustration,html};
+      entries.push(scene);
+      return scene;
     }
     const number = (value,suffix='') => `<h1 class="display big"><span class="gold" data-number="${value}">${value}</span> ${suffix}</h1>`;
     const days = d.elapsedDays;
@@ -412,13 +435,23 @@
     add('Daily rhythm',big(times[peak(d.hours)]),'Your peak hour. '+weekdays[peak(d.weekdays)]+' was your favourite day to watch.','',bars('Watch time by hour',d.hours,times),d.shows.top[0]);
     const m=peak(d.months);
     add('Busiest month',big(months[m]),hours(d.months[m])+' hours in a single month.','',bars('Watch time by month',d.months,months));
-    if(d.binge) add('Biggest binge',number(hours(d.binge.seconds),'hours'),day(d.binge.day)+(d.binge.top?' · Mostly '+esc(d.binge.top.title):''),'“Just one more episode,” you said. Several times.','',d.binge.top);
+    if(d.binge){
+      const {titles,top,seconds}=d.binge;
+      const date=day(d.binge.day)+(top&&!titles?.length?' · Mostly '+esc(top.title):'');
+      const total=hours(seconds);
+      const heading=number(total,total==='1'?'hour':'hours');
+      const aside='“Just one more,” you said. Several times.';
+      const scene=add('Biggest binge',heading,date,aside,'',top);
+      if(titles?.length){
+        scene.html=`<div class="binge-scene">${scene.html}${bingePosters(titles)}</div>`;
+      }
+    }
     if(d.streak>1) add('Longest streak',number(d.streak,'days'),'Back-to-back viewing days, ending '+day(d.streakEnd)+'.','Consistency is a virtue. Even on the couch.');
     add('Bookends',big('First and last plays'),'','',`<div class="grid2 bookends">${bookends(d)}</div>`,playInfo(d.first));
     const device = d.platforms[0];
     if(device) add('Trusty sidekick',big(esc(device.title)),pct(device.seconds,d.totalSeconds)+' of your watch time was on this device.',d.platforms.length>1?'Also on rotation · '+esc(d.platforms.slice(1).map(p=>p.title).join(' and ')):'');
-    add('Transcode shame',number(pct(d.transcodes,d.plays)),`For ${fmt(d.transcodes)} of your ${many(d.plays,'play')}, the server converted video on the fly for your device.`,d.transcodes?'The server fans send their regards.':'Your devices are a sysadmin’s dream.','',d.movies.top[0]);
-    if(d.abandoned) add('The graveyard',number(d.abandoned,'movies'),'You stopped watching before the halfway point.','Life’s too short for bad movies.','',d.movies.top[2]);
+    add('Transcode shame',number(pct(d.transcodes,d.plays)),`For ${fmt(d.transcodes)} of your ${many(d.plays,'play')}, the server converted video on the fly for your device.`,d.transcodes?'The server fans send their regards.':'Your devices are a sysadmin’s dream.','',d.movies.top[0],d.transcodes?chapterArt.transcode:null);
+    if(d.abandoned) add('The graveyard',number(d.abandoned,d.abandoned===1?'movie':'movies'),'You stopped watching before the halfway point.','Life’s too short for bad movies.','',null,chapterArt.graveyard);
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
     if(d.twin) entries.push({label:'Taste twin',cover:sharedItem(d.twin,0),html:twinScene(d.twin)});
     const [main,...more] = personality(d);
@@ -428,16 +461,31 @@
       `<div class="cluster">${button('card','Share card','share','action primary')}${button('leaderboard','Leaderboard','trophy')}</div>`);
     return entries;
   }
-  function player(d){
+  function sceneFrame(s,live=false){
+    const illustration=s.illustration?`<div class="chapter-art"><img alt="${esc(s.illustration.alt)}" src="${demo?'':'/'}${esc(s.illustration.src)}" loading="lazy"></div>`:'';
+    const layout=illustration?' illustrated':s.poster?' withposter':'';
+    return `${illustration?'':wash(s.cover)}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
+  }
+  const previewLabels={'Biggest binge':'Biggest binge','Transcode shame':'Transcode','The graveyard':'Graveyard'};
+  function playerScenes(d){
     const all=scenes(d);
+    return demo&&state.highlights?all.filter(s=>Object.hasOwn(previewLabels,s.label)):all;
+  }
+  function player(d){
+    const all=playerScenes(d);
     state.scene=Math.max(0,Math.min(all.length-1,state.scene));
     const s=all[state.scene], last=state.scene===all.length-1;
     if(last||state.panel==='chapters') paused=true;
-    const top=`<div class="between">${brand()}<div class="row">${button('chapters',state.panel==='chapters'?'Resume':'Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>`;
+    const top=`<div class="between">${brand()}<div class="row">${button('chapters',state.panel==='chapters'?'Resume':state.highlights?'All chapters':'Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>`;
     if(state.panel==='chapters') return `<section class="screen">${art()}${top}<div class="between"><h2>Chapters</h2>${button('scroll','Scroll through','down','action minor')}</div><div class="scene-index">${all.map((x,i)=>button('goto',`<b>${pad(i+1)}</b> ${x.label}`,'','',`data-value="${i}"`)).join('')}</div></section>`;
-    const timeline = all.map((x,i)=>round('goto',x.label,'',i<state.scene?'visited':i===state.scene?'active':'',`data-value="${i}"`)).join('');
-    return `<section class="screen">${wash(s.cover)}${top}<section aria-live="polite" class="scene${s.poster?' withposter':''}">${s.html}</section>
-      <div><div class="segments">${timeline}</div><div class="transport">
+    const timeline = all.map((x,i)=>{
+      const active=i===state.scene;
+      const style=active?'active':i<state.scene?'visited':'';
+      const attrs=`data-value="${i}"${active?' aria-current="step"':''}`;
+      return state.highlights?button('goto',previewLabels[x.label],'',style,attrs):round('goto',x.label,'',style,attrs);
+    }).join('');
+    return `<section class="screen">${top}${sceneFrame(s,true)}
+      <div><div class="segments${state.highlights?' highlights':''}">${timeline}</div><div class="transport">
         <span class="badge">${pad(state.scene+1)} / ${pad(all.length)}</span>
         <div class="row">${round('prev','Previous chapter','prev','round',state.scene===0?'disabled':'')}
         ${last?round('play','Replay','refresh','round primary'):round('pause',paused?'Play':'Pause',paused?'play':'pause','round primary')}
@@ -447,8 +495,7 @@
   function continuous(d){
     const sections=scenes(d);
     return `<div class="continuous"><div class="between pad story-head">${brand()}<div class="row">${button('chapters','Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>
-      ${sections.map((s,i)=>`<section class="screen" data-scene="${i}">${wash(s.cover)}
-        <div class="scene${s.poster?' withposter':''}">${s.html}</div>
+      ${sections.map((s,i)=>`<section class="screen" data-scene="${i}">${sceneFrame(s)}
         <div class="between"><small>${pad(i+1)} / ${sections.length}</small>${i<sections.length-1?round('advance','Next chapter','down','round',`data-value="${i+1}"`):button('back','Finish','check','action minor')}</div>
       </section>`).join('')}</div>`;
   }
@@ -585,6 +632,12 @@
     if(typeof s.rotate==='boolean') state.rotate=s.rotate && !reduced.matches;
     if(Object.hasOwn(boardTabs,s.board)) state.board=s.board;
     if(Number.isInteger(s.unit)&&units[s.unit]) state.unit=s.unit;
+    if((state.page==='home'||state.page==='user')&&wrapped()?.plays&&Number.isInteger(s.scene)){
+      state.panel='story';
+      state.highlights=root.dataset.start==='chapter-preview'&&s.highlights===true;
+      state.scene=s.scene;
+      if(Number.isInteger(s.bingeIndex)&&wrapped().binge?.titles?.[s.bingeIndex]) state.bingeIndex=s.bingeIndex;
+    }
     paused=true;elapsed=0;
   }
   function remember(){
@@ -597,6 +650,12 @@
       modelContent.backdrop=features(wrapped()).find(x=>x.kind===state.feature)?.title||null;
     }
     const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate};
+    if(state.panel==='story'){
+      const chapter=playerScenes(wrapped())[state.scene].label;
+      modelContent.section=chapter;
+      if(chapter==='Biggest binge') modelContent.title=wrapped().binge.titles?.[state.bingeIndex||0]?.title;
+      Object.assign(privateContent,{scene:state.scene,highlights:!!state.highlights,bingeIndex:state.bingeIndex||0});
+    }
     lastSaved=JSON.stringify(privateContent);
     window.openai.setWidgetState({modelContent,privateContent}).catch(()=>{});
   }
@@ -683,7 +742,7 @@
     const [page,idParam]=location.hash.slice(1).split('/');
     const other=page==='user'&&admin()&&/^\d+$/.test(idParam);
     const target=other?'user':Object.hasOwn(labels,page)&&(page!=='admin'||admin())?page:'home';
-    Object.assign(state,{page:target,user:other?idParam:state.viewer,panel:'',scene:0,index:0});
+    Object.assign(state,{page:target,user:other?idParam:state.viewer,panel:'',scene:0,index:0,bingeIndex:0});
     paused=true;elapsed=0;
     return loadPage();
   }
@@ -695,7 +754,7 @@
       return;
     }
     paused=true;elapsed=0;
-    Object.assign(state,{page,user,panel:'',scene:0,index:0,feature:''});
+    Object.assign(state,{page,user,panel:'',scene:0,index:0,feature:'',highlights:false,bingeIndex:0});
     render({reset:true});
   }
   let returnTo='', beforePanel='', scrollBefore=0;
@@ -712,6 +771,7 @@
     paused=true;
     const from = state.panel;
     state.panel=from==='card'&&['story','scroll'].includes(beforePanel)?beforePanel:'';
+    if(!state.panel){state.highlights=false;state.bingeIndex=0}
     const target=from==='poster'&&returnTo!=='feature'?`[data-cmd=poster][data-value="${state.index}"]`:
       (from==='story'||from==='chapters'?'[data-cmd=play]':returnTo?`[data-cmd="${returnTo}"]`:'');
     beforePanel='';
@@ -734,7 +794,13 @@
   reduced.addEventListener?.('change',e=>{if(e.matches) setRotation(false)});
   root.addEventListener('error',e=>{
     const img=e.target;
-    if(!img.matches?.('.photo img,.avatar img,.wash img,.cover img,.shot img')) return;
+    if(!img.matches?.('.photo img,.avatar img,.wash img,.cover img,.shot img,.chapter-art img')) return;
+    const illustration=img.closest('.chapter-art');
+    if(illustration){
+      illustration.parentElement.classList.remove('illustrated');
+      illustration.remove();
+      return;
+    }
     if(img.dataset.poster){
       const {poster}=img.dataset;
       delete img.dataset.poster;
@@ -844,11 +910,20 @@
     if(cmd==='posterprev'||cmd==='posternext') return stepPoster(cmd==='posternext'?1:-1);
     if(cmd==='back') return closePanel();
     if(cmd==='play'){
-      paused=reduced.matches||!theme.animated;elapsed=0;state.scene=0;
+      paused=reduced.matches||!theme.animated;elapsed=0;state.scene=0;state.bingeIndex=0;
       if(state.panel==='story') return jump(0);
       return openPanel('story');
     }
     if(cmd==='pause') return togglePlay();
+    if(cmd==='binge'){
+      if(!paused) togglePlay();
+      state.bingeIndex=Number(value);
+      const group=t.closest('.binge-posters');
+      group.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',el===t));
+      group.querySelector('figcaption').innerHTML=bingeCaption(wrapped().binge.titles[state.bingeIndex]);
+      remember();
+      return;
+    }
     if(cmd==='scroll'){
       state.panel='scroll';paused=true;
       return render({reset:true,focus:'[data-cmd=back]'});
@@ -858,6 +933,11 @@
       return;
     }
     if(cmd==='chapters'){
+      if(state.highlights){
+        const label=playerScenes(wrapped())[state.scene].label;
+        state.highlights=false;
+        state.scene=scenes(wrapped()).findIndex(s=>s.label===label);
+      }
       if(state.panel==='scroll'){
         const current=[...root.querySelectorAll('[data-scene]')].find(el=>el.getBoundingClientRect().bottom>180);
         state.scene=Number(current?.dataset.scene||0);
@@ -899,6 +979,12 @@
   });
   function startPreview(slug){
     if(!slug) return;
+    if(slug==='chapter-preview'){
+      state={...defaults,panel:'story',highlights:true};
+      elapsed=0;
+      paused=true;
+      return;
+    }
     if(slug==='data'){state={...defaults,page:'data'};return}
     if(account.years.includes(Number(slug))){
       state={...defaults,year:Number(slug)};
