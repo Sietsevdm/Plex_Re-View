@@ -5,9 +5,9 @@
 # Plex Re-View
 
 **Your year on Plex, re-viewed.** A Spotify Wrapped-style recap for everyone on your Plex server,<br>
-with a cinema-themed scrolling page, a server leaderboard, data stats and a shareable card.
+with a cinematic chapter player, a server leaderboard, streaming stats and a shareable card.
 
-<img src="docs/screenshots/review-intro.jpg" alt="Plex Re-View intro screen" width="900">
+<img src="dev/cinema/assets/severance-wide.jpg" alt="Sample widescreen artwork from the cinematic preview" width="900">
 
 </div>
 
@@ -15,24 +15,25 @@ with a cinema-themed scrolling page, a server leaderboard, data stats and a shar
 
 Your users sign in with their own **Plex account**, the stats come from **[Tautulli](https://tautulli.com/)**, and the whole thing runs as **one small Docker container** that you can deploy from Portainer in a couple of minutes. No database, no build step, no external dependencies.
 
-> Screenshots in this README use the built-in demo with made-up data and placeholder posters. On a real server the posters are your actual library artwork.
+> [Try the interactive demo](dev/cinema/README.md) with fictional viewers and sample artwork. When you sign in to your server, Re-View uses your own Plex library artwork.
 
 ## ✨ Features
 
 ### Your Re-View
-One long page that comes alive as you scroll: sections slide, zoom and fade in, numbers count up and the colours shift from section to section. All with a sense of humour.
+Start on your personal homepage. Play the recap, pick a chapter or scroll through the whole year. Use the arrow keys to navigate and the space bar to pause.
 
+- **Personalized opening backdrop** from the movie or series you spent the most time watching that year. Episodes count towards their series. If Plex has no background artwork, a dark gradient keeps the text readable.
 - **Total watch time** in hours and days, plus a breakdown of episodes, shows and movies
 - **Year vs. last year**, comparing the same period while the year is still running
 - **Top show and top movie** with real posters, plus your top 5 of each
 - **Daily rhythm and seasons**: your peak hour, favourite day and busiest month
 - **Biggest binge day** and **longest streak**
-- **First and most recent play** of the year
+- **First and most recent play** of the year with their movie or series posters
 - **Trusty sidekick**: the device you used most
 - **Transcode shame**: how often your devices made the server sweat
 - **The graveyard**: movies you quit before halfway
 - **Server leaderboard rank** and your share of everything watched
-- **Taste twin**: the person on your server whose taste matches yours best
+- **Taste twin**: the person on your server whose taste matches yours best, with posters for up to three shared titles
 - **Viewer personality**: Night Owl, Binge Machine, Loyalist, Cinephile and more
 - **Save my card 📸**: a 1080×1920 image of your year, ready for WhatsApp or Instagram stories
 
@@ -46,36 +47,17 @@ How much the server has streamed to people **outside your home**, in total and p
 Server totals, watch time per month, devices, every user (including the ones who never press play) and a button to open anyone's Re-View.
 
 ### And also
-- 🎬 Dark cinema look: film strips with your library's posters, rows of seats and film grain
+- 🎬 Dark cinema theme with locally hosted fonts, Plex backdrops and posters
 - 📱 Works on phones and desktops
 - 🔐 Plex sign-in. Only people who have access to your server (according to Tautulli) can get in
 - 🗓️ Look back at previous years with the year picker
 - ♿ Respects "reduce motion" settings
 
-## 📸 Screenshots
+## Try the design
 
-| | |
-|---|---|
-| <img src="docs/screenshots/review-total.jpg" alt="Total watch time"> | <img src="docs/screenshots/review-top-show.jpg" alt="Your number one show"> |
-| <img src="docs/screenshots/review-rhythm.jpg" alt="Daily rhythm chart"> | <img src="docs/screenshots/review-taste-twin.jpg" alt="Taste twin"> |
-| <img src="docs/screenshots/review-personality.jpg" alt="Viewer personality"> | <img src="docs/screenshots/leaderboard.jpg" alt="Leaderboard"> |
-| <img src="docs/screenshots/data.jpg" alt="Data streamed per year"> | <img src="docs/screenshots/data-fun-facts.jpg" alt="Data per year and fun facts"> |
-| <img src="docs/screenshots/admin.jpg" alt="Admin page"> | |
+Run `node dev/cinema/preview.js` from the repository root and open [the interactive preview](http://127.0.0.1:41827/). Switch between 2025 and 2026 or choose another demo viewer in the account menu. Try [Fun facts and server records](http://127.0.0.1:41827/#data), [Bookends](http://127.0.0.1:41827/#bookends) and [Taste twin](http://127.0.0.1:41827/#taste-twin).
 
-<table>
-  <tr>
-    <td><img src="docs/screenshots/mobile-intro.jpg" alt="Mobile intro" width="230"></td>
-    <td><img src="docs/screenshots/mobile-top-show.jpg" alt="Mobile top show" width="230"></td>
-    <td><img src="docs/screenshots/mobile-summary.jpg" alt="Mobile summary" width="230"></td>
-    <td><img src="docs/screenshots/share-card.png" alt="Shareable card" width="230"></td>
-  </tr>
-  <tr>
-    <td align="center">On a phone</td>
-    <td align="center">Scroll-in sections</td>
-    <td align="center">Summary</td>
-    <td align="center">The share card</td>
-  </tr>
-</table>
+The preview and the self-hosted app use the same interface. The demo history and sample posters stay outside the Docker image.
 
 ## 📋 Requirements
 
@@ -179,8 +161,8 @@ Browser ──► Plex Re-View (Node, one container) ──► Tautulli API   (w
    └── signs in at plex.tv; the server checks the account is a user in Tautulli
 ```
 
-- **`public/index.html`**: the entire frontend in one HTML5 file (HTML, CSS and plain JavaScript).
-- **`server.js`**: a small Node server with **zero npm dependencies**. It handles the Plex sign-in, keeps your API key and token server-side, proxies posters and caches answers.
+- **`public/`** contains the interface, styles, fonts and PNG card generator. The live client handles Plex sign-in and fetches one page at a time.
+- **`server.js`**: a small Node server with **zero npm dependencies**. It handles the Plex sign-in, keeps your API key and token server-side, proxies posters and backdrops and caches answers.
 - **`stats.js`**: turns raw watch history into the yearly stats. Covered by tests (`npm test`).
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.
 

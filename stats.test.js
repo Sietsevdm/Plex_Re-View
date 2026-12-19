@@ -33,7 +33,45 @@ test('empty year', () => {
   const w = buildWrapped(rows, '3', 2025);
   assert.equal(w.plays, 0);
   assert.equal(w.binge, undefined);
+  assert.equal(w.backdrop, null);
   assert.equal(w.server.rank, 0);
+});
+
+test('backdrop compares a viewer’s yearly totals per title, with movies winning ties', () => {
+  const history = [
+    ...rows,
+    { ...rows[2], user_id: 2, rating_key: 30, title: 'Other viewer', play_duration: 50000 },
+    { ...rows[2], rating_key: 40, title: 'Another film', play_duration: 5000 },
+  ];
+  assert.deepEqual(buildWrapped(history, 1, 2025).backdrop,
+    { title: 'Movie B', seconds: 7200, art: '/library/metadata/20/art' });
+  assert.equal(buildWrapped(history, 2, 2025).backdrop.title, 'Other viewer');
+  assert.equal(buildWrapped(history, 1, 2024).backdrop.title, 'Last year');
+
+  history.push({ ...rows[0], duration: 1, rating_key: 44, art: '/library/metadata/44/art' });
+  assert.deepEqual(buildWrapped(history, 1, 2025).backdrop,
+    { title: 'Show A', seconds: 7201, art: '/library/metadata/10/art' });
+});
+
+test('backdrop keeps matching Plex art versions and falls back to trusted item IDs', () => {
+  const film = { ...rows[2], art: '/library/metadata/20/art/123' };
+  const ep = { ...rows[0], grandparent_art: '/library/metadata/10/art/123' };
+  const art = row => buildWrapped([row], 1, 2025).backdrop.art;
+  assert.equal(art(film), film.art);
+  assert.equal(art(ep), ep.grandparent_art);
+  assert.equal(art({ ...film, art: '/library/metadata/30/art' }), '/library/metadata/20/art');
+  assert.equal(art({ ...film, art: null, rating_key: film.title, thumb: '/library/metadata/20/thumb/9' }), '/library/metadata/20/art');
+  assert.equal(art({ ...ep, grandparent_rating_key: 0, grandparent_art: null }), '/library/metadata/0/art');
+  assert.equal(art({ ...ep, grandparent_rating_key: null, grandparent_art: null, grandparent_thumb: '/library/metadata/10/thumb' }), '/library/metadata/10/art');
+});
+
+test('backdrop never uses a numeric title, season, or episode as the library ID', () => {
+  const film = { ...rows[2], title: '1917', rating_key: null, art: 'https://example.com/image' };
+  const ep = { ...rows[0], grandparent_rating_key: null, rating_key: 11, thumb: '/library/metadata/12/thumb', art: '/library/metadata/11/art' };
+  assert.deepEqual(buildWrapped([film, rows[0]], 1, 2025).backdrop, { title: '1917', seconds: 7200, art: null });
+  assert.equal(buildWrapped([ep], 1, 2025).backdrop.art, null);
+  assert.equal(buildWrapped([{ ...film, play_duration: 0 }], 1, 2025).backdrop, null);
+  assert.equal(buildWrapped(rows, 2, 2025).backdrop, null); // audio only
 });
 
 test('leaderboard', () => {
@@ -67,6 +105,7 @@ test('taste twin and transcodes', () => {
   assert.equal(w.transcodes, 1);
   assert.equal(w.twin.name, 'Bo');
   assert.deepEqual(w.twin.shared, ['Show A']);
+  assert.deepEqual(w.twin.sharedThumbs, ['/library/metadata/10/thumb']);
   assert.equal(w.twin.match, 50); // Show A is half of user 1's time and all of user 2's (tracks don't count)
   assert.equal(buildWrapped(rows, '2', 2025).twin, null); // user 2 only played a track: nothing to compare
   assert.equal(buildLeaderboard(twinRows, 2025).viewers.find(v => v.id === '1').transcodes, 1);
@@ -77,4 +116,29 @@ test('show posters come from the show, not the season', () => {
   assert.equal(buildWrapped([ep], '1', 2025).shows.top[0].thumb, '/library/metadata/4321/thumb'); // real Tautulli: no grandparent_thumb
   assert.equal(buildWrapped([{ ...ep, grandparent_thumb: '/x/thumb' }], '1', 2025).shows.top[0].thumb, '/x/thumb');
   assert.equal(buildWrapped([{ ...ep, grandparent_rating_key: undefined }], '1', 2025).shows.top[0].thumb, '/library/metadata/999/thumb/1');
+});
+
+test('bookends keep the play label and resolve artwork from that exact play', () => {
+  const first = { ...rows[0], thumb: '/library/metadata/999/thumb/1' };
+  const last = { ...rows[2], thumb: '/library/metadata/20/thumb/222' };
+  const w = buildWrapped([last, first], '1', 2025);
+  assert.deepEqual(w.first, { title: first.full_title, at: first.started, thumb: '/library/metadata/10/thumb' });
+  assert.deepEqual(w.last, { title: last.title, at: last.started, thumb: last.thumb });
+  assert.equal(buildWrapped(rows, '1', 2025).last.thumb, '/library/metadata/20/thumb');
+  assert.equal(buildWrapped([{ ...last, thumb: '', rating_key: undefined }], '1', 2025).first.thumb, null);
+});
+
+test('taste twin posters stay aligned after ranking shared titles, including remakes and missing art', () => {
+  const base = { user_id: 1, started: t('2025-03-01T22:00'), media_type: 'movie' };
+  const shared = [
+    { ...base, title: 'Remake', rating_key: 101, duration: 100 },
+    { ...base, title: 'Unranked', rating_key: 102, duration: 10 },
+    { ...base, title: 'No artwork', duration: 200 },
+    { ...base, title: 'Remake', rating_key: 103, duration: 300 },
+  ];
+  const both = [...shared, ...shared.map(r => ({ ...r, user_id: 2 }))];
+  const twin = buildWrapped(both, 1, 2025).twin;
+  assert.equal(twin.match, 100);
+  assert.deepEqual(twin.shared, ['Remake', 'No artwork', 'Remake']);
+  assert.deepEqual(twin.sharedThumbs, ['/library/metadata/103/thumb', null, '/library/metadata/101/thumb']);
 });

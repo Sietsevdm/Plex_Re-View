@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0c0e">
+  <title>Plex Re-View · Interactive preview</title>
+  <link rel="stylesheet" href="cinema.css">
+  <style>
+    body{margin:0;background:#0b0c0e}
+    #rv-cinema{min-height:100svh}
+    #rv-cinema>.screen{min-height:100svh}
+    #rv-cinema .continuous .screen{min-height:calc(100svh - 68px)}
+    #rv-cinema .login{min-height:calc(100svh - 86px)}
+    #rv-cinema>.mast:not(.signin){position:sticky;top:0}
+  </style>
+</head>
+<body>
+  <div id="rv-cinema" aria-label="Plex Re-View"></div>
+  <script src="sample.js"></script>
+  <script src="card.js"></script>
+  <script src="cinema.js"></script>
+</body>
+</html>
