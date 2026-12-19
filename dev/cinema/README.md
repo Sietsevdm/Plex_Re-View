@@ -4,6 +4,7 @@ From the repository root, run `node dev/cinema/preview.js` and open [the preview
 
 ## Try the design
 
+- Compare [all five transcode illustrations](http://127.0.0.1:41827/#transcode-preview). Choose a range to preview how the chapter looks when that share of 500 sample plays requires transcoding. The regular recap chooses the artwork automatically.
 - Choose **Play Re-View** for a chapter-by-chapter recap. Use the arrow keys to navigate or choose **Chapters → Scroll through** for continuous reading. Reduced motion starts the player paused.
 - Select a poster, switch between shows and movies, or expand the sections under **Explore your year**. Compare 2026 with 2025 using the year picker. Earlier years have no plays in the sample.
 - The backdrop alternates every eight seconds between the top movie and TV show. Choose a thumbnail to pause on a title, then press play to resume. Reduced motion starts it paused. Select the title to open its details. Compare Sietse’s [2025](http://127.0.0.1:41827/#2025) and [2026](http://127.0.0.1:41827/#2026) recaps or switch demo viewers to see whose favourite comes first.
