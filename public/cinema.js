@@ -24,7 +24,8 @@
   const backdropURL = d => wideURL(d?.backdrops?.[0] || (demo ? mostWatched(d) : d?.backdrop));
   const fmt = n => Number(n).toLocaleString('en-GB',{maximumFractionDigits:1});
   const hours = s => fmt(s < 36000 ? Math.round(s/360)/10 : Math.round(s/3600));
-  const pct = (n,t) => Math.round(n/(t||1)*100)+'%';
+  const percentage = (n,t) => Math.round(100*n/(t||1));
+  const pct = (n,t) => percentage(n,t)+'%';
   const many = (n,t) => fmt(n)+' '+t+(n===1?'':'s');
   const esc = text => String(text??'').replace(/[<>"'&]/g,c=>'&#'+c.charCodeAt(0)+';');
   const peak = a => a.indexOf(Math.max(...a));
@@ -380,10 +381,28 @@
       <span class="aside">${asStory?comment:pct(item.seconds,d[kind].seconds)+' of your '+(show?'TV':'movie')+' watch time'}</span></div>${cover(item)}`;
   }
   const wash = item => posterURL(item)?`<div class="wash"><img src="${esc(posterURL(item))}" alt=""></div>`:art();
-  const chapterArt = {
-    transcode: {src:'assets/transcode.jpg',alt:'A sweating server with glowing fans turns a wide filmstrip into a smaller one.'},
-    graveyard: {src:'assets/graveyard.jpg',alt:'A film reel and a half-buried videocassette lie beside a headstone carved with a play button.'},
-  };
+  const graveyardArt = {src:'assets/graveyard.jpg',alt:'A film reel and a half-buried videocassette lie beside a headstone carved with a play button.'};
+  const transcodeLevels = [
+    {max:20, name:'Relaxed', src:'assets/transcode-relaxed.jpg',
+      alt:'A server with cool blue fans and a contented smile shrinks a strip of film.',aside:'The fans barely stirred.'},
+    {max:40, name:'Balanced', src:'assets/transcode-balanced.jpg',
+      alt:'A smiling server with green lights steadily feeds film through its drives.',aside:'Just a steady hum behind the scenes.'},
+    {max:60, name:'Mild', src:'assets/transcode-mild.jpg',
+      alt:'A single bead of sweat appears as the server fans turn amber.',aside:'Is it getting warm in here?'},
+    {max:80, name:'Sweating', src:'assets/transcode.jpg',
+      alt:'A sweating server with glowing fans turns a wide filmstrip into a smaller one.',aside:'The server fans send their regards.'},
+    {max:100, name:'Overloaded', src:'assets/transcode-overloaded.jpg',
+      alt:'Steam and sparks fly from a frantic server with red-hot fans.',aside:'Even the cooling fans could use a fan.'},
+  ];
+  const number = (value,suffix='') => `<h1 class="display big"><span class="gold" data-number="${value}">${value}</span> ${suffix}</h1>`;
+  function transcodeScene({transcodes,plays}){
+    const rate=percentage(transcodes,plays);
+    const illustration=transcodeLevels.find(level=>rate<=level.max);
+    const label='Transcode shame';
+    const aside=transcodes?illustration.aside:'Your devices are a sysadmin’s dream.';
+    const html=`<div>${kicker(label)}${number(rate+'%')}<p>For ${fmt(transcodes)} of your ${many(plays,'play')}, the server converted video on the fly for your device.</p><span class="aside">${aside}</span></div>`;
+    return {label,illustration,html};
+  }
   function bingeTime(seconds){
     const minutes=Math.max(1,Math.round(seconds/60));
     const h=Math.floor(minutes/60), m=minutes%60;
@@ -415,7 +434,6 @@
       entries.push(scene);
       return scene;
     }
-    const number = (value,suffix='') => `<h1 class="display big"><span class="gold" data-number="${value}">${value}</span> ${suffix}</h1>`;
     const days = d.elapsedDays;
     add('Total watch time',number(hours(d.totalSeconds),'hours'),`That’s <b>${(d.totalSeconds/86400).toFixed(1)} days</b> of screen time across ${many(d.plays,'play')}.`,d.totalSeconds>=2700000?'At this point, Plex should be paying you.':'Your couch remembers every minute.');
     add('Your breakdown',number(d.activeDays,'days'),`You pressed play on ${d.activeDays} of ${days} days in ${d.year}.`,'',stats([['shows',fmt(d.shows.plays),'Episodes'],['list',fmt(d.shows.count),'Shows'],['movies',fmt(d.movies.plays),'Movies']]));
@@ -450,8 +468,8 @@
     add('Bookends',big('First and last plays'),'','',`<div class="grid2 bookends">${bookends(d)}</div>`,playInfo(d.first));
     const device = d.platforms[0];
     if(device) add('Trusty sidekick',big(esc(device.title)),pct(device.seconds,d.totalSeconds)+' of your watch time was on this device.',d.platforms.length>1?'Also on rotation · '+esc(d.platforms.slice(1).map(p=>p.title).join(' and ')):'');
-    add('Transcode shame',number(pct(d.transcodes,d.plays)),`For ${fmt(d.transcodes)} of your ${many(d.plays,'play')}, the server converted video on the fly for your device.`,d.transcodes?'The server fans send their regards.':'Your devices are a sysadmin’s dream.','',d.movies.top[0],d.transcodes?chapterArt.transcode:null);
-    if(d.abandoned) add('The graveyard',number(d.abandoned,d.abandoned===1?'movie':'movies'),'You stopped watching before the halfway point.','Life’s too short for bad movies.','',null,chapterArt.graveyard);
+    entries.push(transcodeScene(d));
+    if(d.abandoned) add('The graveyard',number(d.abandoned,d.abandoned===1?'movie':'movies'),'You stopped watching before the halfway point.','Life’s too short for bad movies.','',null,graveyardArt);
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
     if(d.twin) entries.push({label:'Taste twin',cover:sharedItem(d.twin,0),html:twinScene(d.twin)});
     const [main,...more] = personality(d);
@@ -467,6 +485,17 @@
     return `${illustration?'':wash(s.cover)}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
   }
   const previewLabels={'Biggest binge':'Biggest binge','Transcode shame':'Transcode','The graveyard':'Graveyard'};
+  function transcodePreview(){
+    const level=transcodeLevels[state.index];
+    const scene=transcodeScene({plays:500,transcodes:(level.max-10)*5});
+    const choices=transcodeLevels.map((item,i)=>{
+      const range=(i?transcodeLevels[i-1].max+1:0)+'–'+item.max+'%';
+      return button('workload',`<img src="${item.src}" alt=""><span><b>${item.name}</b><small>${range}</small></span>`,'','',
+        `data-value="${i}" aria-pressed="${item===level}" aria-label="${item.name}, ${range}"`);
+    });
+    return `<section class="screen"><div class="between">${brand()}${button('home','Full preview','back','action minor')}</div>${sceneFrame(scene,true)}
+      <div class="workloads" role="group" aria-label="Share of plays transcoded">${choices.join('')}</div></section>`;
+  }
   function playerScenes(d){
     const all=scenes(d);
     return demo&&state.highlights?all.filter(s=>Object.hasOwn(previewLabels,s.label)):all;
@@ -668,7 +697,8 @@
     reveal.disconnect();
     const d=wrapped(), year=demo?.years[state.year];
     let body;
-    if(state.panel==='profiles') body=profiles();
+    if(demo&&state.panel==='workloads') body=transcodePreview();
+    else if(state.panel==='profiles') body=profiles();
     else if(state.page==='logout') body=signedOut();
     else if(state.panel==='card') body=cardPage(d);
     else if(state.panel==='scroll') body=continuous(d);
@@ -851,6 +881,10 @@
       menu.hidden=!menu.hidden;t.setAttribute('aria-expanded',String(!menu.hidden));return;
     }
     hideAccount();
+    if(demo&&cmd==='workload'&&state.panel==='workloads'&&transcodeLevels[value]){
+      state.index=Number(value);
+      return render({animate:false,focus:`[data-cmd=workload][data-value="${state.index}"]`});
+    }
     if(cmd==='home'&&state.page==='logout') return;
     if(Object.hasOwn(labels,cmd)||cmd==='logout') return go(cmd);
     if(cmd==='bar'){
@@ -979,6 +1013,11 @@
   });
   function startPreview(slug){
     if(!slug) return;
+    if(slug==='transcode-preview'){
+      state={...defaults,panel:'workloads'};
+      paused=true;elapsed=0;
+      return;
+    }
     if(slug==='chapter-preview'){
       state={...defaults,panel:'story',highlights:true};
       elapsed=0;

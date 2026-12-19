@@ -25,7 +25,7 @@ These screenshots use fictional viewing history and sample artwork from the [int
 |:---:|:---:|
 | [![A 12-hour binge with posters for The Matrix, Parasite and Interstellar](docs/screenshots/review-biggest-binge.jpg)](docs/screenshots/review-biggest-binge.jpg) | [![An 81% taste match with Noor and three shared favourites](docs/screenshots/review-taste-twin.jpg)](docs/screenshots/review-taste-twin.jpg) |
 | **Transcode shame** | **The graveyard** |
-| [![A sweating server converts video for 18% of the viewer’s plays](docs/screenshots/review-transcode.jpg)](docs/screenshots/review-transcode.jpg) | [![A moonlit film graveyard marks 23 movies stopped before halfway](docs/screenshots/review-graveyard.jpg)](docs/screenshots/review-graveyard.jpg) |
+| [![A relaxed server converts video for 18% of the viewer’s plays](docs/screenshots/review-transcode.jpg)](docs/screenshots/review-transcode.jpg) | [![A moonlit film graveyard marks 23 movies stopped before halfway](docs/screenshots/review-graveyard.jpg)](docs/screenshots/review-graveyard.jpg) |
 
 <details>
 <summary><strong>Mobile chapters and sharing</strong></summary>
@@ -71,7 +71,7 @@ Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapter
 - **Longest streak** of consecutive viewing days
 - **First and most recent play** of the year with their movie or series posters
 - **Trusty sidekick** reveals the device you used most.
-- **Transcode shame** shows how often your devices made the server sweat, illustrated by a server shrinking a strip of film.
+- **Transcode shame** shows the percentage of your plays that needed video conversion. The server goes from relaxed (0–20%) to balanced (21–40%), mildly warm (41–60%), sweating (61–80%) and overloaded (81–100%). [Preview all five illustrations locally](http://127.0.0.1:41827/#transcode-preview).
 - **The graveyard** marks the movies you quit before halfway with a moonlit cemetery of discarded films.
 - **Server leaderboard rank** and your share of everything watched
 - **Taste twin** finds the viewer with the most similar taste and shows up to three shared favourites.

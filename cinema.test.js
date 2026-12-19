@@ -121,24 +121,75 @@ test('Biggest binge shows up to three signed posters and a watch time even for a
   }
 });
 
-test('the production player and scrolling recap illustrate transcodes and unfinished movies only when applicable', async () => {
-  const direct = await page('',recap(1));
-  await direct.click('scroll');
-  assert.match(direct.html(),/Your devices are a sysadmin’s dream/);
-  assert.doesNotMatch(direct.html(),/chapter-art|The graveyard/);
-
-  const {html,click} = await page('',{...recap(2),transcodes:1});
-  await click('scroll');
-  assert.match(html(),/<img alt="A sweating server [^"]+" src="\/assets\/transcode\.jpg"/);
-  assert.match(html(),/<img alt="A film reel [^"]+" src="\/assets\/graveyard\.jpg"/);
-  assert.match(html(),/data-number="1">1<\/span> movie<\/h1>/);
+async function openTranscode({click,html}) {
   await click('play');
   const index = html().match(/aria-label="Transcode shame" data-value="(\d+)"/)?.[1];
   assert.ok(index);
   await click('goto',index);
-  assert.match(html(),/src="\/assets\/transcode\.jpg"/);
+}
+
+function assertTranscode(html,percent,src) {
+  const images = html.match(/<img [^>]*src="\/?assets\/transcode[^"]*\.jpg"[^>]*>/g) ?? [];
+  assert.equal(images.length,1,`Expected one server illustration at ${percent}%`);
+  assert.match(images[0],/alt="[^"]+"/);
+  assert.ok(images[0].includes(`src="${src}"`),`Expected ${src} at ${percent}%, saw ${images[0]}`);
+  assert.ok(html.includes(`data-number="${percent}%">${percent}%</span>`));
+}
+
+test('the transcode illustration follows the rounded percentage in both player and scrolling modes', async () => {
+  const cases = [
+    [0,100,0,'transcode-relaxed'],
+    [20,100,20,'transcode-relaxed'],
+    [204,1000,20,'transcode-relaxed'],
+    [205,1000,21,'transcode-balanced'],
+    [21,100,21,'transcode-balanced'],
+    [40,100,40,'transcode-balanced'],
+    [41,100,41,'transcode-mild'],
+    [60,100,60,'transcode-mild'],
+    [61,100,61,'transcode'],
+    [80,100,80,'transcode'],
+    [81,100,81,'transcode-overloaded'],
+    [100,100,100,'transcode-overloaded'],
+  ];
+  const data = recap(1);
+  for (const [transcodes,plays,percent,art] of cases) {
+    const view = await page('',{...data,transcodes,plays});
+    const src = '/assets/'+art+'.jpg';
+    await view.click('scroll');
+    assertTranscode(view.html(),percent,src);
+    await openTranscode(view);
+    assertTranscode(view.html(),percent,src);
+  }
+});
+
+test('direct play keeps the sysadmin message and only abandoned movies get a graveyard', async () => {
+  const direct = await page('',recap(1));
+  await direct.click('scroll');
+  assert.match(direct.html(),/Your devices are a sysadmin’s dream\./);
+  assert.doesNotMatch(direct.html(),/graveyard\.jpg|The graveyard/);
+
+  const {html,click} = await page('',{...recap(2),transcodes:1});
+  await click('scroll');
+  assertTranscode(html(),50,'/assets/transcode-mild.jpg');
+  assert.match(html(),/<img alt="A film reel [^"]+" src="\/assets\/graveyard\.jpg"/);
+  assert.match(html(),/data-number="1">1<\/span> movie<\/h1>/);
+  await openTranscode({html,click});
+  assertTranscode(html(),50,'/assets/transcode-mild.jpg');
   await click('next');
   assert.match(html(),/src="\/assets\/graveyard\.jpg"/);
+});
+
+test('the demo workload picker shows all five frames without changing the viewer’s history', async () => {
+  const sample = runInNewContext(readFileSync(new URL('./dev/cinema/sample.js',import.meta.url),'utf8')+'\nsample');
+  const {html,click} = await page('#transcode-preview',null,{},sample);
+  const viewer = sample.years[2026].stories[sample.me.id];
+  const before = viewer.transcodes;
+  for (const [i,file] of ['transcode-relaxed','transcode-balanced','transcode-mild','transcode','transcode-overloaded'].entries()) {
+    await click('workload',String(i));
+    assertTranscode(html().split('<div class="workloads"')[0],10+20*i,'assets/'+file+'.jpg');
+    assert.ok(html().includes(`data-value="${i}" aria-pressed="true"`));
+  }
+  assert.equal(viewer.transcodes,before);
 });
 
 test('the chapter preview uses local posters and relative illustration URLs', async () => {
@@ -147,7 +198,7 @@ test('the chapter preview uses local posters and relative illustration URLs', as
   assert.match(html(),/“Just one more,” you said\. Several times\./);
   for(const name of ['matrix','parasite','interstellar']) assert.ok(html().includes('src="assets/'+name+'.jpg"'));
   await click('next');
-  assert.match(html(),/src="assets\/transcode\.jpg"/);
+  assertTranscode(html(),18,'assets/transcode-relaxed.jpg');
   await click('next');
   assert.match(html(),/src="assets\/graveyard\.jpg"/);
 });
