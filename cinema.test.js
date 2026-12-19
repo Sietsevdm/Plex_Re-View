@@ -32,6 +32,17 @@ async function page(hash, response, profile={}, sample) {
   };
 }
 
+function buttons(html, cmd) {
+  return (html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [])
+    .filter(button => button.includes(`data-cmd="${cmd}"`));
+}
+
+function buttonValue(button) {
+  const value = button?.match(/data-value="([^"]+)"/)?.[1];
+  assert.ok(value,'Expected a button with a value');
+  return value;
+}
+
 test('main navigation pairs icons with labels and marks one current page for each role', async () => {
   for (const [hash,isAdmin,current] of [['',false,'home'],['#admin',false,'home'],['#user/2',true,'admin'],['#data',true,'data']]) {
     const data = current==='data' ? {bandwidth:null,records:{totalPlays:0}} : recap(2);
@@ -83,6 +94,9 @@ test('production home and scrolling chapters use the viewer’s Plex artwork', a
   assert.match(html(),/\/api\/img\?src=%2Flibrary%2Fmetadata%2F33%2Fart/);
   assert.doesNotMatch(html(),/Homepage backdrops|backdrop rotation|Artwork credits/);
   assert.doesNotMatch(html(),/Switch demo viewer|Demo data|>Admin<|assets\/dunes/);
+  assert.match(buttons(html(),'feature')[0],/1 episode\b/);
+  assert.ok(buttons(html(),'moment').some(b => b.includes('Top show')));
+  assert.doesNotMatch(html(),/NaN|kind=logo|The graveyard/);
   await click('scroll');
   assert.match(html(),/First and last plays/);
   assert.match(html(),/Taste twin/);
@@ -103,6 +117,11 @@ test('both hero images and chapter posters use the signed-in viewer’s referenc
   assert.match(html(),/Show TV show backdrop for Series/);
   assert.match(html(),/Resume backdrop rotation/); // prefers-reduced-motion
   assert.match(html(),/Artwork credits/);
+  const [feature] = buttons(html(),'feature');
+  assert.match(feature,/\/api\/img\?ref=ref-movie&#38;kind=logo/);
+  assert.match(feature.replace(/<[^>]*>/g,''),/Film &#38; Co/);
+  assert.match(feature,/1 play\b/);
+  assert.doesNotMatch(html(),/NaN/);
   for(const type of ['tv','movie']) assert.ok(html().includes('/api/img?ref=ref-'+type+'&#38;kind=art'));
   await click('scroll');
   for(const type of ['tv','movie']) assert.ok(html().includes('/api/img?ref=ref-'+type+'&#38;kind=thumb'));
@@ -119,6 +138,67 @@ function recap(count) {
   const register = ({title}) => 'ref-'+titles.indexOf(title);
   return {...buildWrapped(rows,1,2026,[],register),user:{name:'Viewer'},elapsedDays:90};
 }
+
+test('movie-only highlights and spotlight work without artwork or a TMDB reference', async () => {
+  const rows = [10,14].map(hour => ({
+    user_id:1,started:new Date(2026,2,1,hour).getTime()/1000,duration:5400,
+    media_type:'movie',title:'Film & Co',platform:'TV',
+  }));
+  const data = {...buildWrapped(rows,1,2026),user:{name:'Viewer'},elapsedDays:90};
+  const {html,click} = await page('',data,{tmdbEnabled:true});
+  const [feature] = buttons(html(),'feature');
+  assert.match(feature,/2 plays/);
+  assert.match(feature.replace(/<[^>]*>/g,''),/Film &#38; Co/);
+  const [peek] = buttons(html(),'peek');
+  assert.match(peek,/aria-label="Quick view for Film &#38; Co"/);
+  assert.equal(buttonValue(peek),buttonValue(buttons(html(),'poster')[0]));
+  assert.ok(buttons(html(),'moment').some(b => b.includes('Top movie')));
+  assert.doesNotMatch(html(),/Homepage backdrops|kind=logo|src=""|NaN|undefined/);
+  await click('browse');
+  assert.match(html(),/Top movie/);
+  assert.doesNotMatch(html(),/Top show|src=""|NaN|undefined/);
+});
+
+test('the plain title remains available with a signed reference when TMDB is disabled', async () => {
+  const {html} = await page('',recap(1),{tmdbEnabled:false});
+  const [feature] = buttons(html(),'feature');
+  assert.match(feature.replace(/<[^>]*>/g,''),/Silo/);
+  assert.doesNotMatch(html(),/kind=logo/);
+});
+
+test('missing binge title lists on older servers do not break the homepage or chapters', async () => {
+  const data = recap(1);
+  delete data.binge.titles;
+  const {html,click} = await page('',data);
+  const binge = buttons(html(),'moment').find(b => b.includes('Biggest binge'));
+  await click('moment',buttonValue(binge));
+  assert.match(html(),/Mostly Silo/);
+  assert.doesNotMatch(html(),/src=""|NaN|undefined/);
+});
+
+test('the map and list share chapter order, current chapter and unique visit count', async () => {
+  const {html,click} = await page('',recap(3));
+  const highlights = buttons(html(),'moment');
+  const index = buttonValue(highlights.find(b => b.includes('Biggest binge')));
+  await click('moment',index);
+  assert.match(html(),/Just one more/);
+  await click('chapters');
+  const map = buttons(html(),'goto');
+  assert.ok(map.length > highlights.length);
+  assert.ok(html().includes(`1 of ${map.length} visited`));
+  assert.match(map[index],/aria-current="step"/);
+  assert.match(map[index],/Biggest binge/);
+  assert.ok(buttons(html(),'layout').some(b => b.includes('Map') && b.includes('aria-pressed="true"')));
+  await click('layout','list');
+  assert.ok(buttons(html(),'layout').some(b => b.includes('List') && b.includes('aria-pressed="true"')));
+  assert.deepEqual(buttons(html(),'goto').map(buttonValue),map.map(buttonValue));
+  await click('goto',index);
+  await click('next');
+  await click('back');
+  await click('browse');
+  assert.ok(html().includes(`2 of ${map.length} visited`));
+  assert.match(buttons(html(),'goto')[Number(index)+1],/aria-current="step"/);
+});
 
 test('Biggest binge shows up to three signed posters and a watch time even for a single title', async () => {
   for (const count of [1,2,3,4]) {
@@ -223,9 +303,9 @@ test('the graveyard follows the number of abandoned movies in both player and sc
 });
 
 test('a viewer with no plays gets the empty year page, not a graveyard recap', async () => {
-  const {html} = await page('',recap(0));
+  const {html} = await page('',recap(0),{years:[2026]});
   assert.match(html(),/No plays<br>in 2026/);
-  assert.doesNotMatch(html(),/data-cmd="play"|The graveyard|graveyard.*\.jpg/);
+  assert.doesNotMatch(html(),/data-cmd="play"|The graveyard|graveyard.*\.jpg|Switch demo viewer/);
 });
 
 test('direct play keeps the sysadmin message and TV-only viewers skip the graveyard', async () => {

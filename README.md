@@ -9,17 +9,21 @@ A personal movie and TV recap for everyone on your Plex server.
 
 [Screenshots](#screenshots) · [Interactive preview](#try-the-design) · [Portainer](#-deploy-with-portainer) · [Docker Compose](#or-with-plain-docker-compose)
 
-<a href="docs/screenshots/review-intro.jpg"><img src="docs/screenshots/review-intro.jpg" alt="Re-View homepage with glass navigation over Severance, movie and TV backdrop controls and the viewer’s yearly totals" width="900"></a>
+<a href="docs/screenshots/review-intro.jpg"><img src="docs/screenshots/review-intro.jpg" alt="Dune Part Two in the homepage spotlight above viewing totals and four chapter highlights" width="900"></a>
 
 </div>
 
 Sign in with Plex to watch your year in chapters, compare favourites on the leaderboard and save a card to share. Re-View uses [Tautulli](https://tautulli.com/) for viewing history and runs in one Docker container with no database or npm dependencies.
 
-You can [enable TMDB for everyone](#artwork-for-everyone) with one server credential. Plex supplies any missing artwork and works on its own if you leave TMDB disabled.
+You can [enable TMDB for everyone](#artwork-for-everyone) with one server credential. Plex supplies missing posters and backdrops and works on its own if you leave TMDB disabled.
 
 ## Screenshots
 
 These screenshots use fictional viewing history and sample artwork from the [interactive preview](dev/cinema/README.md). Select any image to open it at full size.
+
+| Chapter map | Poster quick view |
+|:---:|:---:|
+| [![A path through 19 chapters with six visited and Top movie selected](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun accounts for 7% of the viewer’s TV watch time](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
@@ -43,7 +47,7 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 
 | Home | Top show | First and last plays | Share card |
 |:---:|:---:|:---:|:---:|
-| [![Mobile navigation over Dune: Part Two with yearly totals and top shows](docs/screenshots/mobile-home.jpg)](docs/screenshots/mobile-home.jpg) | [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
+| [![Mobile homepage with Severance, yearly totals and chapter highlights](docs/screenshots/mobile-home.jpg)](docs/screenshots/mobile-home.jpg) | [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
 
 </details>
 
@@ -75,10 +79,11 @@ To try the animations, open the [server](http://127.0.0.1:41827/#transcode-previ
 ### Your Re-View
 Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapters and the space bar to pause. Choose **Chapters → Scroll through** to read at your own pace. The player works on phones and desktops and respects your device’s reduced motion setting.
 
-- **Personalized backdrops** alternate every eight seconds between your most watched movie and TV show. The title with the most watch time appears first. Select either thumbnail to keep it on screen, press play to resume rotation, or click the title for details.
+- **Homepage spotlight** alternates every eight seconds between your most watched movie and TV show, starting with the one you watched longest. Use the arrows or indicators to pick a title, press play to resume rotation or select the title for details.
+- **Chapter highlights** open a favourite moment directly. Choose **All chapters** to switch between a connected map and a list. Both track the chapters you visit for each viewer and year until you reload or sign out.
 - **Total watch time** in hours and days, plus a breakdown of episodes, shows and movies
 - **Year vs. last year**, comparing the same period while the year is still running
-- **Top show and top movie** with real posters, plus your top 5 of each
+- **Top show and top movie** with posters, plus your top 5 of each. The coloured line below each title shows its share of your TV or movie watch time. Select **…** for the exact watch time, percentage and play count.
 - **Daily rhythm** covers your peak hour, favourite day and busiest month.
 - **Biggest binge day** with up to three posters ranked by watch time. Select a poster to see how long you watched that movie or series on the day.
 - **Longest streak** of consecutive viewing days
@@ -179,6 +184,8 @@ The TMDB credit shows that a credential is configured. To check a specific poste
 | `rate-limited`, `api-timeout`, `api-unavailable` or `image-unavailable` | Check the container’s access to TMDB and try again after the service recovers. |
 
 The homepage counts all episodes towards their series. A movie wins a tie. Manual selection pauses the rotation, and reduced motion starts it paused. A title with only a poster gets a softened poster background. A single available title stays on screen.
+
+The spotlight uses a title logo from the matching TMDB gallery when available. It displays the title as text while the logo loads, when a logo is missing or when TMDB is disabled. Your browser picks each poster’s accent colour locally.
 
 ### 🔑 Finding your settings
 

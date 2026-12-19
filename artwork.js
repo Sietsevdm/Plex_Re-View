@@ -140,10 +140,12 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
 
   async function get(viewer, ref, kind) {
     const entry = items.get(ref);
-    if (!entry || entry.viewer !== viewer || !['art', 'thumb'].includes(kind)) return null;
+    if (!entry || entry.viewer !== viewer || !['art', 'thumb', 'logo'].includes(kind)) return null;
     const { item } = entry;
     const primary = enabled ? await tmdbImageFor(item, kind) : { reason: 'not-configured' };
     if (primary.source === 'tmdb') return primary;
+    // The spotlight renders the title as text when TMDB has no usable logo.
+    if (kind === 'logo') return null;
     let result = await plexImage(item[kind]);
     if (!result) {
       if (!entry.search || entry.until < Date.now()) {

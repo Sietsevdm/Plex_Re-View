@@ -48,6 +48,24 @@ test('direct TMDB IDs beat indirect IDs and one gallery covers both missing and 
   assert.equal(calls[0].headers.Authorization, 'Bearer test-token');
 });
 
+test('logos share the gallery with posters and prefer valid English then neutral raster paths', async t => {
+  const calls = mockApi(t, { id: 12, backdrop_path: '/wide.jpg' }, {
+    logos: [
+      null, { file_path: '/foreign.png', iso_639_1: 'fr' }, { file_path: '/neutral.png', iso_639_1: null },
+      { file_path: '/vector.svg', iso_639_1: 'en' }, { file_path: '//elsewhere.test/logo.png', iso_639_1: 'en' },
+      { file_path: '/english.png', iso_639_1: 'en' },
+    ],
+    posters: [{ file_path: '/poster.jpg' }],
+  });
+  const api = createTmdb({ token: 'test-token' });
+  const item = { type: 'movie', guid: 'tmdb://12' };
+  const [logo, poster] = await Promise.all([api.select(item, 'logo'), api.select(item, 'thumb')]);
+  assert.equal(logo.src, 'https://image.tmdb.org/t/p/w500/english.png');
+  assert.equal(poster.src, images.thumb);
+  assert.deepEqual(await api.select(item, 'logo', logo.src), { src: 'https://image.tmdb.org/t/p/w500/neutral.png' });
+  assert.deepEqual(calls.map(c => c.url.pathname), ['/3/movie/12', '/3/movie/12/images']);
+});
+
 test('a gallery rate limit pauses new lookups without suppressing a cached primary poster', async t => {
   const calls = mockApi(t, { id: 12, poster_path: '/poster.jpg' }, new Response(null, {status:429}));
   const api = createTmdb({ token: 'test-token' });
