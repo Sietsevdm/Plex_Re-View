@@ -207,9 +207,10 @@
   & .chart{display:flex;align-items:stretch;gap:clamp(3px,.7cqw,10px);height:144px;margin:12px 0 0}
   & .bar{position:relative;display:flex;flex-direction:column;justify-content:end;align-items:center;gap:8px;flex:1;min-width:0;padding-top:12px}
   & .bar i{display:block;width:100%;max-width:54px;background:#555860;border-radius:4px 4px 1px 1px;height:var(--h);transition:height .3s;animation:rv-rise .5s ease-out both;transform-origin:bottom}
-  & .bar.peak i,& .bar:hover i,& .bar[aria-pressed=true] i{background:var(--gold)}
+  & .bar.active i{background:var(--gold)}
   & .bar small{font-size:11px;line-height:17px;min-height:17px;white-space:nowrap}
-  & .bar.peak small{color:var(--gold)}
+  & .bar.active small{color:var(--gold)}
+  & .month-rest{display:none}
   & .readout{display:block;margin-top:8px;text-align:right;color:var(--soft);font-size:12px;min-height:18px}
   & .chartbox{background:#16171ae8;border:1px solid var(--line);border-radius:var(--round);padding:17px 20px}
   & .chartbox h3{font-size:15px}
@@ -231,11 +232,24 @@
   & .route>.tabs{margin-top:30px}
   & .route>.list{margin-top:14px}
   & .note{font-size:13px;margin-top:15px}
+  & .data-page .data-intro{max-width:73ch;margin-top:16px;font-size:clamp(14px,1.3cqw,16px);text-wrap:pretty}
+  & .data-caption{margin-bottom:16px;text-wrap:pretty}
   & .datahead{padding:22px 0 4px}
   & .datahead .tabs{margin-top:15px}
   & .datahead p{font-size:13px}
+  & .datahead .unit-help{margin-top:6px}
   & .datahead strong{font-size:clamp(44px,7cqw,90px);color:var(--gold);font-weight:630;letter-spacing:-.055em}
   & .datahead strong span{font-size:.52em;font-weight:550;letter-spacing:-.03em}
+  & .data-page .year-heading{margin:36px 0 12px;gap:6px}
+  & .data-page .year-heading h2{margin:0}
+  & .year-heading .textlink{min-height:36px;color:var(--gold)}
+  & .data-page .chartbox+.chartbox{margin-top:16px}
+  & .data-page .year-row{padding:0}
+  & .year-row button{display:flex;width:100%;align-items:center;gap:12px;padding:15px 14px;border-radius:var(--round)}
+  & .year-row button:is(:hover,:focus-visible){background:#ffffff08}
+  & .year-row button svg{width:16px;color:var(--soft)}
+  & .year-row button:is(:hover,:focus-visible) :is(.label,svg){color:var(--gold)}
+  & .data-page .server-records .note{margin-top:0}
   & .record strong{font-size:clamp(19px,2.3cqw,34px)}
   & .grid4 .box{padding:18px}
   & .device{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:var(--gold);background:#ffffff08}
@@ -382,6 +396,9 @@
 }
 
 /* As the picture narrows, bright highlights move under the last links. */
+@container cinema (min-width: 510px) {
+  #rv-cinema .data-page .month-rest{display:inline}
+}
 @container cinema (max-width: 1140px) {
   #rv-cinema .mast{--glass-edge:#05070c8a}
 }

@@ -154,10 +154,23 @@ test('bandwidth per year', () => {
     { at: t('2025-01-01T00:00'), bytes: 300, lan: false },
     { at: t('2025-06-01T00:00'), bytes: 200, lan: true },
   ]);
-  assert.deepEqual(b.years, [{ year: 2025, bytes: 300 }]); // local (lan) traffic doesn't count
+  assert.deepEqual(b.years, [{ year: 2025, bytes: 300, months:[300,0,0,0,0,0,0,0,0,0,0,0] }]);
   assert.equal(b.bytes, 300);
   assert.equal(b.since, t('2025-01-01T00:00'));
   assert.deepEqual(bandwidthByYear([]), { years: [], bytes: 0, since: null });
+});
+
+test('remote bandwidth buckets stay in their calendar month and year', () => {
+  const b = bandwidthByYear([
+    { at:t('2024-12-31T23:59'), bytes:100, lan:false },
+    { at:t('2025-01-01T00:00'), bytes:300, lan:false },
+    { at:t('2024-12-12T12:00'), bytes:'150', lan:false },
+    { at:t('2024-12-13T04:30'), bytes:1000, lan:true },
+  ]);
+  assert.equal(b.bytes,550);
+  assert.equal(b.years[0].months[0],300);
+  assert.equal(b.years[1].months[11],250);
+  for(const {months,bytes} of b.years) assert.equal(months.reduce((sum,v)=>sum+v,0),bytes);
 });
 
 test('taste twin and transcodes', () => {

@@ -64,13 +64,14 @@ test('only the individual viewer route sends a user parameter', async () => {
   assert.deepEqual(await live.load('home', 2026, '7'), { ok: true });
   await live.load('user', 2025, '7&year=2026');
   await live.load('leaderboard', 2025);
-  await live.load('data', 2025);
+  await live.load('data', null);
+  await live.load('data', 2024, '7');
   await live.load('admin', 2026);
   await live.refresh();
   await live.signOut();
   assert.deepEqual(calls, [
     'GET /api/wrapped?year=2026', 'GET /api/wrapped?year=2025&user=7%26year%3D2026',
-    'GET /api/leaderboard?year=2025', 'GET /api/data', 'GET /api/admin?year=2026',
+    'GET /api/leaderboard?year=2025', 'GET /api/data', 'GET /api/data?year=2024', 'GET /api/admin?year=2026',
     'POST /api/admin/refresh', 'POST /api/logout',
   ]);
 });

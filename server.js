@@ -133,28 +133,82 @@ const bandwidth = () => cached('bandwidth', 10 * 60e3, async () => {
   return bandwidthByYear(mc.StatisticsBandwidth || []);
 });
 
-// How many movies/shows/episodes were added to the libraries this year (Plex type 1/2/4; size 0 = just count).
-async function addedThisYear() {
-  const year = new Date().getFullYear(), since = Math.floor(new Date(year, 0, 1) / 1000);
-  const count = async type => (await plexServer(`/library/all?type=${type}&addedAt>>=${since}`, { 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 0 })).totalSize ?? 0;
+const yearStart = year => new Date(year, 0, 1).getTime() / 1000;
+
+// Plex's >> and << filters are strict. Include the first second of the year and exclude the next January.
+async function libraryAdditions(selectedYear) {
+  const year = selectedYear ?? new Date().getFullYear();
+  const dates = selectedYear ? `addedAt>>=${yearStart(year) - 1}&addedAt<<=${yearStart(year + 1)}` : `addedAt>>=${yearStart(year)}`;
+  const count = async type => {
+    const { totalSize } = await plexServer(`/library/all?type=${type}&${dates}`, { 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 0 });
+    if (selectedYear && (totalSize == null || !Number.isSafeInteger(Number(totalSize)) || totalSize < 0)) throw new Error('Invalid Plex library count');
+    return totalSize ?? 0;
+  };
   const [movies, shows, episodes] = await Promise.all([count(1), count(2), count(4)]);
   return { year, movies, shows, episodes };
 }
 
-// All-time server records. Each part is optional: one failing (or Plex not configured) just leaves it out.
-const records = () => cached('records', 30 * 60e3, async () => {
-  const [longest, concurrent, added] = await Promise.allSettled([
-    tautulli('get_history', { order_column: 'duration', order_dir: 'desc', length: 1, grouping: 0 }),
-    tautulli('get_concurrent_streams_by_stream_type', { time_range: 3650 }),
-    PLEX_URL && PLEX_TOKEN ? addedThisYear() : Promise.reject(new Error('Plex not configured')),
+async function playRecords(year) {
+  if (!year) {
+    const result = await tautulli('get_history', { order_column: 'duration', order_dir: 'desc', length: 1, grouping: 0 });
+    return { totalPlays: result.recordsTotal, top: result.data?.[0] };
+  }
+  // The recap groups resumed plays. A single-session record needs ungrouped rows
+  // and actual time played, which can differ from the title's runtime.
+  const from = yearStart(year), to = yearStart(year + 1);
+  const length = 5000;
+  let totalPlays = 0, top, best = 0, start = 0;
+  for (;;) {
+    // Pad the inclusive date filters for Tautulli's local timezone and enforce
+    // the exact half-open year below in Re-View's timezone.
+    const { data, recordsFiltered } = await tautulli('get_history', {
+      after: `${year - 1}-12-31`, before: `${year + 1}-01-02`, grouping: 0, include_activity: 0,
+      order_column: 'started', order_dir: 'asc', start, length,
+    });
+    const count = Number(recordsFiltered);
+    if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid Tautulli history');
+    for (const row of data) {
+      const at = Number(row.started || row.date);
+      if (!Number.isFinite(at)) throw new Error('Invalid play timestamp');
+      if (at < from || at >= to) continue;
+      totalPlays++;
+      const seconds = Number(row.play_duration ?? row.duration);
+      if (Number.isFinite(seconds) && seconds > best) { top = row; best = seconds; }
+    }
+    start += data.length;
+    if (start >= count) break;
+    if (!data.length) throw new Error('Incomplete Tautulli history');
+  }
+  return { totalPlays, top };
+}
+
+async function concurrentPeak(year) {
+  // Tautulli's graph is relative to today. Reuse it across years and expand for older selections.
+  const daysSince = y => Math.ceil((Date.now() / 1000 - yearStart(y)) / 86400) + 2;
+  const older = year && daysSince(year) > 3650;
+  const graph = await cached(older ? 'concurrent:older' : 'concurrent', 30 * 60e3, () =>
+    tautulli('get_concurrent_streams_by_stream_type', { time_range: older ? daysSince(2000) : 3650 }));
+  const maxSeries = graph.series?.find(s => /max/i.test(s.name))?.data || [];
+  let peak = null;
+  for (const [i, streams] of maxSeries.entries()) {
+    const date = graph.categories?.[i];
+    if (year && !date?.startsWith(year + '-')) continue;
+    if (Number(streams) > (peak?.streams || 0)) peak = { streams, date };
+  }
+  return peak;
+}
+
+// Keep only the derived records for each year. Missing sources leave their own cards unavailable.
+const records = year => cached('records:' + (year ?? 'all'), 30 * 60e3, async () => {
+  const [plays, concurrent, added] = await Promise.allSettled([
+    playRecords(year), concurrentPeak(year),
+    PLEX_URL && PLEX_TOKEN ? libraryAdditions(year) : null,
   ]);
-  const top = longest.value?.data?.[0];
-  const maxSeries = concurrent.value?.series?.find(s => /max/i.test(s.name))?.data || [];
-  const peakAt = maxSeries.indexOf(Math.max(...maxSeries));
+  const top = plays.value?.top;
   return {
-    totalPlays: longest.value?.recordsTotal ?? null,
+    totalPlays: plays.value?.totalPlays ?? null,
     longest: top ? { name: top.friendly_name || top.user, title: top.full_title || top.title, seconds: Number(top.play_duration ?? top.duration) || 0, at: top.started || top.date } : null,
-    peak: peakAt >= 0 && maxSeries[peakAt] > 0 ? { streams: maxSeries[peakAt], date: concurrent.value.categories[peakAt] } : null,
+    peak: concurrent.value || null,
     added: added.value || null,
   };
 });
@@ -239,13 +293,16 @@ const routes = {
     return { ...lb, totalUsers: all.length };
   },
 
-  'GET /api/data': async req => {
+  'GET /api/data': async (req, res, url) => {
     auth(req);
+    const years = url.searchParams.getAll('year');
+    if (years.length > 1 || (years.length && !/^\d{4}$/.test(years[0]))) throw httpErr(400, 'Bad year');
+    const year = years.length ? parseYear(url) : undefined;
     const [bw, rec] = await Promise.allSettled([
       PLEX_URL && PLEX_TOKEN ? bandwidth() : Promise.reject(new Error("Streamed data isn't set up yet. The admin needs to add PLEX_URL and PLEX_TOKEN.")),
-      records(),
+      records(year),
     ]);
-    return { bandwidth: bw.value || null, bandwidthError: bw.reason?.message, records: rec.value || null };
+    return { year, bandwidth: bw.value || null, bandwidthError: bw.reason?.message, records: rec.value || null };
   },
 
   'POST /api/admin/refresh': async req => {

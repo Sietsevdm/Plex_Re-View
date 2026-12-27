@@ -26,7 +26,7 @@
     data:['Data','chart'], admin:['Admin','settings'],
   };
   const boardTabs = {viewers:'Viewers',shows:'Top 25 shows',movies:'Top 25 movies',shame:'Transcode shame'};
-  const defaults = {year:account?.years[0],viewer:account?.id,user:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0,feature:'',rotate:!reduced.matches};
+  const defaults = {year:account?.years[0],dataYear:null,viewer:account?.id,user:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0,feature:'',rotate:!reduced.matches};
   let state = {...defaults}, paused = true, elapsed = 0, raf = 0, cardFile, lastSaved;
   const me = () => demo ? demo.years[state.year].stories[state.viewer].user : account;
   const admin = () => !!account?.isAdmin && state.viewer === account.id;
@@ -112,14 +112,24 @@
   function tabs(cmd,options,current,label,icons=false){
     return `<div class="tabs ${cmd}" role="group" aria-label="${label}">${Object.entries(options).map(([v,name])=>button(cmd,name,icons?v:'','',`data-value="${v}" aria-pressed="${String(v)===String(current)}"`)).join('')}</div>`;
   }
+  function dataYears(){
+    const bandwidth=(demo?demo.data:payload)?.bandwidth;
+    const years=new Set(account.years);
+    for(const row of bandwidth?.years||[]) years.add(row.year);
+    if(state.dataYear) years.add(state.dataYear);
+    return [...years].filter(y=>Number.isInteger(y)&&y>=2000&&y<=account.years[0]).sort((a,b)=>b-a);
+  }
   function header(){
     const current = state.page==='user'?'admin':state.page;
     const nav = Object.entries(pages).filter(([id])=>id!=='admin'||admin()).map(([id,[name,symbol]])=>{
       return button(id,name,symbol,'',id===current?'aria-current="page"':'');
     }).join('');
-    const year = `<label class="year">${icon('calendar')}<select aria-label="Year">${account.years.map(y=>`<option${y===state.year?' selected':''}>${y}</option>`).join('')}</select>${icon('down')}</label>`;
+    const data=state.page==='data';
+    const options=data?[null,...dataYears()]:account.years;
+    const selected=data?state.dataYear:state.year;
+    const year = `<label class="year">${icon('calendar')}<select aria-label="Year">${options.map(y=>`<option value="${y??''}"${y===selected?' selected':''}>${y??'All time'}</option>`).join('')}</select>${icon('down')}</label>`;
     return `<header class="mast">${brand()}<nav aria-label="Main">${nav}</nav>
-      <div class="row tools">${state.page==='data'?'':year}
+      <div class="row tools">${year}
         <div class="account">
           ${button('account',avatar(me().name,me().thumb)+icon('down'),'','row',`aria-label="${esc(me().name)} account" aria-expanded="false"`)}
           <div class="popover" hidden><div class="identity"><b>${esc(me().name)}</b><small>${serverName()} · ${admin()?'Admin':'Viewer'}</small></div>
@@ -136,13 +146,15 @@
     const compact = {'Hours watched':'Hours','Day streak':'Streak','Server rank':'Rank'};
     return `<div class="stats" style="--n:${list.length}">${list.map(([symbol,n,label])=>`<div class="stat">${icon(symbol)}<div><b data-number="${n}">${n}</b><small class="wide-label">${label}</small><small class="short-label">${compact[label]||label}</small></div></div>`).join('')}</div>`;
   }
-  function bars(title,data,names,format=s=>hours(s)+' h'){
-    const high = Math.max(...data,1);
-    const label = i => names===times ? (i%6===0?names[i].slice(0,2):'') : names===months?names[i].slice(0,1):String(names[i]).slice(0,4);
+  function bars(title,data,names,format=s=>hours(s)+' h',yearFilter=false){
+    const selected=yearFilter && state.dataYear!=null;
+    const initial=selected?names.indexOf(state.dataYear):peak(data);
+    const high=Math.max(...data,1);
+    const label = i => names===times ? (i%6===0?names[i].slice(0,2):'') : names===months?names[i][0]+'<span class="month-rest">'+names[i].slice(1,3)+'</span>':String(names[i]).slice(0,4);
     const read = i => esc(names[i])+' · '+format(data[i]);
     return `<div class="chartbox"><h3>${title}</h3><div class="chart" role="group" aria-label="${esc(title)}">${data.map((v,i)=>
-      `<button class="bar${v===high?' peak':''}" data-cmd="bar" aria-label="${read(i)}" aria-pressed="false"><i style="--h:${(v/high*81).toFixed(2)}%"></i><small>${label(i)}</small></button>`).join('')}</div>
-      <span class="readout" aria-live="polite">${read(peak(data))}</span></div>`;
+      `<button class="bar${i===initial?' active':''}" data-cmd="bar"${yearFilter?` data-value="${names[i]}"`:''} aria-label="${read(i)}" aria-pressed="${selected&&i===initial}"><i style="--h:${(v/high*81).toFixed(2)}%"></i><small>${label(i)}</small></button>`).join('')}</div>
+      <span class="readout" aria-live="polite">${initial>=0?read(initial):selected?state.dataYear+' · No data':''}</span></div>`;
   }
   function personality(d){
     const list = [
@@ -412,14 +424,44 @@
       <p class="note">Tautulli history is cached for 10 minutes. ${demo?'Refresh reloads the sample data in this preview.':'Refresh to get the latest viewing activity.'}</p></div>`;
   }
   const units = ['MB','GB','TB','PB'];
+  const unitHelp = [
+    '1,000 megabytes (MB) make 1 gigabyte (GB).',
+    '1 gigabyte (GB) is 1,000 megabytes (MB).',
+    '1 terabyte (TB) is 1,000 gigabytes (GB).',
+    '1 petabyte (PB) is 1,000 terabytes (TB).',
+  ];
   const volume = (b,u) => (b/1e6/1000**u).toLocaleString('en-GB',{maximumSignificantDigits:4});
   const readable = b => {const u=Math.max(0,units.findLastIndex((_,i)=>b>=1e6*1000**i));return volume(b,u)+' '+units[u]};
-  function dataPage({bandwidth:b,records:r,bandwidthError}){
-    const n = v => Number(v).toLocaleString('en-GB',v>=100?{maximumFractionDigits:0}:{maximumSignificantDigits:3});
-    const record = ([value,text]) => `<div class="box record"><strong>${value}</strong><p>${text}</p></div>`;
-    let bandwidth = `<p class="note">${esc(bandwidthError||'No remote streams recorded yet.')}</p>`;
-    if(b?.bytes){
-      const size = b.bytes, years = [...b.years].reverse(), max = Math.max(...years.map(y=>y.bytes));
+  const factNumber = v => Number(v).toLocaleString('en-GB',v>=100?{maximumFractionDigits:0}:{maximumSignificantDigits:3});
+  const record = ([value,text]) => `<div class="box record"><strong>${value}</strong><p>${text}</p></div>`;
+  function dataPage(source){
+    const {bandwidth:b,bandwidthError}=source;
+    const year=state.dataYear, n=factNumber;
+    const years=[...(b?.years||[])].reverse();
+    const period=year?years.find(y=>y.year===year):b;
+    const size=period?.bytes;
+    const inUnits=v=>volume(v,state.unit)+' '+units[state.unit];
+    const since=b?.since?' since '+date(b.since*1000,{month:'long',year:'numeric',...localTime}):'';
+    const empty=year?'No remote streaming data available for '+year+'.':'No remote streams recorded yet.';
+    const problem=bandwidthError&&!admin()?'Plex streaming totals are unavailable for this server.':bandwidthError;
+    const total=size!=null && (year||size)?`<div class="datahead"><p>Data streamed remotely by everyone${year?' in '+year:since}</p>
+        <div class="between"><strong aria-live="polite">${volume(size,state.unit)} <span>${units[state.unit]}</span></strong>
+        ${tabs('unit',units,state.unit,'Data unit')}</div>
+        <p class="unit-help">${unitHelp[state.unit]}</p></div>`:
+      `<p class="note">${esc(problem||empty)}</p>`;
+    let breakdown='', factsHtml='';
+    if(b?.bytes && years.length){
+      const max=Math.max(...years.map(y=>y.bytes));
+      const comparison=year?'':list(years,y=>`<li class="year-row"><button data-cmd="data-year" data-value="${y.year}">
+        <span class="stretch"><span class="label">${y.year}${y.bytes===max?' · Busiest':''}</span><small>About ${n(y.bytes/4.7e9)} DVDs’ worth</small></span>
+        ${labelValue(inUnits(y.bytes))}${icon('next')}</button></li>`);
+      breakdown=`<div class="between year-heading"><h2>Remote streams by year</h2>
+        ${year?button('data-year','All time','back','textlink','data-value=""'):''}</div>
+        <p class="data-caption">Taller bars mean more data. That can happen when people watch for longer or choose higher video quality.</p>
+        ${bars('Choose a year to update the whole page',years.map(y=>y.bytes),years.map(y=>y.year),inUnits,true)}
+        ${!year?comparison:period?.months?.length===12&&size?bars('Monthly breakdown · '+year,period.months,months,inUnits):''}`;
+    }
+    if(size){
       const floppies = size/1.44e6, songs = size/4e6;
       const facts = [
         [n(floppies),`floppy disks. Stacked up that's ${n(floppies*3.3e-6)} km of plastic.`],
@@ -431,23 +473,35 @@
         [n(size/4e9),'full-HD movies at roughly 4 GB each. Popcorn not included.'],
         [n(size/1.5e9),'months of a typical 1.5 GB-a-month phone plan. Your ISP sends its regards.']
       ];
-      bandwidth = `<div class="datahead"><p>Streamed outside your home${b.since?' since '+date(b.since*1000,{month:'long',year:'numeric',...localTime}):''}</p>
-        <div class="between"><strong aria-live="polite">${volume(size,state.unit)} <span>${units[state.unit]}</span></strong>
-        ${tabs('unit',units,state.unit,'Data unit')}</div></div>
-        <h2>Remote streams by year</h2>
-        ${bars('Data streamed',years.map(y=>y.bytes),years.map(y=>y.year),v=>volume(v,state.unit)+' '+units[state.unit])}
-        ${list(years,(y)=>`<li>${desc(y.year+(y.bytes===max?' · Busiest':''),n(y.bytes/4.7e9)+' DVDs')}${labelValue(volume(y.bytes,state.unit)+' '+units[state.unit])}</li>`)}
-        <h2>Fun facts</h2><p>All of that data, put in perspective:</p>
+      factsHtml=`<h2>Fun facts${year?' · '+year:''}</h2><p>Here’s what ${inUnits(size)} looks like in everyday terms. Each comparison is an estimate.</p>
         <div class="grid4 space">${facts.map(record).join('')}</div>`;
     }
+    return `<div class="route data-page">${pageHead('Data streamed',serverName()+' · '+(year||'All time'))}
+      <p class="data-intro">The <b>server</b> is the computer running Plex. When it sends video over the internet, that’s a <b>remote stream</b>. If a friend runs Plex, watching on your own Wi-Fi counts too.</p>
+      ${total}${breakdown}${factsHtml}
+      <section class="server-records" aria-live="polite">${serverRecords(source)}</section></div>`;
+  }
+  function serverRecords(source){
+    const year=state.dataYear, n=factNumber;
+    const title=`<h2>Server records${year?' · '+year:''}</h2>`;
+    if(source.loadingRecords) return title+'<p class="note">Loading server records…</p>';
+    // Older servers only return lifetime records. Never label those as a single year.
+    const r=demo && year?demo.recordsByYear?.[year]:(source.year??null)===year?source.records:null;
+    const period=year?' in '+year:' all-time';
+    const hasData=year?source.bandwidth?.years?.some(y=>y.year===year&&y.bytes>0):source.bandwidth?.bytes;
+    const playText=r?.totalPlays===0
+      ? 'plays recorded'+period+'.'+(hasData?' Data totals and play counts can start on different dates.':'')
+      : (r?.totalPlays===1?'play':'plays')+period+'. Watching the same movie twice counts as two plays.';
     const records = [
-      r?.longest && [hours(r.longest.seconds)+' h',`Longest single session: ${esc(r.longest.name)} watched ${esc(r.longest.title)} in one go${r.longest.at?' ('+timestamp(r.longest.at)+')':''}. Hydrate, please.`],
-      r?.peak && [fmt(r.peak.streams),`people watching at the same time on ${day(r.peak.date)}. The server's busiest moment.`],
-      r?.totalPlays!=null && [n(r.totalPlays),'plays all-time. Every single press of play, counted.'],
+      r?.longest && [hours(r.longest.seconds)+' h',`In the longest session, ${esc(r.longest.name)} watched ${esc(r.longest.title)} in one go${r.longest.at?' ('+timestamp(r.longest.at)+')':''}. Hydrate, please.`],
+      r?.peak && [fmt(r.peak.streams),`${Number(r.peak.streams)===1?'stream':'streams'} playing at once on ${day(r.peak.date)}. The server’s busiest moment.`],
+      r?.totalPlays!=null && [n(r.totalPlays),playText],
       r?.added && [n(r.added.movies),`new movies added in ${esc(r.added.year)}, plus ${n(r.added.shows)} new shows and ${n(r.added.episodes)} new episodes. The library keeps growing.`]
     ].filter(Boolean);
-    return `<div class="route">${pageHead('Data streamed',serverName()+' · All time')}${bandwidth}
-      ${records.length?`<h2>Server records</h2><div class="grid2">${records.map(record).join('')}</div>`:''}</div>`;
+    const scope=r?.longest||r?.peak||r?.totalPlays!=null
+      ? '<p class="data-caption">These records include everyone, even people watching on the same home network as the Plex server.</p>':'';
+    return title+scope+(records.length?`<div class="grid2">${records.map(record).join('')}</div>`:
+      `<p class="note">Server records unavailable${year?' for '+year:''}.</p>`);
   }
   function signedOut(error=''){
     return `<div class="mast signin"><div class="brand">${mark}Re-View</div></div><section class="hero pad login">${art('assets/dunes.jpg')}<div class="intro">${kicker('Your year on Plex')}${big('Plex<br><span class="gold">Re-View</span>')}
@@ -819,13 +873,31 @@
   function bindCharts(){
     for(const chart of root.querySelectorAll('.chart')){
       const readout=chart.nextElementSibling;
-      const initial=readout.textContent;
-      const show = el => readout.textContent=el?.getAttribute('aria-label')||initial;
-      const reset = () => show(chart.querySelector('[aria-pressed=true]'));
-      chart.addEventListener('pointerover',e=>show(e.target.closest('.bar')));
+      const initial=chart.querySelector('.bar.active');
+      const initialText=readout.textContent;
+      let active=initial, pinned=initial?.getAttribute('aria-pressed')==='true'?initial:null;
+      // The gold bar, its label and the readout always describe the same value.
+      function show(bar){
+        if(bar===active) return;
+        active?.classList.remove('active');
+        active=bar;
+        active?.classList.add('active');
+        readout.textContent=active?.getAttribute('aria-label')||initialText;
+      }
+      const reset=()=>show(pinned||initial);
+      const preview=e=>show(e.target.closest('.bar')||pinned||initial);
+      chart.addEventListener('pointerover',preview);
       chart.addEventListener('pointerleave',reset);
-      chart.addEventListener('focusin',e=>show(e.target.closest('.bar')));
+      chart.addEventListener('focusin',preview);
       chart.addEventListener('focusout',reset);
+      chart.addEventListener('click',e=>{
+        const bar=e.target.closest('.bar');
+        if(!bar) return;
+        pinned?.setAttribute('aria-pressed','false');
+        pinned=pinned===bar?null:bar;
+        pinned?.setAttribute('aria-pressed','true');
+        show(bar);
+      });
     }
   }
   function applyTheme(){
@@ -848,6 +920,7 @@
     const identities = sample.years[2026].stories;
     state = {...defaults};
     if(account.years.includes(s.year)) state.year=s.year;
+    if(dataYears().includes(s.dataYear)) state.dataYear=s.dataYear;
     if(Object.hasOwn(identities,s.viewer)) state.viewer=String(s.viewer);
     state.user=state.viewer;
     if(Object.hasOwn(pages,s.page)&& (s.page!=='admin'||admin())) state.page=s.page;
@@ -874,14 +947,15 @@
   }
   function remember(){
     if(!embedded || !window.openai?.setWidgetState) return;
-    const {page,year,media,user,viewer,unit,board} = state;
+    const {page,year,media,user,viewer,unit,board,dataYear} = state;
     const modelContent = {view:page,year,section:state.panel||media};
+    if(page==='data') Object.assign(modelContent,{year:dataYear,section:'Data streamed'});
     if(page==='home'||page==='user'){
       modelContent.viewer=wrapped().user.name;
       modelContent.mostWatched=mostWatched(wrapped())?.title||null;
       modelContent.backdrop=features(wrapped()).find(x=>x.kind===state.feature)?.title||null;
     }
-    const privateContent = {version:1,start:root.dataset.start,page,year,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate,motion,picker:pickerMode,visited:[...seenChapters()]};
+    const privateContent = {version:1,start:root.dataset.start,page,year,dataYear,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate,motion,picker:pickerMode,visited:[...seenChapters()]};
     if(state.panel==='chapters'){
       Object.assign(privateContent,{pickerOpen:true,scene:state.scene});
       modelContent.section='Chapter '+pickerMode;
@@ -974,6 +1048,27 @@
       <h2>Couldn’t load your Re-View</h2><p>${esc(error.message)}</p>
       ${button('retry','Try again','refresh','action primary')}</section>`;
   }
+  async function selectDataYear(year,focus,reset=false){
+    if(state.page!=='data'||(year!==null&&!dataYears().includes(year))) return;
+    state.dataYear=year;
+    if(demo) return render({animate:false,focus,reset});
+    if(!payload) return loadPage(focus);
+    // The full bandwidth series is already available. Only records need a new request.
+    const id=++requestId;
+    payload={...payload,year,records:null,loadingRecords:true};
+    render({animate:false,focus,reset});
+    try{
+      const result=await live.load('data',year);
+      if(id!==requestId) return;
+      if((result.year??null)===year) payload.records=result.records;
+    }catch(error){
+      if(id!==requestId) return;
+      if(error.status===401) return showLogin();
+    }
+    payload.loadingRecords=false;
+    const section=$('.server-records');
+    if(section) section.innerHTML=serverRecords(payload);
+  }
   async function loadPage(focus=''){
     stopRotation();
     missingLogos.clear();
@@ -982,10 +1077,11 @@
     cancelAnimationFrame(raf);
     reveal.disconnect();
     payload=null;
-    root.innerHTML=header()+'<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>Loading your '+state.year+' Re-View…</p></section>';
+    const message=state.page==='data'?'Loading streaming data…':'Loading your '+state.year+' Re-View…';
+    root.innerHTML=header()+'<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>'+message+'</p></section>';
     top();
     try{
-      const data=await live.load(state.page,state.year,state.user);
+      const data=await live.load(state.page,state.page==='data'?state.dataYear:state.year,state.user);
       if(id!==requestId) return;
       payload=data;
       render({reset:true,focus});
@@ -1108,6 +1204,7 @@
   },true);
   root.addEventListener('change',e=>{
     if(!e.target.matches('.year select')) return;
+    if(state.page==='data') return selectDataYear(Number(e.target.value)||null,'.year select');
     state.year=Number(e.target.value);
     state.feature='';
     if(!demo) return loadPage('.year select');
@@ -1175,12 +1272,10 @@
     }
     if(cmd==='home'&&state.page==='logout') return;
     if(Object.hasOwn(pages,cmd)||cmd==='logout') return go(cmd);
-    if(cmd==='bar'){
-      const previous=t.getAttribute('aria-pressed')==='true';
-      for(const b of t.parentElement.children) b.setAttribute('aria-pressed','false');
-      t.setAttribute('aria-pressed',String(!previous));
-      t.parentElement.nextElementSibling.textContent=t.getAttribute('aria-label');
-      return;
+    if(cmd==='data-year'||(cmd==='bar'&&value)){
+      const year=Number(value)||null;
+      const clear=cmd==='bar'&&year===state.dataYear;
+      return selectDataYear(clear?null:year,year&&!clear?`[data-cmd=bar][data-value="${year}"]`:'.year select',cmd==='data-year');
     }
     if(cmd==='top') return top();
     if(cmd==='latest'){state.year=Number(value);return go(state.page,state.user)}
@@ -1314,7 +1409,11 @@
       paused=true;
       return;
     }
-    if(slug==='data'){state={...defaults,page:'data'};return}
+    if(/^data(?:\/\d{4})?$/.test(slug)){
+      const year=Number(slug.split('/')[1]);
+      state={...defaults,page:'data',dataYear:dataYears().includes(year)?year:null};
+      return;
+    }
     if(account.years.includes(Number(slug))){
       state={...defaults,year:Number(slug)};
       return;

@@ -4,7 +4,23 @@
 const sample = (() => {
   const me = {"id":"1","name":"Sietse","isAdmin":true,"server":"Couchflix","years":[2026,2025,2024,2023,2022]};
   const roster = {"1":"Sietse","2":"Mila","3":"Daan","4":"Noor","5":"Jesse","6":"Fleur","7":"Ghost Account"};
-  const data = {"bandwidth":{"years":[{"year":2026,"bytes":15279617621495},{"year":2025,"bytes":15376562262442},{"year":2024,"bytes":11397177597075},{"year":2023,"bytes":8747331964977},{"year":2022,"bytes":4353901657291}],"bytes":55154591103280,"since":1646089200},"records":{"totalPlays":5000,"longest":{"name":"Mila","title":"Oppenheimer","seconds":8998,"at":1773709560},"peak":{"streams":5,"date":"2025-12-20"},"added":{"year":2026,"movies":143,"shows":12,"episodes":486}}};
+  // Remote bytes from the seeded demo, January to December in server time.
+  const monthlyBytes = {
+    2026: [1431904309635,1393321428997,1377867489465,1560758043684,1603377408401,1663996140915,1624862952011,1545212757764,1492499081931,1585818008692,0,0],
+    2025: [1141358854459,1196745557190,1041832656368,1208770374043,1376564871607,1056749974117,1454583774979,1413693704898,1485755765716,1258671590846,1218415784593,1523419353626],
+    2024: [687990535748,880112459355,689198844810,1083116373149,986184470587,873873014543,1162324353597,986155131842,1004588393129,1076553835935,1052574103331,914506081049],
+    2023: [722585765567,637379721050,396241806008,601329183595,652079676307,717615048263,829118472612,786589194705,819887749725,840610342531,803499609820,940395394794],
+    2022: [0,0,462175807088,373892116039,362124654498,533364151520,493255449344,459069481908,395369530472,352000764356,544518507507,378131194559],
+  };
+  const traffic = me.years.map(year => {
+    const months = monthlyBytes[year];
+    return { year, months, bytes: months.reduce((sum, bytes) => sum + bytes, 0) };
+  });
+  const data = {
+    bandwidth: { years: traffic, bytes: traffic.reduce((sum, row) => sum + row.bytes, 0), since: 1646089200 },
+    records: { totalPlays: 5000, longest: { name: 'Mila', title: 'Oppenheimer', seconds: 8998, at: 1773709560 },
+      peak: { streams: 5, date: '2025-12-20' }, added: { year: 2026, movies: 143, shows: 12, episodes: 486 } },
+  };
 
   function yearData(board, stories) {
     for (const story of Object.values(stories)) {
@@ -122,5 +138,15 @@ const sample = (() => {
     const style=title==='Severance'?'lumon':title==='Oppenheimer'?'atom':title==='Interstellar'?'spaceword':'';
     return `<span class="wordmark ${style}">${esc(title)}</span>`;
   }
-  return { me, years, data, assets, backdrops, lettering };
+  // The sample's Plex statistics predate its Tautulli play history.
+  const recordsByYear = {
+    2026: { totalPlays: years[2026].board.plays, longest: data.records.longest,
+      peak: { streams: 5, date: '2026-03-17' }, added: data.records.added },
+    2025: { totalPlays: years[2025].board.plays, longest: { name: 'Sietse', title: 'Mad Max: Fury Road', seconds: 8996, at: 1761453000 },
+      peak: data.records.peak, added: { year: 2025, movies: 128, shows: 14, episodes: 512 } },
+    2024: { totalPlays: 0, longest: null, peak: null, added: { year: 2024, movies: 105, shows: 9, episodes: 381 } },
+    2023: { totalPlays: 0, longest: null, peak: null, added: { year: 2023, movies: 82, shows: 7, episodes: 275 } },
+    2022: { totalPlays: 0, longest: null, peak: null, added: { year: 2022, movies: 64, shows: 5, episodes: 184 } },
+  };
+  return { me, years, data, recordsByYear, assets, backdrops, lettering };
 })();

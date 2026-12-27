@@ -47,7 +47,7 @@ const live = (() => {
   }
 
   async function load(page, year, user) {
-    if (page === 'data') return api('data');
+    if (page === 'data') return api(year == null ? 'data' : 'data?' + new URLSearchParams({year}));
     const params = new URLSearchParams({ year });
     if (page === 'leaderboard' || page === 'admin') return api(`${page}?${params}`);
     if (page === 'user') params.set('user', user);

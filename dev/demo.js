@@ -63,6 +63,14 @@ for (const year of [2025, 2026]) {
 }
 
 const data = { get_users: users, get_server_friendly_name: 'Couchflix (demo)' };
+// Synthetic Plex library additions by calendar year and media type.
+const additions = {
+  2022: { 1: 64, 2: 5, 4: 184 },
+  2023: { 1: 82, 2: 7, 4: 275 },
+  2024: { 1: 105, 2: 9, 4: 381 },
+  2025: { 1: 128, 2: 14, 4: 512 },
+  2026: { 1: 143, 2: 12, 4: 486 },
+};
 const backgrounds = {
   'Dune: Part Two': 'dunes.jpg', Severance: 'severance-wide.jpg',
   Oppenheimer: 'oppenheimer-wide.jpg', Interstellar: 'interstellar-wide.jpg',
@@ -85,9 +93,13 @@ http.createServer((req, res) => {
     res.writeHead(302, { 'Set-Cookie': `rv=${v}.${sign('rv' + v)}; Path=/; HttpOnly; SameSite=Lax`, Location: 'http://localhost:8080/' });
     return res.end();
   }
-  if (url.pathname === '/library/all') { // "added this year" counts: movies, shows, episodes
+  if (url.pathname === '/library/all') {
+    const q = url.searchParams;
+    const start = Number(q.get('addedAt>>')), end = Number(q.get('addedAt<<')) || Infinity;
+    const year = new Date((start + 1) * 1000).getFullYear();
+    const totalSize = new Date(year, 0, 1) / 1000 < end ? additions[year]?.[q.get('type')] ?? 0 : 0;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ MediaContainer: { size: 0, totalSize: { 1: 143, 2: 12, 4: 486 }[url.searchParams.get('type')] ?? 0 } }));
+    return res.end(JSON.stringify({ MediaContainer: { size: 0, totalSize } }));
   }
   if (url.pathname === '/statistics/bandwidth') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -113,12 +125,20 @@ http.createServer((req, res) => {
     const q = url.searchParams;
     let out = data[cmd];
     if (cmd === 'get_history') {
-      const sorted = q.get('order_column') === 'duration' ? [...rows].sort((a, b) => b.duration - a.duration) : rows;
-      out = { recordsTotal: rows.length, data: sorted.slice(0, Number(q.get('length')) || rows.length) };
+      const midnight = day => new Date(day + 'T00:00:00') / 1000;
+      const after = q.has('after') ? midnight(q.get('after')) : 0;
+      const before = q.has('before') ? midnight(q.get('before')) : Infinity;
+      const filtered = rows.filter(r => r.started >= after && r.started <= before);
+      const order = q.get('order_column');
+      if (order === 'duration' || order === 'started') filtered.sort((a, b) => b[order] - a[order]);
+      const start = Number(q.get('start')) || 0, length = Number(q.get('length')) || filtered.length;
+      out = { recordsTotal: rows.length, recordsFiltered: filtered.length, data: filtered.slice(start, start + length) };
     }
     if (cmd === 'get_concurrent_streams_by_stream_type') {
-      const days = Array.from({ length: 365 }, (_, i) => new Date(Date.now() - (364 - i) * 864e5).toISOString().slice(0, 10));
-      out = { categories: days, series: [{ name: 'Direct Play', data: days.map(() => 1) }, { name: 'Max. Concurrent Streams', data: days.map((_, i) => 1 + (i * 7919 % 5) + (i === 200 ? 4 : 0)) }] };
+      // Only the two years with play history have concurrent streams.
+      out = { categories: ['2025-12-20', '2026-03-17'], series: [
+        { name: 'Direct Play', data: [1, 2] }, { name: 'Max. Concurrent Streams', data: [5, 5] },
+      ] };
     }
     return res.end(JSON.stringify({ response: { result: 'success', data: out } }));
   }

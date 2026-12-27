@@ -52,13 +52,20 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 </details>
 
 <details>
-<summary><strong>Leaderboard, streaming data and admin</strong></summary>
+<summary><strong>Streaming data for all time and a selected year</strong></summary>
+
+| All time | 2025 |
+|:---:|:---:|
+| [![55.15 TB streamed remotely across five years, with an explanation of what counts as a remote stream](docs/screenshots/data.jpg)](docs/screenshots/data.jpg) | [![2025 selected with 15.38 TB streamed, a monthly chart, eight fun facts and four server records](docs/screenshots/data-year.jpg)](docs/screenshots/data-year.jpg) |
+
+</details>
+
+<details>
+<summary><strong>Leaderboard and admin</strong></summary>
 
 [![Leaderboard ranking the six active demo viewers by hours watched](docs/screenshots/leaderboard.jpg)](docs/screenshots/leaderboard.jpg)
 
-| Data streamed | Admin overview |
-|:---:|:---:|
-| [![Remote traffic by year, eight data comparisons and server records](docs/screenshots/data.jpg)](docs/screenshots/data.jpg) | [![Server totals, watch time by month, playback devices and viewer accounts](docs/screenshots/admin.jpg)](docs/screenshots/admin.jpg) |
+[![Admin overview with server totals, watch time by month, playback devices and viewer accounts](docs/screenshots/admin.jpg)](docs/screenshots/admin.jpg)
 
 </details>
 
@@ -73,6 +80,8 @@ node dev/cinema/preview.js
 Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Switch between the movie and TV backdrops, then scroll down to see the glass navigation darken over the artwork. Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
 
 To try the animations, open the [server](http://127.0.0.1:41827/#transcode-preview) or [graveyard](http://127.0.0.1:41827/#graveyard-preview) preview. Select a thumbnail, then switch between **Server** and **Graveyard** to compare the same level in both chapters.
+
+On [Data](http://127.0.0.1:41827/#data), select [2025](http://127.0.0.1:41827/#data/2025) to see the monthly breakdown and how the fun facts and server records change. Choose **All time** to compare years again.
 
 ## ✨ Features
 
@@ -100,7 +109,11 @@ Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapter
 Compare active viewers by hours watched and see the **top 25 shows** and **top 25 movies** by watch time. **Transcode shame** ranks viewers with at least five plays by the percentage that needed transcoding.
 
 ### Data
-See how much data the server streamed **outside your home**, compare years and find out how long it would take to download everything on a 56k modem. Server records cover the longest session, peak simultaneous streams, total plays and new library additions.
+The server is the computer running Plex. When it sends video over the internet to someone outside its home network, Plex counts a **remote stream**. If a friend hosts Plex, watching on your own Wi-Fi counts too.
+
+Start with **All time** to compare remote streaming across years. Select a year from the menu, chart or list to see that year’s total, monthly breakdown and eight fun facts, including how long the download would take on a 56k modem. Select **All time** to return to the overview.
+
+The same selection filters the server’s longest session, peak simultaneous streams, total plays and library additions. Plex and Tautulli can have different amounts of history, so some years may have only a few records. The Data year is independent of your personal Re-View year.
 
 ### Admin
 Check server totals, monthly watch time, devices and all viewer accounts. Select **View** beside an active viewer to open their Re-View.
