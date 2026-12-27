@@ -61,57 +61,6 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
     </section>`;
   }
 
-  // Draw three bands of buildings and selectively light up their windows.
-  // The late-night watch share determines the sky, moon and occupied floors.
-  let sky;
-  function city(share){
-    if(sky?.share===share) return sky.html;
-    let seed=127;
-    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    const intensity=Math.min(1,share*4);
-    let towers='',windows='',stars='',lamps='';
-    for(let i=0;i<130;i++){
-      const x=Math.floor(random()*800),y=Math.floor(random()*260);
-      stars+=`M${x} ${y}h${i%4?1:2}`;
-    }
-    for(let layer=0;layer<3;layer++){
-      let row='',lights='',edge='',glow='';
-      for(let x=0;x<800;){
-        const w=Math.floor(15+random()*26)+layer*6;
-        const y=Math.floor(334-Math.pow(random(),1.7)*(110+layer*16)+layer*31-50*Math.sin(x/210));
-        row+=`M${x} 436V${y}h${w}V436Z`;
-        edge+=`M${x} ${y}h${w}v${436-y}`;
-        if(w>31){
-          row+=`M${x+6} ${y}v-10h${w-15}v10`;
-          if(random()>.55){
-            const mast=16+Math.floor(random()*27);
-            row+=`M${x+13} ${y}v-${mast}h2v${mast}`;
-            lamps+=`M${x+13} ${y-mast}h2`;
-          }
-        }
-        for(let top=y+9;top<431;top+=7)for(let left=x+5;left<x+w-4;left+=7){
-          if(random()>.12-intensity*.08&&random()>.08+intensity*.36) continue;
-          const slot=`M${left} ${top}h3`;
-          if(random()>.65) glow+=slot;
-          else lights+=slot;
-        }
-        x+=w+Math.floor(random()*4);
-      }
-      towers+=`<g opacity="${[.46,.75,1][layer]}"><path fill="${['#313957','#1b233d','#0b1120'][layer]}" d="${row}"/>
-        <path d="${edge}" fill="none" stroke="#bcc8ed" opacity=".18"/><path d="${lights}" stroke="#8eb8e6" stroke-width="2" opacity=".48"/>
-        <path d="${glow}" stroke="#ffd19b" stroke-width="2" class="window-glow"/></g>`;
-      if(layer===2) windows=glow;
-    }
-    const html=`<div class="midnight" style="--horizon:${intensity>.65?'#4c70af':intensity>.2?'#96639f':'#e18c62'}" aria-hidden="true">
-      <svg viewBox="0 0 800 495"><path d="${stars}" stroke="white" opacity=".75" stroke-linecap="round" class="star-glow"/>
-        <circle cx="568" cy="105" r="${34+intensity*22}" fill="#ffefcd" class="night-moon"/>
-        ${towers}<path d="${lamps}" stroke-width="3" stroke="#ff825f" class="star-glow"/>
-        <path d="M0 437H800" stroke="#ffd9bd" opacity=".4"/>
-        <path d="${windows}" stroke="#efbc83" opacity=".42" stroke-width="4" transform="translate(0 574) scale(1 -0.32)"/>
-      </svg></div>`;
-    sky={share,html};
-    return html;
-  }
   function posterYear(calendar,month){
     const index=calendar[month]?.pick?month:calendar.findIndex(m=>m.pick);
     const current=calendar[index]?.pick;
@@ -138,7 +87,7 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
       }).join('')}</div>
       <small role="status">Select a month for the breakdown.</small></div>`;
   }
-  function chapters(d,{month,award},dawn){
+  function chapters(d,{month,award}){
     const h=d.highlights;
     if(!h||!d.plays) return [];
     const {calendar,nightSeconds,rescued,comfort,rewatches}=h;
@@ -151,9 +100,12 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
       posterYear(calendar,month),picks[0].pick);
     const share=nightSeconds/d.totalSeconds||0;
     add('The Night Owl','clock',hours(nightSeconds)+' h','Watched between midnight and 5 am.',
-      `<div class="owl">${city(share)}<div>${kicker('The Night Owl')}${number(hours(nightSeconds),hours(nightSeconds)==='1'?'hour':'hours')}
+      `<div class="owl">${kicker('The Night Owl')}${number(hours(nightSeconds),hours(nightSeconds)==='1'?'hour':'hours')}
       <p>${pct(nightSeconds,d.totalSeconds)} of your watch time fell between midnight and 5 am.</p>
-      <span class="aside">${nightSeconds?(share>.15?'The city sleeps. Your watchlist doesn’t.':'A few late screenings made the cut.'):'You left the midnight screenings to someone else.'}</span></div></div>`);
+      <span class="aside">${nightSeconds?(share>.15?'The city sleeps. Your watchlist doesn’t.':'A few late screenings made the cut.'):'You left the midnight screenings to someone else.'}</span></div>`,null,{
+        src:'assets/night-owl.jpg',motion:'owl',tier:Math.min(4,Math.round(share*16)),
+        alt:'An owl with popcorn watches a late screening under a blue projector beam.'
+      });
     if(comfort) add('Your comfort show','shows',comfort.title,many(comfort.repeats,'repeat viewing')+' across '+many(comfort.episodes,'episode')+'.',
       `<div class="comfort"><div>${kicker('Your comfort show')}${big(esc(comfort.title))}<p>You came back for ${many(comfort.repeats,'repeat viewing')} across ${many(comfort.episodes,'episode')} you’d already finished.</p><span class="aside">You knew the ending. That was the point.</span></div>${cover(comfort)}</div>`,comfort);
     const names=items=>items.map(t=>t.title+(t.code?' · '+t.code:'')).join(', ');
@@ -163,7 +115,10 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
     if(rescued.count) add('Back from the Grave','movies',many(rescued.count,'movie'),names(rescued.titles),
       `<div class="revival">${kicker('Back from the Grave')}${number(rescued.count,rescued.count===1?'movie':'movies')}
         <p>You stopped before halfway, then came back and finished ${rescued.count===1?'it':'them'}.</p>
-        <div>${rescued.titles.map(t=>`<figure>${cover(t)}<figcaption>${esc(t.title)}</figcaption></figure>`).join('')}</div></div>`,rescued.titles[0],dawn);
+        <div>${rescued.titles.map(t=>`<figure>${cover(t)}<figcaption>${esc(t.title)}</figcaption></figure>`).join('')}</div></div>`,rescued.titles[0],{
+          src:'assets/back-from-grave.jpg',motion:'phoenix',tier:0,
+          alt:'A phoenix made of golden film rises from a film can in a moonlit cemetery.'
+        });
     if(d.split?.plex&&d.split.silo) add('The platform switch','layers',pct(d.split.silo,d.totalSeconds)+' on Silo',
       hours(d.split.plex)+' h on Plex · '+hours(d.split.silo)+' h on Silo',platforms(d));
     const awards=badges(d),earned=awards.filter(b=>b.unlocked);

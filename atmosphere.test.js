@@ -22,8 +22,8 @@ function canvas() {
   return {ctx, getContext:() => ctx, setAttribute() {}};
 }
 
-test('all ten chapter effects share one visible clock and release their canvases when disabled', () => {
-  const layers = ['server','graveyard'].flatMap(motion => Array.from({length:5}, (_,i) => ({
+test('all chapter effects share one visible clock and release their canvases when disabled', () => {
+  const layers = ['server','graveyard','owl','phoenix'].flatMap(motion => Array.from({length:motion==='phoenix'?1:5}, (_,i) => ({
     dataset:{motion,tier:String(i)}, clientWidth:i%2 ? 960 : 520, isConnected:true,
     image:{naturalWidth:1536},
     querySelector(selector) { return selector==='img' ? this.image : this.canvas; },
@@ -61,7 +61,7 @@ test('all ten chapter effects share one visible clock and release their canvases
   assert.equal(pending.size,0);
   observer.show(true);
   observer.show(true);
-  assert.equal(canvases().length,10);
+  assert.equal(canvases().length,layers.length);
   tick(2600);
   for (const {ctx} of canvases()) assert.ok(ctx.clears===1 && ctx.draws>0);
 

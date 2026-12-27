@@ -292,6 +292,31 @@ const chapterMotion = (() => {
     }
   }
 
+  // Late-night viewing brings out more dust in the projector beam.
+  function owl(c,t,tier){
+    glow(c,631,65,41,26,'#67f6ff',.2+.14*pulse(t*3));
+    for(let i=0;i<16+9*tier;i++){
+      const a=fraction(seed(i)+t*(.03+.04*seed(i+51)));
+      const x=225+373*seed(i+29)+15*sin(t*.4+i);
+      const y=65+(a-.5)*(630-x)*.35;
+      glow(c,x,y,1.5,1.5,'#ceffff',.55*sin(PI*a)*pulse(t+i));
+    }
+  }
+  function phoenix(c,t){
+    flame(c,333,388,.65,t);
+    flame(c,371,404,.65,t);
+    flame(c,666,442,.8,t);
+    glow(c,516,373,106,65,'#ffb32a',.28+.18*pulse(t*2));
+    for(let i=0;i<34;i++){
+      const a=fraction(seed(i)+t*(.08+.07*seed(i+23)));
+      const x=508+(seed(i+71)-.5)*(94+320*a)+14*sin(9*a+i);
+      const y=368-343*a;
+      const brightness=sin(PI*a)*pulse(3*t+i);
+      glow(c,x,y,5,5,'#ff9b27',brightness*.54);
+      glow(c,x,y,1.6,2,'#fff4bf',brightness);
+    }
+  }
+
   // One clock for the visible illustrations. Stop when offscreen, paused or in a hidden tab.
   let observer, frame=0, last=0;
   const visible=new Map();
@@ -319,7 +344,8 @@ const chapterMotion = (() => {
     const c=canvas.getContext('2d');
     if(!c) return;
     c.scale(scale,scale);
-    const paint=layer.dataset.motion==='server'?server:graveyard;
+    const paint={server,graveyard,owl,phoenix}[layer.dataset.motion];
+    if(!paint) return;
     const tier=Number(layer.dataset.tier);
     layer.append(canvas);
     visible.set(layer,t=>{
