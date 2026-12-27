@@ -55,6 +55,8 @@ const files = new Map([
   ['/assets/dunes.jpg', 'image/jpeg'],
   ['/assets/night-owl.jpg', 'image/jpeg'],
   ['/assets/back-from-grave.jpg', 'image/jpeg'],
+  ['/assets/comfort-show.jpg', 'image/jpeg'],
+  ['/assets/rewatch-king.jpg', 'image/jpeg'],
   ['/assets/graveyard-empty.jpg', 'image/jpeg'],
   ['/assets/graveyard-lone.jpg', 'image/jpeg'],
   ['/assets/graveyard.jpg', 'image/jpeg'],

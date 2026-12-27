@@ -94,7 +94,7 @@ test('the app loads the atmosphere script before the chapter player', async t =>
 test('real chapter routes serve the chapter illustrations without exposing demo posters', async t => {
   const { get, responses } = await app(t);
   for (const img of [
-    'night-owl', 'back-from-grave',
+    'night-owl', 'back-from-grave', 'comfort-show', 'rewatch-king',
     'graveyard-empty', 'graveyard-lone', 'graveyard', 'graveyard-crowded', 'graveyard-overflow',
     'transcode-relaxed', 'transcode-balanced', 'transcode-mild', 'transcode', 'transcode-overloaded',
   ]) {

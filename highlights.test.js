@@ -204,6 +204,29 @@ test('all six awards unlock exactly at their goals and show capped progress', ()
   assert.match(chapter.description,/Marathon Master.*Midnight Director.*Unstoppable.*Grave Digger.*Server’s Best Friend.*Double Agent/);
 });
 
+test('illustrated repeat chapters keep separate episode counts and one poster per ranked title', () => {
+  const d = recap([film(1)]);
+  const show = {title:'A Very Long <Show> & Friends',repeats:4,episodes:2};
+  d.highlights.comfort = show;
+  for (let count=1;count<=3;count++) {
+    d.highlights.rewatches = Array.from({length:count},(_,i)=>({
+      title:i?'Film '+i:show.title,code:i?null:'S02E05',completions:4-i,
+    }));
+    const scenes = chapters(d,{});
+    const comfort = scenes.find(c=>c.label==='Your comfort show');
+    const replays = scenes.find(c=>c.label==='The Rewatch King');
+    assert.match(comfort.html,/4 repeat viewings<\/strong> across 2 episodes/);
+    assert.equal((replays.html.match(/<figure>/g)||[]).length,count);
+    assert.match(replays.html,/S02E05[\s\S]+4 complete plays/);
+    if(count>1) assert.match(replays.html,/Movie[\s\S]+3 complete plays/);
+    for (const scene of [comfort,replays]) {
+      assert.equal(scene.cover.title,show.title);
+      assert.match(scene.html,/&#60;Show&#62; &#38; Friends/);
+      assert.doesNotMatch(scene.html,/<Show>/);
+    }
+  }
+});
+
 test('chapters depend on actual viewing, with escaped title text and selectable month details', () => {
   const first = recap([film(40,{title:'<Film>'})]);
   const sparse = chapters(first,{});
@@ -220,8 +243,13 @@ test('chapters depend on actual viewing, with escaped title text and selectable 
   assert.equal(revival.illustration.src,'assets/back-from-grave.jpg');
   assert.equal(revival.illustration.motion,'phoenix');
   assert.match(revival.html,/<figcaption>/);
-  assert.equal(rich.find(c=>c.label==='Your comfort show').cover.title,'Series');
-  assert.match(rich.find(c=>c.label==='The Rewatch King').html,/S01E04/);
+  const comfort = rich.find(c=>c.label==='Your comfort show');
+  assert.equal(comfort.cover.title,'Series');
+  assert.equal(comfort.illustration.motion,'cat');
+  assert.match(comfort.html,/1 repeat viewing<\/strong> across 1 episode /);
+  const replays = rich.find(c=>c.label==='The Rewatch King');
+  assert.equal(replays.illustration.motion,'lion');
+  assert.match(replays.html,/S01E04[\s\S]+2 complete plays/);
   const owl = rich.find(c=>c.label==='The Night Owl');
   const early = sparse.find(c=>c.label==='The Night Owl');
   assert.equal(owl.illustration.src,'assets/night-owl.jpg');
