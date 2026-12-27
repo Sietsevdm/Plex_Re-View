@@ -530,8 +530,21 @@
     return title+scope+(records.length?`<div class="grid2">${records.map(record).join('')}</div>`:
       `<p class="note">Server records unavailable${year?' for '+year:''}.</p>`);
   }
-  const loginShell = (content,extra='') => `<div class="mast signin"><div class="brand">${mark}Re-View</div></div>
-    <section class="hero pad login">${art('assets/dunes.jpg')}<div class="intro ${extra}">${content}</div></section>`;
+  const loginShell = (content,extra='') => `<div class="mast signin">
+      <div class="brand">${mark}Re-View</div>
+      ${round('motion','Artwork motion',motion?'pause':'play','round',`aria-pressed="${motion}"`)}
+    </div>
+    <section class="hero pad login film-opening">
+      <div class="photo"><div class="film-strip" data-motion="film">
+        <img src="assets/year-in-film-2026.jpg" alt="" fetchpriority="high">
+      </div></div><div class="shade"></div>
+      <div class="intro ${extra}">${content}</div>
+    </section>`;
+  function showOpening(markup){
+    root.innerHTML=markup;
+    syncMotion();
+    top();
+  }
   function signedOut(error=''){
     const silo=!demo&&live.siloEnabled;
     return loginShell(`${kicker('Your year in streaming')}${big('Your<br><span class="gold">Re-View</span>')}
@@ -594,7 +607,7 @@
         (account.reconnectPlex?button('reconnect-plex','Reconnect Plex','external'):'')+
         (reconnect?button('link-start','Reconnect '+to,'external'):'')+button('unlink-confirm','Unlink accounts'):
       button('link-start','Sign in with '+to,'external','action primary')+button('home','Cancel');
-    root.innerHTML=loginShell(`${kicker('Your accounts')}${big(heading)}
+    showOpening(loginShell(`${kicker('Your accounts')}${big(heading)}
       <div class="link-identity row">${avatar(name,thumb)}
         <div class="stretch"><b>${esc(name)}</b><small>Signed in with ${from}</small></div>
         ${icon('link')}<span class="source-name"><i class="source-dot ${to.toLowerCase()}"></i>${to}</span>
@@ -602,8 +615,7 @@
       <p>${detail}</p><small class="link-note">${permissions}</small>
       ${reconnect?'<small class="link-note">Use the same account or profile to refresh library access. Your link stays in place.</small>':''}
       ${error?`<small role="alert">${esc(error)}</small>`:''}
-      <div class="cluster">${controls}</div>`,'device-login link-account');
-    top();
+      <div class="cluster">${controls}</div>`,'device-login link-account'));
     $('.link-account .display')?.setAttribute('tabindex','-1');
     $('.link-account .display')?.focus({preventScroll:true});
   }
@@ -628,8 +640,7 @@
   const cancelDeviceButton=()=>button('silo-cancel','Cancel','','action');
   function deviceStep(content,focus){
     const title=state.page==='accounts'?'Your accounts':'Silo sign-in';
-    root.innerHTML=loginShell(kicker(title)+content,'device-login');
-    top();
+    showOpening(loginShell(kicker(title)+content,'device-login'));
     if(focus) $(focus)?.focus({preventScroll:true});
   }
   function showCode({userCode,verificationUrl}){
@@ -1386,8 +1397,7 @@
   }
   function showLogin(error=''){
     clearSession();
-    root.innerHTML=signedOut(error);
-    top();
+    showOpening(signedOut(error));
   }
   function loadError(error){
     if(error.status===401) return showLogin('Your session expired. Sign in again to continue.');
@@ -1791,6 +1801,10 @@
     if(cmd==='layout'){
       pickerMode=value;return render({animate:false,focus:`[data-cmd=layout][data-value="${value}"]`});
     }
+    if(cmd==='motion'){
+      setMotion(!motion);
+      return remember();
+    }
     if(!demo&&state.page==='logout'&&cmd==='silo-start'&&live.siloEnabled&&!device) return startDevice();
     if(device){
       if(cmd==='silo-cancel') return cancelDevice();
@@ -1839,10 +1853,6 @@
         t.setAttribute('aria-expanded',String(state.breakdown));
         return;
       }
-    }
-    if(cmd==='motion'){
-      setMotion(!motion);
-      return remember();
     }
     if(demo&&cmd==='switchart'&&state.panel==='workloads'){
       state.preview=state.preview==='transcode-preview'?'graveyard-preview':'transcode-preview';

@@ -1,4 +1,4 @@
-// Transparent, silent effects over the original stills. All anchors use a 768 × 512 frame.
+// Transparent, silent effects over the original stills. Chapter anchors use a 768 × 512 frame.
 const chapterMotion = (() => {
   'use strict';
   const {sin,cos,PI}=Math, turn=PI*2;
@@ -335,9 +335,54 @@ const chapterMotion = (() => {
     }
   }
 
+  // Two cubic curves trace the bright rims in the 1672 × 941 sign-in still.
+  // The film and the pictures inside it stay fixed underneath this overlay.
+  const filmEdges=[
+    [592,789,565,217,1532,373,1590,154],
+    [609,871,706,667,1587,532,1597,289],
+  ];
+  let filmDust;
+  function film(c,t){
+    const warm='#ffc770', gold='#ffe5ad';
+    glow(c,1390,90,120,18,warm,.16+.09*cos(.71*t));
+    glow(c,858,861,92,18,gold,.11+.08*sin(.9*t));
+    for(let i=0;i<filmEdges.length;i++){
+      const [x0,y0,x1,y1,x2,y2,x3,y3]=filmEdges[i];
+      const k=fraction(t*.095+i*.49+.2), u=1-k, light=sin(k*PI);
+      const x=u*u*u*x0+3*u*u*k*x1+3*u*k*k*x2+k*k*k*x3;
+      const y=u*u*u*y0+3*u*u*k*y1+3*u*k*k*y2+k*k*k*y3;
+      const dx=u*u*(x1-x0)+2*u*k*(x2-x1)+k*k*(x3-x2);
+      const dy=u*u*(y1-y0)+2*u*k*(y2-y1)+k*k*(y3-y2);
+      c.save();
+      c.translate(x,y);
+      c.rotate(Math.atan2(dy,dx));
+      glow(c,0,0,127,27,warm,.28*light);
+      glow(c,0,0,67,7,gold,.29*light);
+      c.restore();
+    }
+
+    filmDust??=Array.from({length:300},(_,i)=>Array.from({length:6},(_,j)=>seed(6*i+j)));
+    // Ease the foreground dust towards the viewer without moving the poster titles.
+    const push=.015*(1-cos(.183*t));
+    c.fillStyle=gold;
+    for(const [u,v,z,p,q,r] of filmDust){
+      const age=fraction(v+t*(.012+p*.013));
+      const depth=1+z*push;
+      const x=1100+(u*1343-700+20*sin(q*turn+t*.41)+age*59)*depth;
+      const y=445+(465-age*920+7*cos(t*.85+p*turn))*depth;
+      const a=sin(PI*age)*(.21+.175*sin(r*turn+t*(.57+z)))*(.4+.56*z);
+      c.globalAlpha=a;
+      c.beginPath();
+      c.arc(x,y,(.74+z*z*2.9)*depth,0,turn);
+      c.fill();
+      if(z>.82) glow(c,x,y,6.4,6.4,warm,a*.57);
+    }
+    c.globalAlpha=1;
+  }
+
   // One clock for the visible illustrations. Stop when offscreen, paused or in a hidden tab.
   let observer, frame=0, last=0;
-  const visible=new Map();
+  const visible=new Map(), waiting=new Map();
   function tick(now){
     frame=0;
     if(document.hidden) return;
@@ -355,19 +400,22 @@ const chapterMotion = (() => {
   }
   document.addEventListener('visibilitychange',wake);
   function mount(layer){
+    const paint={server,graveyard,owl,phoenix,lion,cat,film}[layer.dataset.motion];
+    if(!paint) return;
     const canvas=document.createElement('canvas');
-    const scale=layer.clientWidth>768?1.5:1;
-    canvas.width=768*scale;canvas.height=512*scale;
+    const width=paint===film?1672:768, height=paint===film?941:512;
+    const scale=paint!==film&&layer.clientWidth>768?1.5:1;
+    canvas.width=width*scale;canvas.height=height*scale;
+    canvas.setAttribute('data-atmosphere','');
     canvas.setAttribute('aria-hidden','true');
     const c=canvas.getContext('2d');
     if(!c) return;
     c.scale(scale,scale);
-    const paint={server,graveyard,owl,phoenix,lion,cat}[layer.dataset.motion];
-    if(!paint) return;
+    if(paint===film) c.globalCompositeOperation='screen';
     const tier=Number(layer.dataset.tier);
     layer.append(canvas);
     visible.set(layer,t=>{
-      c.clearRect(0,0,768,512);
+      c.clearRect(0,0,width,height);
       paint(c,t,tier);
     });
     wake();
@@ -375,24 +423,36 @@ const chapterMotion = (() => {
   return (root,enabled)=>{
     observer?.disconnect();
     observer=null;
+    for(const cancel of waiting.values()) cancel();
     visible.clear();
     cancelAnimationFrame(frame);
     frame=0;
-    for(const canvas of root.querySelectorAll('.chapter-art canvas')) canvas.remove();
+    for(const canvas of root.querySelectorAll('canvas[data-atmosphere]')) canvas.remove();
     if(!enabled) return;
-    const layers=root.querySelectorAll('.chapter-art[data-motion]');
+    const layers=root.querySelectorAll('.chapter-art[data-motion],.film-strip[data-motion="film"]');
     if(!layers.length) return;
     observer=new IntersectionObserver((entries,source)=>{
       if(source!==observer) return;
       for(const {target,isIntersecting} of entries){
-        const img=target.querySelector('img');
-        img.onload=null;
         if(!isIntersecting||!target.isConnected){
+          waiting.get(target)?.();
           visible.delete(target);
-          target.querySelector('canvas')?.remove();
-        }else if(!visible.has(target)){
+          target.querySelector('canvas[data-atmosphere]')?.remove();
+        }else if(!visible.has(target)&&!waiting.has(target)){
+          const img=target.querySelector('img');
+          if(!img) continue;
           if(img.naturalWidth) mount(target);
-          else img.onload=()=>{if(source===observer&&target.isConnected) mount(target)};
+          else {
+            const ready=()=>{
+              waiting.delete(target);
+              if(source===observer&&target.isConnected) mount(target);
+            };
+            img.addEventListener('load',ready,{once:true});
+            waiting.set(target,()=>{
+              waiting.delete(target);
+              img.removeEventListener('load',ready);
+            });
+          }
         }
       }
     });

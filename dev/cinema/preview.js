@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 const types = { html:'text/html; charset=utf-8', js:'text/javascript; charset=utf-8', css:'text/css', jpg:'image/jpeg', woff2:'font/woff2', png:'image/png', svg:'image/svg+xml' };
 const allowed = /^\/(index\.html|(cinema|collection|compare|credits|sharing)\.css|(cinema|card|atmosphere|sample|collection|compare|credits)\.js|favicon\.png|logo\.svg|assets\/[\w-]+\.(woff2|jpg))$/;
 const chapterArt = new Set([
+  '/assets/year-in-film-2026.jpg',
   '/assets/night-owl.jpg', '/assets/back-from-grave.jpg',
   '/assets/comfort-show.jpg', '/assets/rewatch-king.jpg',
   '/assets/graveyard-empty.jpg', '/assets/graveyard-lone.jpg', '/assets/graveyard.jpg',

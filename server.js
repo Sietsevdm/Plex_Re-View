@@ -66,6 +66,7 @@ const files = new Map([
   ['/logo.svg', 'image/svg+xml'],
   ['/favicon.png', 'image/png'],
   ['/assets/dunes.jpg', 'image/jpeg'],
+  ['/assets/year-in-film-2026.jpg', 'image/jpeg'],
   ['/assets/night-owl.jpg', 'image/jpeg'],
   ['/assets/back-from-grave.jpg', 'image/jpeg'],
   ['/assets/comfort-show.jpg', 'image/jpeg'],
