@@ -46,9 +46,45 @@ test('Plex timeout clears the pending login, allowing the next visit to check th
     ? new Response(null, { status: 401 }) : Response.json({ pending: true }));
   storage.set('rvLogin', '1');
   await assert.rejects(live.connect(), /timed out/);
-  assert.equal(calls.length, 40);
+  assert.equal(calls.filter(call=>call==='POST /api/auth/check').length, 40);
   assert.equal(await live.connect(), null);
   assert.equal(calls.at(-1), 'GET /api/me');
+});
+
+test('only the server can enable Silo sign-in, even before a session exists', async () => {
+  const replies=[
+    Response.json({siloLoginEnabled:true},{status:401}),
+    Response.json({id:'silo:99:a',siloEnabled:true,siloLoginEnabled:true}),
+    Response.json({id:'1',siloEnabled:true,siloLoginEnabled:false}),
+    Response.json({siloLoginEnabled:false},{status:401}),
+  ];
+  const {live}=browser(()=>replies.shift());
+  assert.equal(live.siloEnabled,false);
+  assert.equal(await live.connect(),null);
+  assert.equal(live.siloEnabled,true);
+  assert.equal((await live.connect()).id,'silo:99:a');
+  assert.equal(live.siloEnabled,true);
+  assert.equal((await live.connect()).id,'1');
+  assert.equal(live.siloEnabled,false);
+  assert.equal(await live.connect(),null);
+  assert.equal(live.siloEnabled,false);
+});
+
+test('Silo device requests use JSON POSTs and never put a profile PIN in URLs or storage', async () => {
+  const select={id:'silo:9:default',pin:'0007'};
+  const controller=new AbortController();
+  const {live,calls,storage}=browser((path,options)=>{
+    assert.equal(options.headers['Content-Type'],'application/json');
+    assert.deepEqual(JSON.parse(options.body),path.endsWith('/select')?select:{});
+    if(!path.endsWith('/cancel')) assert.equal(options.signal,controller.signal);
+    return Response.json({status:'pending'});
+  });
+  await live.startSilo(controller.signal);
+  await live.pollSilo(controller.signal);
+  await live.selectSilo(select,controller.signal);
+  await live.cancelSilo();
+  assert.deepEqual(calls,['start','poll','select','cancel'].map(name=>'POST /api/auth/silo/'+name));
+  assert.equal(storage.size,0);
 });
 
 test('permission errors retain the server status and message', async () => {

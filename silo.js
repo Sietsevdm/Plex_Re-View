@@ -5,14 +5,17 @@ const invalid = () => new Error('Invalid or incomplete response from Silo');
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const nonnegative = n => Number.isFinite(n) && n >= 0;
 
+export function siloProfileId(id, profileId) {
+  if (!(typeof id === 'string' || Number.isSafeInteger(id)) || !/^\d+$/.test(id)
+    || typeof profileId !== 'string') throw invalid();
+  return `silo:${id}:${encodeURIComponent(profileId)}`;
+}
+
 function profile(account, person) {
   // A household can have many profiles. IDs such as "default" repeat on
   // different accounts, and neither a profile name nor a username is stable.
-  const id = account.user_id;
-  if (!(typeof id === 'string' || Number.isSafeInteger(id)) || !/^\d+$/.test(id)
-    || typeof person.profile_id !== 'string') throw invalid();
   return {
-    user_id: `silo:${id}:${encodeURIComponent(person.profile_id)}`,
+    user_id: siloProfileId(account.user_id, person.profile_id),
     username: clean(account.username),
     friendly_name: clean(person.profile_name) || clean(account.username) || person.profile_id || 'Silo viewer',
   };
@@ -102,14 +105,18 @@ function groupSessions(sessions) {
   }));
 }
 
-export function createSilo({ url, apiKey, fetchImpl = fetch }) {
+export function siloBase(url) {
   let base;
   try { base = new URL(url); } catch { throw new Error('Invalid SILO_URL'); }
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
     throw new Error('Invalid SILO_URL');
   }
+  return base.href.replace(/\/+$/, '').replace(/\/api\/v2(?:\/admin)?$/, '');
+}
+
+export function createSilo({ url, apiKey, fetchImpl = fetch }) {
   if (!clean(apiKey)) throw new Error('Missing SILO_API_KEY');
-  const prefix = base.href.replace(/\/+$/, '').replace(/\/api\/v2(?:\/admin)?$/, '') + '/api/v2/admin/';
+  const prefix = siloBase(url) + '/api/v2/admin/';
   async function get(path, params) {
     let r;
     try {

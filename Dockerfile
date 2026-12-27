@@ -1,7 +1,7 @@
 FROM node:22-alpine
 RUN apk add --no-cache tzdata
 WORKDIR /app
-COPY package.json server.js stats.js artwork.js tmdb.js sources.js silo.js ./
+COPY package.json server.js stats.js artwork.js tmdb.js sources.js silo.js silo-login.js ./
 COPY public ./public
 RUN mkdir -p /app/data && chown node:node /app/data
 ENV NODE_ENV=production PORT=8080

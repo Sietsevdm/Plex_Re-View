@@ -22,13 +22,14 @@ async function page(hash, response, profile={}, sample, onChart, setLink) {
     addEventListener: (name, fn) => { events[name] = fn; },
     style: {setProperty() {}}, classList: {toggle() {}},
   };
-  const window = {addEventListener() {}, scrollTo() {}};
+  const location={hash};
+  const window = {addEventListener(name,fn){events[name]=fn}, scrollTo() {}};
   window.parent = window;
   const user = {id:'1', name:'Viewer', server:'Cinema', years:[2026,2025], ...profile};
   runInNewContext(script, {
     live: {connect: async () => user, load: typeof response==='function' ? response : async () => response, setLink},
     document: {getElementById: () => root, addEventListener() {}},
-    sample, window, location: {hash},
+    sample, window, location,
     matchMedia: () => ({matches:true}), cancelAnimationFrame() {},
     IntersectionObserver: class { disconnect() {} observe() {} },
   });
@@ -37,6 +38,7 @@ async function page(hash, response, profile={}, sample, onChart, setLink) {
     html: () => root.innerHTML,
     changeYear: value => events.change({target:{matches:sel=>sel==='.year select',value:String(value)}}),
     changeScope: value => events.change({target:{matches:sel=>sel==='.source-picker select',value}}),
+    navigate: hash => {location.hash=hash;return events.hashchange()},
     choose: (pair,value) => events.change({target:{matches:sel=>sel==='[data-pair]',dataset:{pair},value}}),
     click: (cmd, value) => events.click({target:{closest: () => ({dataset:{cmd,value}})}}),
   };
@@ -52,6 +54,190 @@ function buttonValue(button) {
   assert.ok(value,'Expected a button with a value');
   return value;
 }
+
+// Device approval uses a controllable clock and only the server's public fields.
+async function loginPage(client={}) {
+  const events={}, timers=new Map(), selections=[];
+  const location={hash:'#admin',pathname:'/'};
+  let signedIn=false;
+  const user={id:'silo:99:profile',provider:'silo',name:'Mila',years:[2026],siloEnabled:true};
+  const root={
+    querySelector:()=>null, querySelectorAll:()=>[],
+    addEventListener:(name,fn)=>{events[name]=fn},
+    classList:{toggle(){}},style:{setProperty(){}},
+  };
+  const live={
+    siloEnabled:true,
+    connect:async()=>signedIn?user:null,
+    load:async (route,year,id)=>{selections.push([route,year,id]);return recap(2)},
+    startSilo:async()=>({status:'pending',userCode:'1234-5678',verificationUrl:'https://silo.example/activate?code=12345678',interval:6}),
+    pollSilo:async()=>({status:'profiles',profiles:[
+      {id:'a',name:'Mila <A>',hasPin:true},{id:'b',name:'Mila B',hasPin:false},
+    ]}),
+    selectSilo:async profile=>{selections.push({...profile});signedIn=true;return {status:'ok'}},
+    cancelSilo:async()=>{},
+    ...client,
+  };
+  runInNewContext(script,{
+    live, location, URL, AbortController,
+    history:{replaceState(){location.hash=''}},
+    document:{getElementById:()=>root,addEventListener(){}},
+    window:{addEventListener(name,fn){events[name]=fn},scrollTo(){}},
+    setTimeout(fn,delay){timers.set(fn,delay);return fn},
+    clearTimeout(id){timers.delete(id)},
+    cancelAnimationFrame(){},matchMedia:()=>({matches:true}),
+    IntersectionObserver:class {disconnect(){} observe(){}},
+  });
+  await setImmediate();
+  return {
+    html:()=>root.innerHTML, selections,
+    click:(cmd,value)=>events.click({target:{closest:()=>({dataset:{cmd,value}})}}),
+    timerCount:()=>timers.size,
+    freeze:()=>events.pagehide({persisted:true}),
+    restore:()=>events.pageshow({persisted:true}),
+    nextPoll(delay=6000){
+      assert.equal(timers.size,1);
+      const [[fn,ms]]=timers;
+      assert.equal(ms,delay);
+      timers.delete(fn);
+      return fn();
+    },
+    async pin(value){
+      const pin={value};
+      await events.submit({target:{matches:q=>q==='.silo-pin',elements:{pin}},preventDefault(){}});
+      assert.equal(pin.value,'');
+    },
+  };
+}
+
+test('only configured Silo servers offer another provider alongside Plex', async () => {
+  const {html}=await loginPage({siloEnabled:false});
+  assert.match(html(),/Sign in with Plex/);
+  assert.doesNotMatch(html(),/Sign in with Silo/);
+});
+
+test('a Silo PIN retry stays on the profile screen and later opens the signed-in viewer’s home', async () => {
+  let attempts=0;
+  const {html,click,pin,nextPoll,selections}=await loginPage({
+    async selectSilo(profile){
+      if(++attempts===1) throw Object.assign(new Error('Incorrect PIN.'),{status:403});
+      if(attempts===2) throw Object.assign(new Error('Try again later.'),{status:429});
+      this.connect=async()=>({provider:'silo',id:'silo:99:a',name:'Mila',years:[2026],siloEnabled:true});
+      selections.push({...profile});
+      return {status:'ok'};
+    },
+  });
+  assert.match(html(),/Sign in with Silo/);
+  await click('silo-start');
+  assert.match(html(),/1234 5678/);
+  assert.match(html(),/href="https:\/\/silo\.example\/activate\?code=12345678" target="_blank" rel="noopener noreferrer"/);
+  await nextPoll();
+  assert.match(html(),/Mila &#60;A&#62;/);
+  assert.doesNotMatch(html(),/1234 5678/);
+  await click('silo-profile','0');
+  assert.match(html(),/type="password" maxlength="72" required autocomplete="off"/);
+  await pin('0001');
+  assert.match(html(),/Incorrect PIN/);
+  assert.doesNotMatch(html(),/0001/);
+  await pin('0002');
+  assert.match(html(),/Try again later/);
+  await pin('0003');
+  assert.deepEqual(selections,[{id:'a',pin:'0003'},['home',2026,'silo:99:a']]);
+  assert.doesNotMatch(html(),/data-cmd="admin"|0003|Profile PIN/);
+});
+
+test('approval of a single PIN-free profile opens the home page directly', async () => {
+  const {html,click,selections,nextPoll,timerCount}=await loginPage({
+    async pollSilo(){
+      this.connect=async()=>({provider:'silo',id:'silo:99:a',name:'Mila',years:[2026],siloEnabled:true});
+      return {status:'ok'};
+    },
+  });
+  await click('silo-start');
+  await nextPoll();
+  assert.deepEqual(selections,[['home',2026,'silo:99:a']]);
+  assert.match(html(),/My Re-View/);
+  assert.equal(timerCount(),0);
+});
+
+test('a profile without a PIN can be chosen after backing out of a protected one', async () => {
+  const {html,click,selections,nextPoll}=await loginPage();
+  await click('silo-start');
+  await nextPoll();
+  await click('silo-profile','0');
+  await click('silo-back');
+  await click('silo-profile','1');
+  assert.deepEqual(selections,[{id:'b'},['home',2026,'silo:99:profile']]);
+  assert.match(html(),/My Re-View/);
+});
+
+test('polling respects server timing, suppresses invalid URLs and returns to sign-in after expiry', async () => {
+  let attempts=0;
+  const {html,click,nextPoll,timerCount}=await loginPage({
+    startSilo:async()=>({status:'pending',userCode:'0000-0001',verificationUrl:'javascript:alert(1)',interval:6}),
+    pollSilo:async()=>{
+      if(++attempts===1) return {status:'pending',interval:12};
+      throw Object.assign(new Error(),{status:410});
+    },
+  });
+  await click('silo-start');
+  assert.match(html(),/0000 0001/);
+  assert.doesNotMatch(html(),/Open Silo|javascript:/);
+  await nextPoll();
+  await nextPoll(12000);
+  assert.match(html(),/Silo code expired/);
+  assert.match(html(),/Sign in with Silo/);
+  assert.equal(timerCount(),0);
+});
+
+test('cancellation discards a late approval and stops polling', async () => {
+  const gate=Promise.withResolvers();
+  let pollSignal,cancels=0;
+  const {html,click,nextPoll,selections,timerCount}=await loginPage({
+    pollSilo:signal=>{pollSignal=signal;return gate.promise},
+    cancelSilo:async()=>{cancels++},
+  });
+  await click('silo-start');
+  const pending=nextPoll();
+  await click('silo-cancel');
+  assert.ok(pollSignal.aborted);
+  assert.equal(cancels,1);
+  gate.resolve({status:'ok'});
+  await pending;
+  assert.equal(timerCount(),0);
+  assert.deepEqual(selections,[]);
+  assert.match(html(),/Sign in with Silo/);
+  assert.doesNotMatch(html(),/Waiting for approval/);
+});
+
+test('a restored tab checks the active cookie instead of restoring the previous Silo profiles',async()=>{
+  const {html,click,nextPoll,freeze,restore}=await loginPage();
+  await click('silo-start');
+  await nextPoll();
+  assert.match(html(),/Mila B/);
+  freeze();
+  assert.equal(html(),'');
+  await restore();
+  assert.match(html(),/Sign in with Silo/);
+  assert.doesNotMatch(html(),/Mila B|1234 5678/);
+});
+
+test('a standalone Silo viewer can switch to Plex on the leaderboard and Data, with no admin privileges', async () => {
+  for(const hash of ['#leaderboard','#data']){
+    const calls=[];
+    const {html,changeScope,navigate}=await page(hash,async (route,year,user,scope)=>{
+      calls.push(scope);
+      return route==='home'?recap(2):{year,viewers:[]};
+    },{siloEnabled:true,id:'silo:23:guest',provider:'silo'});
+    assert.doesNotMatch(html(),/data-cmd="admin"|<option value="plex" disabled>/);
+    await changeScope('plex');
+    assert.deepEqual(calls,['all','plex']);
+    await navigate('');
+    assert.deepEqual(calls,['all','plex','all']);
+    assert.match(html(),/<option value="all" selected>/);
+    assert.match(html(),/<option value="plex" disabled>/);
+  }
+});
 
 test('main navigation pairs icons with labels and marks one current page for each role', async () => {
   for (const [hash,isAdmin,current] of [['',false,'home'],['#admin',false,'home'],['#user/2',true,'admin'],['#data',true,'data']]) {
