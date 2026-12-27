@@ -1,13 +1,20 @@
 // Loaded only by the self-hosted app. Authentication stays in the server's HTTP-only cookies.
 const live = (() => {
-  async function api(path, method = 'GET', data) {
+  let siloEnabled = false;
+  async function api(path, method = 'GET', data, signal) {
     const options = { method, cache: 'no-store' };
+    if (signal) options.signal = signal;
     if (data) {
       options.headers = { 'Content-Type': 'application/json' };
       options.body = JSON.stringify(data);
     }
     const response = await fetch('/api/' + path, options);
     const body = await response.json().catch(() => null);
+    // Signed-out /me discloses only the available provider. Signed-in /me
+    // distinguishes Silo history from the optional Silo login method.
+    if (path === 'me' && (response.ok || response.status === 401)) {
+      siloEnabled = body?.siloLoginEnabled === true;
+    }
     if (!response.ok) {
       const message = body?.error || response.statusText || `Request failed (${response.status})`;
       throw Object.assign(new Error(message), { status: response.status });
@@ -42,8 +49,16 @@ const live = (() => {
   }
 
   async function connect() {
+    if (sessionStorage.getItem('rvLogin')) {
+      try {
+        await finishLogin();
+      } catch (error) {
+        // Even a failed Plex redirect should offer any other configured provider.
+        await api('me').catch(() => {});
+        throw error;
+      }
+    }
     try {
-      if (sessionStorage.getItem('rvLogin')) await finishLogin();
       return await api('me');
     } catch (error) {
       if (error.status === 401) return null;
@@ -65,6 +80,11 @@ const live = (() => {
 
   return {
     connect, signIn, load,
+    get siloEnabled() { return siloEnabled; },
+    startSilo: signal => api('auth/silo/start', 'POST', {}, signal),
+    pollSilo: signal => api('auth/silo/poll', 'POST', {}, signal),
+    selectSilo: (profile, signal) => api('auth/silo/select', 'POST', profile, signal),
+    cancelSilo: () => api('auth/silo/cancel', 'POST', {}),
     setLink: (year, change) => api('admin/links?' + new URLSearchParams({year}), 'POST', change),
     signOut: () => api('logout', 'POST'),
     refresh: () => api('admin/refresh', 'POST'),

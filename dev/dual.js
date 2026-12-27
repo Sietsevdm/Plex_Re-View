@@ -1,7 +1,8 @@
-// Local Plex + Silo demo only. Run node dev/dual.js and open http://127.0.0.1:42817/.
+// Local demo. Run node dev/dual.js and open http://127.0.0.1:42817/ for
+// instant Plex login or http://127.0.0.1:42818/ in a fresh browser for Silo.
 // The login shortcut signs a demo-only cookie. Never deploy this file.
 import { createServer } from 'node:http';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -56,11 +57,104 @@ function tautulli(cmd, q) {
   }
 }
 
+// One fictional Silo household. Include the same two profiles in admin insights.
+const alex = accounts.find(a => a.user_id === 5);
+alex.profiles.push({ profile_id: 'sam', profile_name: 'Sam' });
+const user = { id: String(alex.user_id), username: alex.username, email: '', role: 'user',
+  permissions: [], download_allowed: false, password_change_required: false };
+const profiles = {
+  avatar_upload_enabled: false, max_advisory_age_supported: false, require_advisory_age_supported: false,
+  requests_allowed_supported: false, excluded_tags_supported: false, farm_avatars_supported: false,
+  items: alex.profiles.map(({ profile_id: id, profile_name: name }) => ({
+    id, name, sync_id: null, has_pin: id === 'sam', is_primary: id === 'default', is_child: false,
+    max_content_rating: '', max_advisory_age: null, require_advisory_age: false, requests_allowed: false,
+    excluded_tags: [], quality_preference: '', language: 'en', preferred_metadata_language: '',
+    subtitle_language: '', subtitle_mode: '', auto_skip_intro: false, auto_skip_credits: false,
+    auto_skip_recap: false, auto_play_next_preview: false, show_forced_subtitles: false,
+    library_restrictions_enabled: false, allowed_library_ids: [], max_playback_quality: '',
+    created_at: '2025-01-01T00:00:00Z', updated_at: '2025-01-01T00:00:00Z', avatar: '', avatar_source: 'none',
+  })),
+};
+const devices = new Map(), sessions = new Map();
+const opaque = () => randomBytes(32).toString('base64url');
+function activate(req, res, code) {
+  const flow = [...devices.values()].find(d => d.code === code);
+  if (!flow || flow.status !== 'pending' || Date.now() >= flow.until) {
+    return res.writeHead(410).end('Start another demo sign-in in Re-View.');
+  }
+  flow.opened = true;
+  if (req.method === 'POST') flow.status = 'approved';
+  return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(`
+    <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Silo demo</title>
+    <style>body{background:#101112;color:#fafafa;font:17px/1.5 system-ui;max-width:28rem;margin:12vh auto;padding:24px}
+    button{background:#52dcca;border:0;border-radius:9px;padding:12px 25px;font:bold 16px system-ui;cursor:pointer}</style>
+    <h1>Silo · Local demo</h1><p>This fictional account has two profiles. Alex has viewing history.
+    Sam is a new viewer with demo PIN <b>1234</b>.</p>
+    ${flow.status === 'approved' ? '<p>Approved. Return to Re-View and choose a profile.</p>' :
+      `<p>Re-View code <b>${code.slice(0, 4)} ${code.slice(4)}</b></p><form method="post"><button>Approve</button></form>`}`);
+}
+
+async function login(req, res, path, json) {
+  const route = req.method + ' ' + path;
+  let text = '';
+  for await (const chunk of req) {
+    if ((text += chunk).length > 4096) return res.writeHead(413).end();
+  }
+  const body = text ? JSON.parse(text) : {};
+  if (route === 'POST /auth/device/start') {
+    const device_code = opaque(), until = Date.now() + 900000, verification_uri = upstream + '/activate';
+    const code = String(randomInt(10000000, 100000000));
+    devices.set(device_code, { code, until, binding: body.binding, status: 'pending', opened: false });
+    setTimeout(() => devices.delete(device_code), 900000).unref();
+    return json({ device_code, user_code: code.slice(0, 4) + '-' + code.slice(4), match_code: 'demo reel',
+      verification_uri, verification_uri_complete: verification_uri + '?code=' + code,
+      expires_at: new Date(until).toISOString(), expires_in: 900, interval: 2, temporary: false,
+      device_name: 'Re-View', device_platform: 'Web', client_purpose: 'device_login' }, 201);
+  }
+  const flow = devices.get(body.device_code);
+  if (route === 'POST /auth/device/cancel') {
+    if (flow && ['pending', 'approved'].includes(flow.status)) flow.status = 'canceled';
+    return json({ status: flow?.status || 'expired' });
+  }
+  if (route === 'POST /auth/device/poll') {
+    if (flow?.binding && createHash('sha256').update(Buffer.from(body.binding_secret || '', 'base64url'))
+      .digest('base64url') !== flow.binding) return res.writeHead(403).end();
+    const poll = { status: flow?.status || 'expired', poll_after: 2, opened: !!flow?.opened,
+      profile_id: '', profile_token: '', temporary: false };
+    if (flow?.status === 'pending') poll.expires_at = new Date(flow.until).toISOString();
+    if (flow?.status === 'approved') {
+      flow.status = 'consumed';
+      const access_token = opaque();
+      sessions.set(access_token, Date.now() + 3600000);
+      poll.tokens = { access_token, refresh_token: opaque(), expires_in: 3600, user };
+    }
+    return json(poll);
+  }
+  const token = /^Bearer (.+)$/.exec(req.headers.authorization)?.[1];
+  if (!(sessions.get(token) > Date.now())) return res.writeHead(401).end();
+  if (route === 'GET /account/me') return json(user);
+  if (route === 'GET /profiles') return json(profiles);
+  if (route === 'POST /profiles/sam/verify-pin') {
+    return json(body.pin === '1234' ? { valid: true, profile_token: opaque(),
+      expires_at: new Date(Date.now() + 3600000).toISOString() } : { valid: false, expires_at: null });
+  }
+  if (route === 'POST /auth/logout') {
+    sessions.delete(token);
+    return res.writeHead(204).end();
+  }
+  return res.writeHead(404).end();
+}
+
 function handle(req, res) {
   const { pathname, searchParams: q } = new URL(req.url, upstream);
-  const json = body => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+  const json = (body, status = 200) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
   const missing = () => res.writeHead(404).end();
-  if (req.method !== 'GET' || req.headers.host !== new URL(upstream).host) return missing();
+  if (req.headers.host !== new URL(upstream).host) return missing();
+  if (pathname === '/activate' && ['GET', 'POST'].includes(req.method)) return activate(req, res, q.get('code'));
+  if (/^\/api\/v2\/(auth|profiles|account)\b/.test(pathname)) {
+    return login(req, res, pathname.slice('/api/v2'.length), json).catch(() => res.writeHead(400).end());
+  }
+  if (req.method !== 'GET') return missing();
   if (pathname === '/' || pathname === '/login') {
     const id = Number(q.get('user') || 1);
     if (!users.some(u => u.user_id === id)) return missing();
@@ -122,7 +216,7 @@ function start() {
       env: {
         TZ: 'UTC', LISTEN_HOST: host, PORT: '42818', SESSION_SECRET: secret, RE_VIEW_DATA_DIR: directory,
         TAUTULLI_URL: upstream, TAUTULLI_API_KEY: randomUUID(), PLEX_URL: upstream, PLEX_TOKEN: randomUUID(),
-        SILO_URL: upstream, SILO_API_KEY: randomUUID(),
+        SILO_URL: upstream, SILO_API_KEY: randomUUID(), SILO_LOGIN: 'true',
       },
     });
     const stop = () => child.kill();
@@ -136,6 +230,7 @@ function start() {
       process.exitCode = code || 0;
     });
     console.log(`Demo login: ${upstream}/ (Sietse, admin) or ${upstream}/?user=2 (Mila)`);
+    console.log(`Silo demo: ${app}/ in a fresh browser. Choose Alex or Sam (PIN 1234).`);
   });
 }
 

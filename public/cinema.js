@@ -29,7 +29,7 @@
   const defaults = {year:account?.years[0],dataYear:null,viewer:account?.id,user:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0,feature:'',rotate:!reduced.matches};
   let state = {...defaults}, paused = true, elapsed = 0, raf = 0, cardFile, lastSaved;
   const me = () => demo ? demo.years[state.year].stories[state.viewer].user : account;
-  const admin = () => !!account?.isAdmin && state.viewer === account.id;
+  const admin = () => !!account?.isAdmin && account.provider!=='silo' && state.viewer === account.id;
   const wrapped = () => demo ? demo.years[state.year].stories[state.user] : payload;
   const serverName = () => servers?servers.scopeName():esc(account.server);
   const linking = () => servers && admin() && state.page==='admin' && state.adminTab==='links';
@@ -55,6 +55,8 @@
   const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const times = Array.from({length:24},(_,i)=>String(i).padStart(2,'0')+':00');
   const iconPaths = {
+    lock:'M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+    external:'M14 4h6v6M20 4l-9 9M9 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4',
     link:'M10 13a5 5 0 0 0 7.54.54l3-3A5 5 0 0 0 13.46 3.46l-1.72 1.72M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.08 7.08l1.72-1.72',
     layers:'m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
     map:'M3 4a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM17 20a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM7 4h9a4 4 0 0 1 0 8H8a4 4 0 0 0 0 8h9',
@@ -518,10 +520,108 @@
     return title+scope+(records.length?`<div class="grid2">${records.map(record).join('')}</div>`:
       `<p class="note">Server records unavailable${year?' for '+year:''}.</p>`);
   }
+  const loginShell = (content,extra='') => `<div class="mast signin"><div class="brand">${mark}Re-View</div></div>
+    <section class="hero pad login">${art('assets/dunes.jpg')}<div class="intro ${extra}">${content}</div></section>`;
   function signedOut(error=''){
-    return `<div class="mast signin"><div class="brand">${mark}Re-View</div></div><section class="hero pad login">${art('assets/dunes.jpg')}<div class="intro">${kicker('Your year in streaming')}${big('Your<br><span class="gold">Re-View</span>')}
+    const silo=!demo&&live.siloEnabled;
+    return loginShell(`${kicker('Your year in streaming')}${big('Your<br><span class="gold">Re-View</span>')}
       <p>Relive your favourite shows, movie nights and “just one more” episodes.</p>
-      ${button(demo?'profiles':'login','Sign in with Plex','play','action primary')}${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}</div></section>`;
+      <div class="cluster providers">${button(demo?'profiles':'login','Sign in with Plex','play','action primary')}
+        ${silo?button('silo-start','Sign in with Silo','screen','action silo-provider'):''}</div>
+      ${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}`);
+  }
+
+  // The pending authorization lives in an HTTP-only cookie. Only the short
+  // user code and the available profile choices are displayed in this tab.
+  let device=null;
+  const cancelDeviceButton=()=>button('silo-cancel','Cancel','','action');
+  function deviceStep(content,focus){
+    root.innerHTML=loginShell(kicker('Silo sign-in')+content,'device-login');
+    if(focus) $(focus)?.focus({preventScroll:true});
+  }
+  function showCode({userCode,verificationUrl}){
+    let open='';
+    if(verificationUrl){
+      try{
+        const url=new URL(verificationUrl);
+        const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+        if((url.protocol==='https:'||(local&&url.protocol==='http:'))&&!url.username&&!url.password){
+          open=`<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer" class="action primary">Open Silo ${icon('external')}</a>`;
+        }
+      }catch{/* The code can still be entered manually. */}
+    }
+    deviceStep(`${big('Approve in <span>Silo</span>')}
+      <p>${open?'Open Silo and approve Re-View. If prompted, enter this code.':'Open device activation on your Silo server and enter this code to approve Re-View.'} Then return here.</p>
+      <output class="device-code" aria-label="Device code">${esc(userCode.replace('-',' '))}</output>
+      <div class="cluster">${open}${cancelDeviceButton()}</div>
+      <small role="status">Waiting for approval…</small>`,open?'.device-login a':'[data-cmd=silo-cancel]');
+  }
+  function chooseSiloProfile(error=''){
+    const {profiles,selected}=device;
+    const alert=error?`<small role="alert">${esc(error)}</small>`:'';
+    if(selected?.hasPin){
+      deviceStep(`${big('Profile <span>PIN</span>')}
+        <form class="silo-pin" method="post" autocomplete="off">
+          <label>Enter the Silo PIN for <b>${esc(selected.name)}</b>
+            <input name="pin" type="password" maxlength="72" required autocomplete="off" spellcheck="false">
+          </label>${alert}
+          <div class="cluster"><button type="submit" class="action primary">Continue ${icon('arrow')}</button>
+            ${profiles.length>1?button('silo-back','Change profile'):''}${cancelDeviceButton()}</div>
+        </form>`,'.silo-pin input');
+      return;
+    }
+    deviceStep(`${big('Who’s <span>watching?</span>')}
+      <div class="device-choices">${profiles.map((p,i)=>button('silo-profile',
+        avatar(p.name)+`<span class="stretch">${esc(p.name)}</span>`+(p.hasPin?`<span class="lock">${icon('lock')} PIN</span>`:'')+icon('next'),
+        '','action',`data-value="${i}"`)).join('')}</div>
+      ${alert}${cancelDeviceButton()}`,'[data-cmd=silo-profile]');
+  }
+  function clearDevice(){
+    if(!device) return;
+    clearTimeout(device.timer);
+    device.controller.abort();
+    device=null;
+  }
+  async function cancelDevice(){
+    if(!device) return;
+    clearDevice();
+    const id=++requestId;
+    deviceStep('<p role="status">Cancelling sign-in…</p>');
+    try{await live.cancelSilo()}catch{/* The short-lived request also expires on the server. */}
+    if(id===requestId) showLogin();
+  }
+  async function deviceRequest(flow,action,profile){
+    const signal=flow.controller.signal;
+    try{
+      const result=await (action==='start'?live.startSilo(signal):
+        action==='select'?live.selectSilo(profile,signal):live.pollSilo(signal));
+      if(flow!==device) return;
+      if(result.status==='ok'){
+        clearDevice();
+        history.replaceState(null,'',location.pathname);
+        return route();
+      }
+      if(result.status==='profiles'&&Array.isArray(result.profiles)&&result.profiles.length){
+        flow.profiles=result.profiles;
+        flow.selected=flow.profiles.length===1&&flow.profiles[0].hasPin?flow.profiles[0]:null;
+        return chooseSiloProfile();
+      }
+      if(result.status!=='pending'||(action==='start'&&!result.userCode)) throw new Error('Silo sign-in could not be completed. Please try again.');
+      if(action==='start') showCode(result);
+      flow.interval=Math.max(1,Number(result.interval)||flow.interval||5);
+      flow.timer=setTimeout(()=>deviceRequest(flow,'poll'),flow.interval*1000);
+    }catch(error){
+      if(flow!==device) return;
+      if(action==='select'&&[400,403,429].includes(error.status)){
+        return chooseSiloProfile(error.message);
+      }
+      showLogin(error.status===410?'Your Silo code expired. Sign in again to get a new code.':error.message);
+    }
+  }
+  function authorizeProfile(pin){
+    const {id}=device.selected;
+    deviceStep(`<p role="status">Opening your Re-View…</p>${cancelDeviceButton()}`);
+    return deviceRequest(device,'select',pin?{id,pin}:{id});
   }
   function profiles(){
     return `<section class="route"><div class="profiles">${button('back','Back','back','textlink')}${kicker(serverName())}<h2>Choose a demo viewer</h2>
@@ -1048,7 +1148,8 @@
     render({focus:':is([data-cmd=pause],[data-cmd=next]):not(:disabled)'});
   }
   // One response belongs to one route. Discard slower requests after switching years or users.
-  function showLogin(error=''){
+  function clearSession(){
+    clearDevice();
     stopRotation();
     requestId++;
     account=null;payload=null;cardFile=null;servers=null;
@@ -1056,6 +1157,9 @@
     visited.clear();missingLogos.clear();openPeek=-1;
     state={...defaults,page:'logout'};
     cancelAnimationFrame(raf);
+  }
+  function showLogin(error=''){
+    clearSession();
     root.innerHTML=signedOut(error);
     top();
   }
@@ -1110,7 +1214,7 @@
   }
   function changeScope(next){
     if(!servers||linking()||!['all','plex','silo'].includes(next)||next===state.scope) return;
-    if(next==='plex'&&state.user.startsWith('silo:')) return;
+    if(next==='plex'&&['home','user'].includes(state.page)&&state.user.startsWith('silo:')) return;
     state.scope=next;
     state.breakdown=false;
     return loadPage('.source-picker select');
@@ -1137,9 +1241,10 @@
     }
   }
   async function route(){
+    if(device) return cancelDevice();
     const id=++requestId;
     if(!account){
-      root.innerHTML='<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>Connecting to Plex…</p></section>';
+      root.innerHTML='<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>Connecting to Re-View…</p></section>';
       try{
         const profile=await live.connect();
         if(id!==requestId) return;
@@ -1159,7 +1264,8 @@
     const other=page==='user'&&admin()&&(/^\d+$/.test(idParam)||(servers&&/^silo:[^/]+$/.test(idParam)));
     const target=other?'user':Object.hasOwn(pages,page)&&(page!=='admin'||admin())?page:'home';
     if(target==='admin') state.adminTab=servers&&idParam!=='overview'?'links':'overview';
-    if(other&&idParam.startsWith('silo:')&&state.scope==='plex') state.scope='all';
+    if(state.scope==='plex'&&((other&&idParam.startsWith('silo:'))||
+      (target==='home'&&state.viewer.startsWith('silo:')))) state.scope='all';
     Object.assign(state,{page:target,user:other?idParam:state.viewer,panel:'',scene:0,index:0,bingeIndex:0});
     paused=true;elapsed=0;
     return loadPage();
@@ -1282,6 +1388,15 @@
     if(!e.target.closest?.('.account')) hideAccount();
     if(openPeek>=0&&!e.target.closest?.('.quick,.peek')){dismissPeek();remember()}
   });
+  root.addEventListener('submit',e=>{
+    if(!e.target.matches('.silo-pin')) return;
+    e.preventDefault();
+    if(!device?.selected?.hasPin) return;
+    const input=e.target.elements.pin;
+    const pin=input.value;
+    input.value='';
+    if(pin) return authorizeProfile(pin);
+  });
   root.addEventListener('click',async e=>{
     const t=e.target.closest('button');
     if(!t||t.disabled) return;
@@ -1301,8 +1416,22 @@
     if(cmd==='layout'){
       pickerMode=value;return render({animate:false,focus:`[data-cmd=layout][data-value="${value}"]`});
     }
+    if(!demo&&state.page==='logout'&&cmd==='silo-start'&&live.siloEnabled&&!device){
+      device={controller:new AbortController()};
+      deviceStep(`<p role="status">Getting your Silo code…</p>${cancelDeviceButton()}`);
+      return deviceRequest(device,'start');
+    }
+    if(device){
+      if(cmd==='silo-cancel') return cancelDevice();
+      if(cmd==='silo-back'){device.selected=null;return chooseSiloProfile()}
+      if(cmd==='silo-profile'&&device.profiles?.[value]){
+        device.selected=device.profiles[value];
+        return device.selected.hasPin?chooseSiloProfile():authorizeProfile();
+      }
+      return;
+    }
     if(!demo&&cmd==='login'){
-      t.disabled=true;
+      root.querySelectorAll('.providers button').forEach(el=>{el.disabled=true});
       try{await live.signIn()}catch(error){showLogin(error.message)}
       return;
     }
@@ -1466,6 +1595,7 @@
     }
   });
   document.addEventListener('keydown',e=>{
+    if(device&&e.key==='Escape'){e.preventDefault();return cancelDevice()}
     if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.target.matches('select,input')) return;
     if(e.key==='Escape'){
       if(openPeek>=0){dismissPeek(true);remember();return}
@@ -1511,6 +1641,12 @@
     paused=true;
   }
   if(!demo){
+    // A back/forward cache snapshot can outlive a session or contain a pending
+    // profile PIN. Drop it before freezing and recheck the cookie on restore.
+    window.addEventListener('pagehide',e=>{
+      if(e.persisted){clearSession();root.innerHTML=''}
+    });
+    window.addEventListener('pageshow',e=>{if(e.persisted) return route()});
     window.addEventListener('hashchange',route);
     route();
     return;

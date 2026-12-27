@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { buildWrapped, buildLeaderboard, bandwidthByYear, emptySplit } from './stats.js';
 import { createSilo } from './silo.js';
+import { createSiloLogin } from './silo-login.js';
 import { combine, profileChoices, profileStore } from './sources.js';
 import { createArtwork } from './artwork.js';
 
@@ -19,6 +20,9 @@ const siloURL = process.env.SILO_URL?.trim(), siloKey = process.env.SILO_API_KEY
 if (!!siloURL !== !!siloKey) console.warn('Set both SILO_URL and SILO_API_KEY to enable Silo. Continuing with Plex.');
 const silo = siloURL && siloKey ? createSilo({ url: siloURL, apiKey: siloKey }) : null;
 const links = silo && profileStore(process.env.RE_VIEW_DATA_DIR || 'data', TAUTULLI_URL, siloURL);
+const siloLogin = silo && /^true$/i.test(process.env.SILO_LOGIN?.trim()) ? createSiloLogin({
+  url: siloURL, publicUrl: process.env.SILO_PUBLIC_URL?.trim(),
+}) : null;
 // Only these files are public. Keep sample profiles and their artwork out of the web root.
 const files = new Map([
   ['/', 'text/html; charset=utf-8'],
@@ -63,20 +67,42 @@ const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('base64ur
 function setCookie(req, res, name, value, ttl) {
   const v = `${value}.${Date.now() + ttl * 1000}`;
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${name}=${ttl ? `${v}.${sign(name + v)}` : ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${secure}`);
+  const cookie = `${name}=${ttl ? `${v}.${sign(name + v)}` : ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${secure}`;
+  const existing = res.getHeader?.('Set-Cookie');
+  res.setHeader('Set-Cookie', existing ? [existing, cookie].flat() : cookie);
 }
 function getCookie(req, name) {
   const raw = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie || '')?.[1];
   if (!raw) return null;
-  const [value, exp, sig = ''] = raw.split('.');
+  const parts = raw.split('.');
+  if (parts.length !== 3) return null;
+  const [value, exp, sig] = parts;
   const good = sign(`${name}${value}.${exp}`);
-  if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
+  if (Buffer.byteLength(sig) !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
   return Date.now() < Number(exp) ? value : null;
 }
 function auth(req) {
   const id = getCookie(req, 'rv');
-  if (!id) throw httpErr(401, 'Not logged in');
-  return id;
+  if (id && /^\d+$/.test(id)) return { provider: 'plex', id };
+  const viewer = id && siloLogin?.viewer(id);
+  if (!viewer) throw httpErr(401, 'Not logged in');
+  return { provider: 'silo', id: viewer.id, name: viewer.name };
+}
+
+// A profile link grants access to a shared recap, never to the other
+// provider's permissions. Resolve the current link on every request.
+async function identity(req) {
+  const viewer = auth(req), pairs = links?.read();
+  let self = viewer.id;
+  if (viewer.provider === 'silo') {
+    // As in combine(), a stale link to a removed Plex user leaves the
+    // household profile independent until an admin updates the link.
+    for (const [p, s] of pairs) {
+      if (s === viewer.id && await findUser(p)) { self = p; break; }
+    }
+  }
+  const artworkOwner = viewer.provider === 'plex' ? self : JSON.stringify([viewer.id, self]);
+  return { viewer, self, pairs, artworkOwner };
 }
 
 // --- upstreams ---
@@ -118,7 +144,8 @@ const findUser = async id => (await users()).find(u => String(u.user_id) === Str
 const admins = ADMIN_USERS.toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
 const isAdmin = u => Boolean(u && (Number(u.is_admin) || admins.includes(String(u.username).toLowerCase())));
 async function requireAdmin(req) {
-  if (!isAdmin(await findUser(auth(req)))) throw httpErr(403, 'Admins only. Nice try though.');
+  const viewer = auth(req);
+  if (viewer.provider !== 'plex' || !isAdmin(await findUser(viewer.id))) throw httpErr(403, 'Admins only. Nice try though.');
 }
 function parseYear(url) {
   const year = Number(url.searchParams.get('year'));
@@ -260,11 +287,11 @@ async function dataset(year, scope, pairs) {
   return result;
 }
 
-async function linkBody(req) {
+async function jsonBody(req) {
   // A cross-origin HTML form cannot submit application/json. There is no CORS
   // grant for this privileged route. Reject oversized bodies before parsing.
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json' ||
-      req.headers['sec-fetch-site'] === 'cross-site') throw httpErr(403, 'Use the Re-View profile links page.');
+      req.headers['sec-fetch-site'] === 'cross-site') throw httpErr(403, 'Use the Re-View app to do this.');
   let bytes = 0;
   const chunks = [];
   for await (const chunk of req) {
@@ -283,7 +310,7 @@ async function profiles(req, res, url) {
   await requireAdmin(req);
   if (!silo) throw httpErr(404, 'Silo is not configured.');
   const year = parseYear(url);
-  const change = req.method === 'POST' && await linkBody(req);
+  const change = req.method === 'POST' && await jsonBody(req);
   const [plex, historyRows, [people, plays]] = await Promise.all([
     users(), history(year), Promise.all([siloPeople(), siloHistory(year)]).catch(() => { throw httpErr(502, unavailable); }),
   ]);
@@ -295,6 +322,7 @@ async function profiles(req, res, url) {
     plex: profileChoices(plex, plexRows, pairs.keys()),
     silo: profileChoices(people, plays, pairs.values()),
     links: Object.fromEntries(pairs),
+    siloLoginEnabled: !!siloLogin,
     viewers: buildLeaderboard(data.rows, year, data.users).viewers,
   };
 }
@@ -309,8 +337,36 @@ async function activity(year, scope) {
   } };
 }
 
+async function signInSilo(req, res, url) {
+  if (!siloLogin) throw httpErr(404, 'Silo sign-in is disabled.');
+  const body = await jsonBody(req);
+  const key = getCookie(req, 'rvpair');
+  const action = url.pathname.split('/').at(-1);
+  if (action === 'start') {
+    const { key: next, ...publicCode } = await siloLogin.start(key);
+    setCookie(req, res, 'rvpair', next, 30 * 60);
+    return publicCode;
+  }
+  if (action === 'cancel') {
+    setCookie(req, res, 'rvpair', '', 0);
+    await siloLogin.cancel(key);
+    return { status: 'canceled' };
+  }
+  const { session, ttl, ...status } = await siloLogin.step(key, action === 'select' ? body : null);
+  if (session) {
+    siloLogin.logout(getCookie(req, 'rv'));
+    setCookie(req, res, 'rvpair', '', 0);
+    setCookie(req, res, 'rv', session, ttl);
+  }
+  return status;
+}
+
 // --- routes ---
 const routes = {
+  'POST /api/auth/silo/start': signInSilo,
+  'POST /api/auth/silo/poll': signInSilo,
+  'POST /api/auth/silo/select': signInSilo,
+  'POST /api/auth/silo/cancel': signInSilo,
   'GET /api/admin/links': profiles,
   'POST /api/admin/links': profiles,
   'POST /api/auth/pin': async (req, res) => {
@@ -327,33 +383,44 @@ const routes = {
     const account = await plex('/user', { headers: { 'X-Plex-Token': pin.authToken } });
     const user = await findUser(account.id);
     if (!user) throw httpErr(403, `Sorry ${account.username}, you're not on this server's guest list.`);
+    siloLogin?.logout(getCookie(req, 'rv'));
+    siloLogin?.cancel(getCookie(req, 'rvpair'));
     setCookie(req, res, 'rv', user.user_id, 30 * 86400);
     return { ok: true };
   },
 
-  'POST /api/logout': async (req, res) => { setCookie(req, res, 'rv', '', 0); return { ok: true }; },
+  'POST /api/logout': async (req, res) => {
+    siloLogin?.logout(getCookie(req, 'rv'));
+    siloLogin?.cancel(getCookie(req, 'rvpair'));
+    setCookie(req, res, 'rv', '', 0);
+    return { ok: true };
+  },
 
   'GET /api/me': async req => {
-    const user = await findUser(auth(req));
+    const { viewer, self: id } = await identity(req);
+    const user = viewer.provider === 'silo' ? { user_id: id, friendly_name: viewer.name } : await findUser(id);
     if (!user) throw httpErr(401, 'Not logged in');
     const y = new Date().getFullYear();
     return {
       id: String(user.user_id),
-      isAdmin: isAdmin(user),
+      provider: viewer.provider,
+      isAdmin: viewer.provider === 'plex' && isAdmin(user),
+      siloLoginEnabled: !!siloLogin,
       siloEnabled: !!silo,
       tmdbEnabled: artwork.enabled,
       name: user.friendly_name || user.username,
       thumb: user.user_thumb || user.thumb,
-      server: await cached('server', 3600e3, () => tautulli('get_server_friendly_name')),
+      server: viewer.provider === 'silo' ? 'Silo' : await cached('server', 3600e3, () => tautulli('get_server_friendly_name')),
       years: [0, 1, 2, 3, 4].map(i => y - i),
     };
   },
 
   'GET /api/wrapped': async (req, res, url) => {
-    const self = auth(req), target = url.searchParams.get('user') || self;
+    const { viewer, self, pairs, artworkOwner } = await identity(req);
+    const target = url.searchParams.get('user') || self;
     if (target !== self) await requireAdmin(req);
     const year = parseYear(url);
-    const scope = scopeOf(url), pairs = links?.read();
+    const scope = scopeOf(url);
     const [view, prior] = await Promise.all([
       dataset(year, scope, pairs),
       dataset(year - 1, scope, pairs).catch(e => {
@@ -361,7 +428,9 @@ const routes = {
         return null;
       }),
     ]);
-    const { user, profiles } = view.profile(target) || {};
+    // Insights can omit a brand-new household profile with no activity.
+    const { user, profiles } = view.profile(target) || (viewer.provider === 'silo' && self === viewer.id
+      ? { user: { friendly_name: viewer.name }, profiles: { silo: viewer.name } } : {});
     if (!user) throw httpErr(404, 'No such user');
     // For the running year, compare with the same stretch of last year (1 Jan up to today's date), not a full year.
     const now = new Date(), samePeriod = year === now.getFullYear();
@@ -377,7 +446,7 @@ const routes = {
     const last = buildWrapped(lastRows, target, year - 1);
     return {
       ...(silo && { split: emptySplit(), profiles }),
-      ...buildWrapped(view.rows, target, year, view.users, artwork.register(self)),
+      ...buildWrapped(view.rows, target, year, view.users, artwork.register(artworkOwner)),
       warning: view.warning || (prior?.warning || !prior ? 'Last year’s comparison is unavailable.' : undefined),
       elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
@@ -386,10 +455,11 @@ const routes = {
   },
 
   'GET /api/leaderboard': async (req, res, url) => {
-    const self = auth(req);
+    const { pairs, artworkOwner } = await identity(req);
     const year = parseYear(url);
-    const view = await dataset(year, scopeOf(url), links?.read());
-    return { ...buildLeaderboard(view.rows, year, view.users, artwork.register(self)), warning: view.warning };
+    const view = await dataset(year, scopeOf(url), pairs);
+    const register = artwork.register(artworkOwner);
+    return { ...buildLeaderboard(view.rows, year, view.users, register), warning: view.warning };
   },
 
   'GET /api/admin': async (req, res, url) => {
@@ -432,10 +502,10 @@ const routes = {
 
   // Keep the images same-origin for share cards. Old clients can still request a Plex path.
   'GET /api/img': async (req, res, url) => {
-    const self = auth(req);
+    const { artworkOwner } = await identity(req);
     const { ref, kind, src } = Object.fromEntries(url.searchParams);
     if (!ref && (kind === 'logo' || !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src))) throw httpErr(400, 'Bad image');
-    const result = ref ? await artwork.get(self, ref, kind) : await artwork.plexImage(src);
+    const result = ref ? await artwork.get(artworkOwner, ref, kind) : await artwork.plexImage(src);
     if (!result) throw httpErr(404, 'No image');
     const fallback = artwork.enabled && result.fallback;
     if (fallback && !artworkWarnings.has(fallback)) {
@@ -472,6 +542,8 @@ http.createServer(async (req, res) => {
     if (out !== undefined) send(res, 200, out);
   } catch (e) {
     if (!e.status) console.error(e);
-    if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'Something broke. Check the server logs.' });
+    const signIn = url.pathname === '/api/me' && e.status === 401;
+    if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'Something broke. Check the server logs.',
+      ...(signIn && { siloLoginEnabled: !!siloLogin }) });
   }
 }).listen(PORT, process.env.LISTEN_HOST, () => console.log(`Re-View listening on :${PORT}`));

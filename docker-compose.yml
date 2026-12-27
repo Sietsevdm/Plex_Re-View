@@ -23,6 +23,8 @@ services:
       ADMIN_USERS: ${ADMIN_USERS:-}
       SILO_URL: ${SILO_URL:-}
       SILO_API_KEY: ${SILO_API_KEY:-}
+      SILO_LOGIN: "${SILO_LOGIN:-false}"
+      SILO_PUBLIC_URL: ${SILO_PUBLIC_URL:-}
 
 volumes:
   review-data:

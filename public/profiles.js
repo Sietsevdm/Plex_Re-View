@@ -7,7 +7,7 @@ window.ReViewProfiles = ({state, admin, button, tabs, avatar, icon, fmt, many, h
   const scopeName=()=>sources[state.scope];
   const adminTabs=()=>tabs('admin-tab',{links:'Profile links',overview:'Server overview'},state.adminTab,'Admin tools');
   const scopePicker=()=>`<label class="source-picker">${dot(state.scope)}
-    <select aria-label="Server">${Object.entries(sources).map(([id,name])=>`<option value="${id}"${id===state.scope?' selected':''}${id==='plex'&&state.user.startsWith('silo:')?' disabled':''}>${name}</option>`).join('')}</select>${icon('down')}</label>`;
+    <select aria-label="Server">${Object.entries(sources).map(([id,name])=>`<option value="${id}"${id===state.scope?' selected':''}${id==='plex'&&['home','user'].includes(state.page)&&state.user.startsWith('silo:')?' disabled':''}>${name}</option>`).join('')}</select>${icon('down')}</label>`;
   const splitBand=(part,width=100)=>`<span class="watch-band" aria-hidden="true"><span style="width:${width}%">${part.plex?`<i style="flex:${Number(part.plex)}"></i>`:''}${part.silo?`<i class="silo" style="flex:${Number(part.silo)}"></i>`:''}</span></span>`;
   const timeStr=seconds=>seconds<3600?Math.round(seconds/60)+' min':fmt(Math.round(seconds/360)/10)+' h';
   const bySource=(part,key)=>`<span class="by-source">${sourceName(key)} <b>${timeStr(part[key])}</b></span>`;
@@ -88,7 +88,7 @@ window.ReViewProfiles = ({state, admin, button, tabs, avatar, icon, fmt, many, h
       </select>${icon('down')}</span>
     </label>`;
   }
-  function linksPage({plex,silo,links,viewers}){
+  function linksPage({plex,silo,links,viewers,siloLoginEnabled}){
     const p=directory(plex), s=directory(silo);
     const rows=Object.entries(links), used=new Set(Object.values(links));
     const plexChoices=[...p.values()].filter(item=>!Object.hasOwn(links,item.id));
@@ -115,7 +115,7 @@ window.ReViewProfiles = ({state, admin, button, tabs, avatar, icon, fmt, many, h
         </div>
       </section>`:`<p class="note">No unlinked ${plexChoices.length?'Silo':'Plex'} profiles available.</p>`;
     return `<div class="route links-page">${pageHead('Profile links','Admin · Plex + Silo',button('combined-board','Leaderboard','trophy','action minor'))}
-      ${adminTabs()}<p class="link-intro">Link profiles that belong to the same person. They’ll share one recap and one leaderboard spot across all years. The Plex account will be able to see the Silo profile’s watch history.</p>
+      ${adminTabs()}<p class="link-intro">Link profiles that belong to the same person. They’ll share one recap and one leaderboard spot across all years. ${siloLoginEnabled?'Anyone who signs in with either profile can see the combined watch history.':'The Plex account will be able to see the Silo profile’s watch history.'}</p>
       ${hint}${builder}
       <h2>Linked profiles · ${rows.length}</h2>
       ${list(rows,([pid,sid])=>{
