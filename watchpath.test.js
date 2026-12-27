@@ -171,16 +171,17 @@ test('lifetime progress crosses years and sources while the selected year sets t
   }
 });
 
-test('Watchpath completions win, partial episodes combine with fallback history, started titles stay out of suggestions',async t=>{
+test('library flags override only the matching provider and episode, and completed imports need no plays',async t=>{
   const {catalog:load,summary}=await setup(t);
   const catalog=await load();
-  const sync={status:'mixed',providers:['plex'],syncedAt:started*1000,byId:new Map([
-    ['crime',{available:['s1'],watched:[],episodes:{s1:['1.1']},started:true}],
-    ['other',{available:['Other','Sequel'],watched:['Other','Sequel'],episodes:{},started:true}],
-    ['starwars',{available:['A New Hope'],watched:[],episodes:{},started:true}]
-  ])};
+  const flag=(row,played)=>({...row,played,started:played});
+  const libraries=[{id:'7',rows:[
+    flag(episode(1,1),true),flag(episode(1,2),false),
+    flag(play('Other'),true),flag(play('Sequel'),true),
+    {...flag(play('A New Hope'),false), started:true},
+  ]}];
   const rows=[episode(1,2),play('Other',{percent_complete:5})];
-  const recap=partial=>summary(catalog,rows,['7','silo:20:x'],year,null,sync,partial);
+  const recap=partial=>summary(catalog,rows,['7','silo:20:x'],year,null,libraries,partial);
   assert.equal(recap().unfinished.find(p=>p.id==='crime').finished,0);
   rows.push(episode(1,2,{user_id:'silo:20:x'}));
   const guide=recap();
@@ -188,28 +189,39 @@ test('Watchpath completions win, partial episodes combine with fallback history,
   assert.ok(!guide.unfinished.some(p=>p.id==='other'));
   assert.deepEqual(guide.suggestions.map(p=>p.id),['dune']);
   assert.ok(guide.unfinished.find(p=>p.id==='starwars').verified);
-  assert.match(render(guide),/Watchpath · Plex/);
-  assert.match(render(guide),/Watchpath settings/);
   assert.deepEqual(recap(true).suggestions,[]);
   assert.deepEqual(recap(true).unfinished,[]);
+  // Even when both servers are online, availability in one must never
+  // suppress history for a title missing from the other.
+  libraries.push({id:'silo:20:x',rows:[flag(episode(2,1),false)]});
+  assert.equal(recap().unfinished.find(p=>p.id==='crime').finished,1);
+  libraries[1].rows.push(flag(episode(1,2),false));
+  assert.equal(recap().unfinished.find(p=>p.id==='crime').finished,0);
+  assert.deepEqual(summary(catalog,[],['8'],year,null,libraries).unfinished,[]);
 });
-test('sync failures, invalid responses and wrong provider scopes fall back without exposing credentials',async t=>{
-  let reply;
-  const calls=t.mock.method(globalThis,'fetch',async (url,options)=>{
-    assert.equal(url,'http://guide:8098/app/integrations/re-view/progress');
-    assert.equal(options.redirect,'error');
-    return Response.json(reply);
-  });
-  const guide=createWatchpath({...config,WATCHPATH_SYNC_SECRET:'x'.repeat(32)});
-  const progress=()=>guide.progress({plexId:'7'});
-  const valid={version:1, providers:['plex'],syncedAt:Date.now(),franchises:[]};
-  for(reply of [null,{}, {...valid,providers:['silo']},{...valid,franchises:[{}]}, {...valid,syncedAt:'today'}]){
-    assert.deepEqual(await progress(),{status:'offline'});
-  }
-  reply=valid;
-  assert.equal((await progress()).status,'synced');
-  const short=createWatchpath({...config,WATCHPATH_SYNC_SECRET:'x'});
-  assert.deepEqual(await short.progress({plexId:'7'}),{status:'offline'});
-  assert.deepEqual(await createWatchpath(config).progress({plexId:'7'}),{status:'history'});
-  assert.equal(calls.mock.callCount(),6);
+
+test('a season combines played episodes across servers and handles duplicate editions and extra episodes',async t=>{
+  const {catalog:load,summary}=await setup(t);
+  const catalog=await load();
+  const played=(s,n)=>({...episode(s,n),played:true});
+  const libraries=[{id:'7',rows:[played(1,1),played(1,1),played(2,1),played(2,2)]},
+    {id:'silo:20:x',rows:[played(1,2),{...played(2,3),played:false}]}];
+  const recap=()=>summary(catalog,[],['7','silo:20:x'],year,null,libraries);
+  assert.equal(recap().unfinished[0].gap,'The Show (Season 2)');
+  libraries[0].rows.push(played(2,3));
+  assert.deepEqual(recap().unfinished,[]);
+  assert.ok(!recap().suggestions.some(f=>f.id==='crime'));
+});
+
+test('franchise shelf reports direct, fallback and reconnect states without asking to share progress',()=>{
+  const base={url:config.WATCHPATH_PUBLIC_URL,provider:'plex',checkedAt:Date.now()};
+  const both=render({...base,sources:{plex:'library',silo:'library'}});
+  assert.match(both,/Watched status from Plex \+ Silo/);
+  assert.doesNotMatch(both,/Manage link|Watchpath settings|sharing|sync/i);
+  const mixed=render({...base,sources:{plex:'library',silo:'signin'}});
+  assert.match(mixed,/Using playback history for Silo/);
+  assert.match(mixed,/Manage link/);
+  assert.match(render({...base,sources:{plex:'signin'}}),/sign back in with Plex/);
+  assert.match(render({...base,sources:{plex:'partial'}}),/Some Plex titles/);
+  assert.match(render({...base,sources:{plex:'unavailable'}}),/Plex library unavailable/);
 });

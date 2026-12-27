@@ -48,7 +48,7 @@ const live = (() => {
         const result = await api('auth/check', 'POST', approval(flowId));
         if (result.ok) {
           if (flowId && !result.linked) throw new Error('Plex could not verify the account link.');
-          return result.offerLink === true;
+          return result;
         }
         await new Promise(resolve => setTimeout(resolve, 1500));
       }
@@ -59,7 +59,7 @@ const live = (() => {
   }
 
   async function connect() {
-    let offerLink = false;
+    let approvalResult;
     const mode = sessionStorage.getItem('rvLogin');
     const flowId = mode?.startsWith('link:') ? mode.slice(5) : '';
     // Plex redirects to the root. Going back to the link screen abandons
@@ -68,17 +68,17 @@ const live = (() => {
       sessionStorage.removeItem('rvLogin');
     } else if (mode) {
       try {
-        offerLink = await finishLogin(flowId);
+        approvalResult = await finishLogin(flowId);
       } catch (error) {
         const viewer = await api('me').catch(() => null);
         if (flowId && viewer) return { ...viewer, linkError: error.message };
         throw error;
       }
-      if (flowId) return { ...await api('me'), linkComplete: true };
+      if (flowId) return { ...await api('me'), ...(approvalResult.reconnected ? { reconnected:true } : { linkComplete:true }) };
     }
     try {
       const viewer = await api('me');
-      return offerLink ? { ...viewer, offerLink: true } : viewer;
+      return approvalResult?.offerLink === true ? { ...viewer, offerLink: true } : viewer;
     } catch (error) {
       if (error.status === 401) return null;
       throw error;
@@ -103,7 +103,7 @@ const live = (() => {
     linkSilo: (linkToken, signal) => api('link/silo/start', 'POST', { linkToken }, signal),
     unlink: linkToken => api('link/unlink', 'POST', { linkToken }),
     saveSettings: data => api('settings', 'POST', data),
-    watchpath: (year, guideToken) => api('watchpath', 'POST', {year, guideToken}),
+    watchpath: (year, guideToken, refresh = false) => api('watchpath', 'POST', {year, guideToken, refresh}),
     pollSilo: (signal, flowId) => api('auth/silo/poll', 'POST', approval(flowId), signal),
     selectSilo: (profile, signal, flowId) => api('auth/silo/select', 'POST', { ...profile, ...approval(flowId) }, signal),
     cancelSilo: flowId => api('auth/silo/cancel', 'POST', approval(flowId)),

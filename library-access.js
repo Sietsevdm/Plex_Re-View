@@ -1,0 +1,183 @@
+import { readLibrary } from './library-readers.js';
+import { seasonsFor } from './watchpath.js';
+import { siloBase } from './silo.js';
+
+// These are viewer requests. Neither server's owner/monitoring key is an
+// input, and credentials must never follow an upstream redirect.
+async function json(url, headers, signal, body) {
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json', ...headers, ...(body && { 'Content-Type':'application/json' }) },
+    redirect:'error', signal:AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+    ...(body && { method:'POST', body:JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw Object.assign(new Error('Library unavailable'), { code:response.status });
+  }
+  return response.json();
+}
+
+// Exchange the verified Plex sign-in for access to exactly the configured
+// server. Don't retain a plex.tv account token or use a URL from discovery.
+async function plexServerKey(base, headers, token) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const signal = AbortSignal.timeout(12000);
+    try {
+      const [identity, resources] = await Promise.all([
+        json(base + '/identity', headers, signal),
+        json('https://plex.tv/api/v2/resources?includeHttps=1', { ...headers, 'X-Plex-Token':token }, signal),
+      ]);
+      const machine = identity.MediaContainer?.machineIdentifier;
+      const resource = machine && resources.find(r => r.clientIdentifier === machine);
+      return typeof resource?.accessToken === 'string' ? resource.accessToken : null;
+    } catch (error) {
+      if (error.code >= 400 && error.code < 500) break;
+    }
+  }
+  return null;
+}
+
+export function plexAccess(url, headers, token) {
+  const base = url.replace(/\/+$/, '');
+  const resolved = plexServerKey(base, headers, token);
+  return {
+    async open(signal) {
+      const key = await resolved;
+      if (!key) throw Object.assign(new Error('No matching Plex server'), { code:401 });
+      return path => json(base + path, { ...headers, 'X-Plex-Token':key }, signal);
+    },
+  };
+}
+
+// Only the approved profile is used. PIN proof stays in RAM with the
+// short-lived device session. Never replay a PIN or switch profiles.
+export function siloAccess(url, { account, profile, proof, access, refresh }) {
+  const base = siloBase(url) + '/api/v2';
+  const profileHeaders = { 'X-Profile-Id':profile, ...(proof && { 'X-Profile-Token':proof }) };
+  let renewing, closed = false;
+  async function renew(signal) {
+    const tokens = await json(base + '/auth/refresh', {}, signal, { refresh_token:refresh });
+    if (typeof tokens.access_token !== 'string' || !tokens.access_token || tokens.temporary ||
+        tokens.user?.password_change_required || (tokens.user?.id != null && String(tokens.user.id) !== account))
+      throw Object.assign(new Error('Invalid Silo session'), { code:401 });
+    access = tokens.access_token;
+    refresh = tokens.refresh_token || refresh;
+  }
+  return {
+    async open(signal) {
+      async function get(path, headers = profileHeaders) {
+        signal.throwIfAborted();
+        const key = access;
+        const read = () => json(base + path, { ...headers, Authorization:'Bearer ' + access }, signal);
+        try { return await read(); }
+        catch (error) {
+          if (closed || error.code !== 401 || !refresh) throw error;
+          if (key === access) {
+            renewing ??= renew(signal).finally(() => { renewing = null; });
+            await renewing;
+          }
+          signal.throwIfAborted();
+          return read();
+        }
+      }
+      const list = await get('/profiles', {});
+      if (!list.items?.some(p => p.id === profile && p.has_pin === !!proof))
+        throw Object.assign(new Error('Silo profile changed'), { code:403 });
+      return get;
+    },
+    async close() {
+      closed = true;
+      await renewing?.catch(() => {});
+      await fetch(base + '/auth/logout', {
+        method:'POST', headers:{ Authorization:'Bearer ' + access, 'Content-Type':'application/json' },
+        body:'{}', redirect:'error', signal:AbortSignal.timeout(5000),
+      }).catch(() => {});
+    },
+  };
+}
+
+// Access belongs to this particular authenticated browser session. A stored
+// account link alone never grants library access. A cache entry contains only
+// matches from one verified identity, never the combined franchise results.
+export function librarySessions() {
+  const sessions = new Map();
+  function drop(key, id) {
+    const session = sessions.get(key);
+    if (!session) return;
+    for (const [owner, grant] of session) {
+      if (id && id !== owner) continue;
+      session.delete(owner);
+      grant.stop.abort();
+      void grant.reader.close?.();
+    }
+    if (!session.size) sessions.delete(key);
+  }
+  function expire() {
+    for (const [key, session] of sessions) {
+      for (const [id, grant] of session) {
+        if (grant.until <= Date.now()) drop(key, id);
+        else if (grant.cache?.until <= Date.now()) delete grant.cache;
+      }
+    }
+  }
+  setInterval(expire, 60000).unref();
+
+  async function scan(grant, catalog) {
+    const denied = new AbortController();
+    const signal = AbortSignal.any([grant.stop.signal, denied.signal, AbortSignal.timeout(60000)]);
+    const fail = code => ({ id:grant.id, issue:[401,403].includes(code) ? 'signin' : 'unavailable' });
+    try {
+      const request = await grant.reader.open(signal);
+      const get = async path => {
+        try { return await request(path); }
+        catch (error) {
+          if ([401,403].includes(error.code)) denied.abort();
+          throw error;
+        }
+      };
+      const result = await readLibrary(grant.provider, get, row => seasonsFor(catalog, row), signal);
+      if (denied.signal.aborted) return fail(401);
+      if (result.partial && !result.rows.length) return fail();
+      return { ...result, id:grant.id, checkedAt:Date.now() };
+    } catch (error) { return fail(error.code); }
+  }
+  return {
+    drop,
+    unlink(plex, silo) {
+      for (const [key, session] of sessions) {
+        for (const id of [plex, silo]) if (session.get(id)?.secondary) drop(key, id);
+      }
+    },
+    attach(key, id, reader, secondary = false) {
+      drop(key, id);
+      if (sessions.size >= 2048 && !sessions.has(key)) drop(sessions.keys().next().value);
+      if (!sessions.has(key)) sessions.set(key, new Map());
+      const provider = id.startsWith('silo:') ? 'silo' : 'plex';
+      const expiry = Number(key.split('.')[1]);
+      const until = provider === 'silo' ? Math.min(expiry, Date.now() + 12 * 3600e3) : expiry;
+      sessions.get(key).set(id, { id, provider, reader, secondary, until, stop:new AbortController() });
+    },
+    async read(key, ids, catalog, refresh) {
+      const session = sessions.get(key);
+      const grants = catalog?.index ? ids.map(id => session?.get(id)).filter(g => g && g.until > Date.now()) : [];
+      const results = await Promise.all(grants.map(async grant => {
+        if (grant.pending) return grant.pending;
+        if (!refresh && grant.cache?.catalog === catalog && grant.cache.until > Date.now())
+          return grant.cache.result;
+        delete grant.cache;
+        grant.pending = scan(grant, catalog).then(result => {
+          if (!result.issue && !result.partial && !grant.stop.signal.aborted)
+            grant.cache = { result, catalog, until:Date.now() + 300000 };
+          return result;
+        }).finally(() => { delete grant.pending; });
+        return grant.pending;
+      }));
+      // Check again just before serving the response. History can finish
+      // after a fast (or cached) library scan and a simultaneous logout.
+      return {
+        current:() => grants.every(g => !g.stop.signal.aborted && g.until > Date.now()),
+        results, libraries:results.filter(r => !r.issue),
+      };
+    },
+  };
+}

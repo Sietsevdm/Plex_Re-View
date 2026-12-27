@@ -269,8 +269,8 @@ To update later, run `git pull && docker compose up -d --build`.
 | `SESSION_SECRET` | ✅ | A long random string you make up. Signs the login cookies. |
 | `TZ` | | Time zone for peak hours, days and streaks, e.g. `Europe/Amsterdam` ([list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)). Default `Europe/Amsterdam`. |
 | `PORT` | | Port on the Docker host. Default `8080`. |
-| `PLEX_URL` | | Your Plex server address. Pair with `PLEX_TOKEN` for bandwidth statistics, library additions and direct artwork fallback. |
-| `PLEX_TOKEN` | | The server owner's Plex token. Needed together with `PLEX_URL`. |
+| `PLEX_URL` | | Your Plex server address for watched status. Pair with `PLEX_TOKEN` for bandwidth statistics, library additions and direct artwork fallback. |
+| `PLEX_TOKEN` | | The server owner's Plex token. Used for server statistics and artwork. Viewer library reads use each viewer’s own Plex authorization. |
 | `TMDB_READ_TOKEN` | | One TMDB API Read Access Token for all viewers. Enables TMDB as the primary artwork source. |
 | `TMDB_API_KEY` | | Alternative TMDB v3 API key. The read token takes priority if both are set. |
 | `ADMIN_USERS` | | Extra admins: Plex usernames (not emails), comma-separated. The server owner is always admin. |
@@ -280,7 +280,6 @@ To update later, run `git pull && docker compose up -d --build`.
 | `SILO_PUBLIC_URL` | | Optional public HTTPS address of Silo for the approval link, e.g. `https://silo.example.com`. Include any base path. |
 | `WATCHPATH_URL` | | Base address the container uses to reach [Watchpath](#connect-watchpath). Leave blank to disable the integration. |
 | `WATCHPATH_PUBLIC_URL` | | Address viewers use to open Watchpath. Defaults to `WATCHPATH_URL`. |
-| `WATCHPATH_SYNC_SECRET` | | Optional shared secret for [personal progress](#sync-personal-watchpath-progress). Use the same new random value of at least 32 characters on both servers. |
 
 ### Connect Silo
 
@@ -307,7 +306,7 @@ Viewers can use their Silo account without a Plex account or a profile link. The
 3. Pull and redeploy the stack. In a private browser window, choose **Sign in with Silo**. Open Silo and approve Re-View using the code shown. If there is no **Open Silo** link, enter the code on your Silo server’s device activation page.
 4. Return to Re-View. Choose a household profile if prompted. Re-View asks Silo to verify the PIN for a protected profile. A single unlocked profile opens automatically.
 
-Your account password stays in Silo. Re-View uses a temporary device session to check profiles, then requests logout for that device. The separate Re-View session ends when you sign out, after 12 hours or when Re-View restarts, whichever comes first.
+Your account password stays in Silo. Re-View checks the approved household profile and its PIN policy. When [franchise progress](#connect-watchpath) is enabled, the device session stays in server memory for library reads. Otherwise Re-View requests device logout immediately after verification. Silo sign-in ends when you sign out, after 12 hours or when Re-View restarts, whichever comes first.
 
 ### Link your accounts
 
@@ -324,30 +323,24 @@ To separate your recaps, open the account menu, choose **Manage link → Unlink 
 
 ### Connect Watchpath
 
-If you run [Watchpath](https://github.com/Sietsevdm/watchpath), add **Explore with Watchpath** to each viewer’s homepage. The catalog and history estimates work with just a URL. To include watched flags and imported progress, also [enable personal sync](#sync-personal-watchpath-progress).
+**Explore with Watchpath** uses [Watchpath](https://github.com/Sietsevdm/watchpath) for the public franchise catalog, release order and links. Re-View reads your watched titles directly from your own media servers. No Watchpath sign-in or progress sharing is required for this shelf.
 
-1. Set `WATCHPATH_URL` to your Watchpath base address, including any proxy prefix. If both Re-View and your viewers can reach `https://watchpath.example.com`, that one setting is enough.
-2. If the containers share a private network, you can use `WATCHPATH_URL=http://watchpath:8098` and set `WATCHPATH_PUBLIC_URL=https://watchpath.example.com` for the links viewers see.
-3. Pull and redeploy Re-View. Open **My Re-View** and choose a year and server. Select a franchise to open its guide in a new tab, or **All franchises** to browse the catalog. Watchpath handles its own sign-in.
+1. Set `WATCHPATH_URL` to an address the Re-View container can reach, including any proxy prefix. If both Re-View and viewers can reach `https://watchpath.example.com`, that one address is enough. For an internal address like `http://watchpath:8098`, set `WATCHPATH_PUBLIC_URL` to the HTTPS address viewers open.
+2. Set `PLEX_URL` to the Plex server shared with your viewers. For Silo, use the existing server configuration and enable [Silo sign-in](#silo-sign-in). No extra permissions are needed on the Silo monitoring key.
+3. Pull and redeploy. Sign in to **Re-View** and [link your accounts](#link-your-accounts) if you use both servers. Open **My Re-View** and look for **Watched status from Plex + Silo** or the name of your single library. **Refresh progress** rechecks the libraries. Selecting a franchise opens its Watchpath guide.
 
-**Unfinished franchises** tracks progress across all years and both verified accounts, even when your recap shows a single server. Franchises you spent time watching in the selected year come first. Re-View shows the earliest remaining entry in release order. Completing a movie in 2024 still counts when you open your 2026 recap.
+**Upgrading from personal sync?** Remove `WATCHPATH_SYNC_SECRET` from both stacks and redeploy both apps. Keep `WATCHPATH_URL` in Re-View. Existing verified links stay in place. Sign out and back in to Re-View once to authorize direct reads. For an existing link, use **Manage link → Reconnect Silo** or **Reconnect Plex** to verify the other account in this session. You don’t need to unlink, change your Watchpath settings or run a Watchpath scan.
 
-**Your next adventure** suggests up to three franchises you haven’t started or finished in any year. It favours related franchises and the balance of movies and TV in the selected year.
+#### How progress works
 
-**Playback history fallback** uses Tautulli and Silo playback sessions when Watchpath has no shared progress for a source or title. Re-View checks provider IDs or an unambiguous title, movie year or TV season. A play needs at least 90% recorded progress to count as a finish. A season needs distinct finished episodes up to the catalog’s expected total. An imported watched flag may have no corresponding play. **No finish recorded** means the available history couldn’t confirm completion.
+- **Unfinished franchises** counts movies and seasons in release order across all years and both verified accounts. Your selected year sets the order of the franchises. A movie finished in 2024 counts in your 2026 recap.
+- **Watched status** includes imported or manually marked titles even without a recorded play. A watched copy on either server counts. Re-View combines distinct episodes across providers. Watched flags never add fictional plays or hours to your recap.
+- **Playback history** fills in titles or episodes missing from a library and sources you haven't authorized. A recorded play needs at least 90% progress. History alone must cover the catalog’s expected episode count. **No finish recorded** means the available data couldn’t confirm completion.
+- **Your next adventure** suggests up to three franchises, skipping ones you’ve started or finished. If playback history is incomplete, suggestions pause until it loads.
 
-The shelf loads independently of the recap. Re-View caches the public catalog for six hours and each viewer’s playback history in memory for five minutes. Each provider has up to 15 seconds and 50,000 records per lookup. If the history is incomplete, Re-View flags the gap and pauses suggestions. Try the [two-server demo](#try-the-design) for a local example.
+Re-View only fetches the public `catalog.json` from Watchpath. No viewer information, tokens or progress are sent to Watchpath. Opening a guide passes the franchise ID. Library checks are read-only and run separately from the recap. The public catalog is cached for six hours. Matches for the signed-in session and lifetime history are cached in memory for five minutes. Each history lookup has a 15-second limit and a 50,000-record cap.
 
-#### Sync personal Watchpath progress
-
-1. Use [Watchpath 2.4.0 or later](https://github.com/Sietsevdm/watchpath/blob/main/docs/DEPLOYMENT.md#optional-re-view-progress) and Re-View with the same Plex and Silo servers. Keep your public HTTPS `WATCHPATH_URL` if it already works. Only use HTTP over a trusted private network.
-2. Generate a new random secret for this pair of installations. For example, run `openssl rand -hex 32`. Set `WATCHPATH_SYNC_SECRET` to the same value in **both** stacks and redeploy both. In Portainer, enter the name without an equals sign. Keep this value private. Anyone with the secret and provider IDs can request shared progress.
-3. In Watchpath, each viewer goes to **Settings → Connections → Share progress with Re-View**, enables Plex, Silo or both, and selects **Sync now**. Reconnect any service that asks for identity verification. Use the same verified profiles in Re-View and [link them](#link-your-accounts) to combine progress.
-4. On **My Re-View**, choose **Refresh progress**. This reads the latest Watchpath snapshot. Use **Sync now** in Watchpath to rescan the libraries first if necessary.
-
-Re-View requests progress from `POST /integrations/re-view/progress` using keyed identifiers for the signed-in viewer and their verified link. Silo matching includes the household account and profile. Re-View receives catalog keys, started franchises, watched entries, episode numbers and sync time. Both apps keep provider tokens, names and playback times out of this exchange. Opening a guide passes only the franchise ID. Neither app changes Plex or Silo watch status.
-
-Sharing is off by default. It stays on after signing out until you disable it for that service or disconnect it in Watchpath. Re-View then falls back to history on the next refresh. Changing the shared secret requires opting in again.
+Re-View exchanges a Plex sign-in for access to the matching server and checks Silo with the approved profile. Library credentials stay in server memory and expire with the session or on restart. Silo access lasts at most 12 hours. Signing out clears access for that session. Unlinking also ends secondary access. If library access expires or you switch devices, Re-View still combines linked playback histories. Sign back in for the primary library or use **Manage link** to reconnect the same secondary account.
 
 ### Artwork for everyone
 
@@ -421,7 +414,7 @@ Browser ──► Re-View (Node, one container) ──┬──► Tautulli API 
 - **`silo-login.js`** handles Silo device approval, household profile selection and PIN verification.
 - **`stats.js`**: turns raw watch history into the yearly stats. Covered by tests (`npm test`).
 - **`silo.js`** reads paginated Silo history, profiles and bandwidth. **`sources.js`** stores verified account links and profile settings and matches media across servers using provider IDs or an unambiguous title.
-- **`watchpath.js`** matches the franchise catalog to optional Watchpath progress and the signed-in viewer’s lifetime history from **`lifetime.js`**.
+- **`watchpath.js`** combines the public catalog with viewer library flags from **`library-access.js`** and **`library-readers.js`** and lifetime playback from **`lifetime.js`**.
 - **`artwork.js`** and **`tmdb.js`** look up artwork on demand, cache title matches across viewers and serve images through the signed-in session.
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.
 
@@ -467,7 +460,7 @@ Good to know:
 | Cannot save links or account settings | Check that the Node user can write to the `review-data` volume. |
 | Watchpath catalog unavailable | Check that the Re-View container can read `<WATCHPATH_URL>/catalog.json` directly, without a redirect or login page. Re-View keeps the last working catalog in memory and retries on a recap request after a minute. |
 | Franchise links open an internal hostname | Set `WATCHPATH_PUBLIC_URL` to the Watchpath address viewers can open and redeploy. |
-| Progress shows a history estimate | Confirm both stacks have the same `WATCHPATH_SYNC_SECRET`, your service is enabled under Watchpath **Settings → Connections**, and both apps use the same signed-in profile. Run **Sync now**, then **Refresh progress**. |
+| Progress shows a history estimate | Confirm the viewer has access to the configured library. Sign back in to Re-View and, for linked accounts, use **Manage link** to reconnect the second provider. Choose **Refresh progress** to retry a temporary outage. |
 
 ## ❓ FAQ
 
@@ -475,7 +468,7 @@ Good to know:
 
 **Does it work for previous years?** Yes. Use the year picker on My Re-View, Leaderboard or Admin to select the current year or any of the four previous years.
 
-**Why might Watchpath show different counts?** Re-View counts catalog entries in release order. A custom Watchpath order can split one season into several steps or include only the movies. [Personal sync](#sync-personal-watchpath-progress) uses watched flags from the latest shared library scan. Without them, estimates depend on your recorded plays.
+**Why might Watchpath show different counts?** Re-View counts catalog entries in release order. A custom Watchpath order can split one season into several steps or include only the movies. Re-View checks the libraries authorized in this session. A missing library or title uses playback history. Watchpath may still be showing an older scan.
 
 **Can users see each other’s stats?** Signed-in viewers can see the shared leaderboard and server records. Your full recap is private to you. Once linked, both of your accounts open that recap.
 

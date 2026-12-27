@@ -8,6 +8,7 @@ import { combine, defaultSettings, profileStore, settingsStore } from './sources
 import { createArtwork } from './artwork.js';
 import { createWatchpath } from './watchpath.js';
 import { lifetimeHistory } from './lifetime.js';
+import { librarySessions, plexAccess, siloAccess } from './library-access.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -22,6 +23,7 @@ const siloURL = process.env.SILO_URL?.trim(), siloKey = process.env.SILO_API_KEY
 if (!!siloURL !== !!siloKey) console.warn('Set both SILO_URL and SILO_API_KEY to enable Silo. Continuing with Plex.');
 const silo = siloURL && siloKey ? createSilo({ url: siloURL, apiKey: siloKey }) : null;
 const watchpath = createWatchpath();
+const libraries = librarySessions();
 const dataDirectory = process.env.RE_VIEW_DATA_DIR || 'data';
 const links = silo && profileStore(dataDirectory, TAUTULLI_URL, siloURL);
 const preferences = settingsStore(dataDirectory, TAUTULLI_URL, silo && siloURL);
@@ -79,9 +81,11 @@ const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('base64ur
 function setCookie(req, res, name, value, ttl) {
   const v = `${value}.${Date.now() + ttl * 1000}`;
   const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-  const cookie = `${name}=${ttl ? `${v}.${sign(name + v)}` : ''}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${secure}`;
+  const signed = ttl ? `${v}.${sign(name + v)}` : '';
+  const cookie = `${name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${secure}`;
   const existing = res.getHeader?.('Set-Cookie');
   res.setHeader('Set-Cookie', existing ? [existing, cookie].flat() : cookie);
+  return signed;
 }
 function getCookie(req, name, full = false) {
   const raw = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie || '')?.[1];
@@ -95,7 +99,10 @@ function getCookie(req, name, full = false) {
 }
 function auth(req) {
   const id = getCookie(req, 'rv');
-  if (id && /^\d+$/.test(id)) return { provider: 'plex', id };
+  // Accept pre-upgrade cookies for recaps. New Plex sessions have a random
+  // suffix so simultaneous logins never share a library grant.
+  const plexId = id && /^(\d+)(?:-[\w-]{32})?$/.exec(id)?.[1];
+  if (plexId) return { provider: 'plex', id:plexId };
   const viewer = id && siloLogin?.viewer(id);
   if (!viewer) throw httpErr(401, 'Not logged in');
   return { provider: 'silo', id: viewer.id, name: viewer.name };
@@ -141,7 +148,7 @@ async function tautulli(cmd, params, signal) {
 }
 
 async function plex(path, opts = {}) {
-  const r = await fetch('https://plex.tv/api/v2' + path, { ...opts, headers: { ...PLEX_HEADERS, ...opts.headers } });
+  const r = await fetch('https://plex.tv/api/v2' + path, { ...opts, redirect:'error', headers: { ...PLEX_HEADERS, ...opts.headers } });
   if (!r.ok) throw httpErr(r.status === 404 ? 410 : 502, `Plex answered ${r.status}`);
   return r.json();
 }
@@ -398,14 +405,18 @@ function linkState(req, provider, expected) {
   if (!siloLogin) throw httpErr(404, 'Silo sign-in is disabled.');
   const viewer = auth(req);
   if (viewer.provider !== provider) throw httpErr(403, 'Sign in with the other service first.');
-  if (ownPair(viewer, links.read())) throw httpErr(409, 'Your accounts are already linked.');
-  const token = linkToken(req, viewer);
+  const pair = ownPair(viewer, links.read());
+  if (pair && !watchpath.url) throw httpErr(409, 'Your accounts are already linked.');
+  const token = linkToken(req, viewer, pair);
   if (expected !== undefined && expected !== token)
     throw httpErr(409, 'Your session changed. Open your account and try again.');
-  return { viewer, token };
+  return { viewer, token, pair };
 }
 function saveLink(plexId, siloId, unlink = false) {
-  if (unlink) links.unlink(plexId, siloId);
+  if (unlink) {
+    links.unlink(plexId, siloId);
+    libraries.unlink(plexId, siloId);
+  }
   else links.link(plexId, siloId);
   pairingRevision++;
   for (const id of [plexId, siloId]) linkVersions.set(id, (linkVersions.get(id) || 0) + 1);
@@ -500,19 +511,31 @@ async function signInSilo(req, res, url) {
   }
   const origin = body.link ? linkState(req, 'plex') : null;
   if (origin && !await findUser(origin.viewer.id)) throw httpErr(401, 'Please sign in again.');
-  const result = await siloLogin.step(key, action === 'select' ? body : null, origin?.token);
+  let reader;
+  const retain = watchpath.url ? credentials => { reader = siloAccess(siloURL, credentials); } : null;
+  const result = await siloLogin.step(key, action === 'select' ? body : null, origin?.token, retain);
   if (result.verifiedProfile) {
     setCookie(req, res, 'rvpair', '', 0);
-    const { viewer } = linkState(req, 'plex', origin.token);
-    saveLink(viewer.id, result.verifiedProfile);
-    return { status: 'ok', linked: true };
+    try {
+      const { viewer, pair } = linkState(req, 'plex', origin.token);
+      if (pair && pair[1] !== result.verifiedProfile)
+        throw httpErr(409, 'Sign in with the Silo profile already linked to this account.');
+      if (!pair) saveLink(viewer.id, result.verifiedProfile);
+      if (reader) libraries.attach(getCookie(req, 'rv', true), result.verifiedProfile, reader, true);
+      return { status: 'ok', linked: true, ...(pair && { reconnected:true }) };
+    } catch (error) {
+      void reader?.close();
+      throw error;
+    }
   }
   const { session, ttl, ...status } = result;
   if (session) {
     cancelPlex(req);
+    libraries.drop(getCookie(req, 'rv', true));
     siloLogin.logout(getCookie(req, 'rv'));
     setCookie(req, res, 'rvpair', '', 0);
-    setCookie(req, res, 'rv', session, ttl);
+    const cookie = setCookie(req, res, 'rv', session, ttl);
+    if (reader) libraries.attach(cookie, siloLogin.viewer(session).id, reader);
     return withLinkPrompt(status, siloLogin.viewer(session)?.id);
   }
   return status;
@@ -556,14 +579,24 @@ async function checkPlex(req, res, url) {
     if (!user) throw httpErr(403, "Sorry, you're not on this server's guest list.");
     if (!plexAttempts.delete(key) || attempt.until <= Date.now()) throw expired();
     setCookie(req, res, 'rvpin', '', 0);
+    const id = String(user.user_id);
+    const grant = (cookie, secondary) => {
+      if (watchpath.url && PLEX_URL)
+        libraries.attach(cookie, id, plexAccess(PLEX_URL, PLEX_HEADERS, pin.authToken), secondary);
+    };
     if (body.link) {
-      const { viewer } = linkState(req, 'silo', attempt.token);
-      saveLink(String(user.user_id), viewer.id);
-      return { ok: true, linked: true };
+      const { viewer, pair } = linkState(req, 'silo', attempt.token);
+      if (pair && pair[0] !== id)
+        throw httpErr(409, 'Sign in with the Plex account already linked to this profile.');
+      if (!pair) saveLink(id, viewer.id);
+      grant(getCookie(req, 'rv', true), true);
+      return { ok: true, linked: true, ...(pair && { reconnected:true }) };
     }
+    libraries.drop(getCookie(req, 'rv', true));
     siloLogin?.logout(getCookie(req, 'rv'));
     siloLogin?.cancel(getCookie(req, 'rvpair'));
-    setCookie(req, res, 'rv', user.user_id, 30 * 86400);
+    const cookie = setCookie(req, res, 'rv', id + '-' + crypto.randomBytes(24).toString('base64url'), 30 * 86400);
+    grant(cookie, false);
     return withLinkPrompt({ ok: true }, String(user.user_id));
   } catch (error) {
     plexAttempts.delete(key);
@@ -586,6 +619,7 @@ const routes = {
 
   'POST /api/logout': async (req, res) => {
     cancelPlex(req);
+    libraries.drop(getCookie(req, 'rv', true));
     siloLogin?.logout(getCookie(req, 'rv'));
     siloLogin?.cancel(getCookie(req, 'rvpair'));
     setCookie(req, res, 'rv', '', 0);
@@ -606,6 +640,7 @@ const routes = {
       id: String(user.user_id),
       provider: viewer.provider,
       linked: !!pair,
+      ...(pair && watchpath.url && siloLogin && (viewer.provider === 'plex' || PLEX_URL) && { reconnectLibrary:true }),
       ...((siloLogin || pair) && { linkToken: linkToken(req, viewer, pair) }),
       isAdmin: viewer.provider === 'plex' && isAdmin(user),
       siloLoginEnabled: !!siloLogin,
@@ -676,21 +711,33 @@ const routes = {
   'POST /api/watchpath': async (req, res, url) => {
     if (!watchpath.url) throw httpErr(404, 'Watchpath is disabled.');
     const { viewer, self, pair, revision, artworkOwner } = await identity(req);
-    const {year,guideToken} = await accountAction(req, url, ['year','guideToken']);
+    const {year,guideToken,refresh = false} = await accountAction(req, url, ['year','guideToken','refresh']);
+    if (typeof refresh !== 'boolean') throw httpErr(400, 'Invalid refresh option.');
     if (!Number.isInteger(year) || guideToken !== sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),year])))
       throw httpErr(409, 'Your recap changed. Please refresh.');
     const plexId = viewer.provider === 'plex' ? viewer.id : pair?.[0] === self ? self : undefined;
     const siloId = viewer.provider === 'silo' ? viewer.id : pair?.[1];
     if (plexId && !await findUser(plexId)) throw httpErr(401, 'Please sign in again.');
-    const [catalog, sync, history] = await Promise.all([
-      watchpath.catalog(), watchpath.progress({plexId, siloId}),
+    const ids = [plexId, siloId].filter(Boolean);
+    const cookie = getCookie(req, 'rv', true);
+    const catalogRequest = watchpath.catalog();
+    const [catalog, access, history] = await Promise.all([
+      catalogRequest, catalogRequest.then(data => libraries.read(cookie, ids, data, refresh)),
       lifetimeHistory({tautulli, silo, plexId, siloId, cached}),
     ]);
-    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+    if (!access.current() || revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
       throw httpErr(409, 'Your account link changed. Refresh your recap.');
-    const ids = [plexId, siloId].filter(Boolean);
-    const guide = watchpath.summary(catalog, history.rows, ids, year, artwork.register(artworkOwner), sync, history.partial);
-    return guide || { url:watchpath.url, year, unfinished:[], suggestions:[] };
+    const library = access.libraries;
+    const guide = watchpath.summary(catalog, history.rows, ids, year, artwork.register(artworkOwner), library, history.partial);
+    const sources = {};
+    for (const id of ids) {
+      const source = id.startsWith('silo:') ? 'silo' : 'plex';
+      const entry = access.results.find(item => item.id === id);
+      const configured = source === 'plex' ? PLEX_URL : siloLogin;
+      sources[source] = entry ? entry.issue || (entry.partial ? 'partial' : 'library') : configured ? 'signin' : 'history';
+    }
+    return { ...(guide || { url:watchpath.url, year, unfinished:[], suggestions:[] }), sources,
+      provider:viewer.provider, checkedAt:library.length ? Math.min(...library.map(l => l.checkedAt)) : undefined };
   },
 
   'GET /api/leaderboard': async (req, res, url) => {

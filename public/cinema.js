@@ -582,8 +582,10 @@
       `Sign in with your own ${to} account${to==='Silo'?' and choose your profile if prompted':''}. Re-View will automatically link both accounts.`;
     const permissions=confirm?`You’ll stay signed in with ${from}.`:
       'Linked accounts share your full recap. Admin access stays with authorized Plex sign-ins.';
+    const reconnect=linked&&account.reconnectLibrary&&!confirm;
     const controls=confirm?button('unlink','Unlink accounts','','action primary')+button('unlink-back','Cancel'):
-      linked?button('home','View my Re-View','play','action primary')+button('unlink-confirm','Unlink accounts'):
+      linked?button('home','View my Re-View','play','action primary')+
+        (reconnect?button('link-start','Reconnect '+to,'external'):'')+button('unlink-confirm','Unlink accounts'):
       button('link-start','Sign in with '+to,'external','action primary')+button('home','Cancel');
     root.innerHTML=loginShell(`${kicker('Your accounts')}${big(heading)}
       <div class="link-identity row">${avatar(name,thumb)}
@@ -591,6 +593,7 @@
         ${icon('link')}<span class="source-name"><i class="source-dot ${to.toLowerCase()}"></i>${to}</span>
       </div>
       <p>${detail}</p><small class="link-note">${permissions}</small>
+      ${reconnect?`<small class="link-note">To check watched titles, reconnect the same ${to} ${to==='Silo'?'profile':'account'}. Your link stays in place.</small>`:''}
       ${error?`<small role="alert">${esc(error)}</small>`:''}
       <div class="cluster">${controls}</div>`,'device-login link-account');
     top();
@@ -654,7 +657,8 @@
       return;
     }
     deviceStep(`${big(device.link?'Your <span>profile</span>':'Who’s <span>watching?</span>')}
-      ${device.link?`<p>Choose your own Silo profile to link to <b>${esc(account.name)}</b> on Plex.</p>`:''}
+      ${device.link?(account.linked?'<p>Choose the Silo profile already linked to your Plex account.</p>':
+        `<p>Choose your own Silo profile to link to <b>${esc(account.name)}</b> on Plex.</p>`):''}
       <div class="device-choices">${profiles.map((p,i)=>button('silo-profile',
         avatar(p.name)+`<span class="stretch">${esc(p.name)}</span>`+(p.hasPin?`<span class="lock">${icon('lock')} PIN</span>`:'')+icon('next'),
         '','action',`data-value="${i}"`)).join('')}</div>
@@ -702,7 +706,7 @@
         if(link&&!result.linked) throw new Error('Silo could not verify the account link.');
         clearDevice();
         history.replaceState(null,'',location.pathname);
-        return route({linked:link,offerLink:!link&&result.offerLink===true});
+        return route({linked:link,reconnected:!!result.reconnected,offerLink:!link&&result.offerLink===true});
       }
       if(result.status==='profiles'&&Array.isArray(result.profiles)&&result.profiles.length){
         flow.profiles=result.profiles;
@@ -727,7 +731,7 @@
   }
   function authorizeProfile(pin){
     const {id}=device.selected;
-    deviceStep(`<p role="status">${device.link?'Linking accounts…':'Opening your Re-View…'}</p>${cancelDeviceButton()}`);
+    deviceStep(`<p role="status">${device.link?(account.linked?'Reconnecting Silo…':'Linking accounts…'):'Opening your Re-View…'}</p>${cancelDeviceButton()}`);
     return deviceRequest(device,'select',pin?{id,pin}:{id});
   }
   function profiles(){
@@ -1381,7 +1385,7 @@
     }
     let result;
     try{
-      result=await live.watchpath(state.year,data.guideToken);
+      result=await live.watchpath(state.year,data.guideToken,refresh);
     }catch(error){
       if(id!==requestId||payload!==data) return;
       if(error.status===401) return showLogin();
@@ -1423,7 +1427,7 @@
     state.breakdown=false;
     return loadPage('.source-picker select');
   }
-  async function route({linkError='',linked=false,unlinked=false,offerLink=false}={}){
+  async function route({linkError='',linked=false,unlinked=false,offerLink=false,reconnected=false}={}){
     if(device) return cancelDevice();
     // Re-read the current session on entry and exit. Another tab may have
     // signed out, linked or unlinked since the previous recap was loaded.
@@ -1443,6 +1447,7 @@
           history.replaceState(null,'',location.pathname+'#accounts');
         }
         linked=linked||profile.linkComplete;
+        reconnected=reconnected||profile.reconnected===true;
         offerLink=offerLink||profile.offerLink===true;
         state={...defaults,year:account.years[0],viewer:account.id};
         if(previous?.id===account.id&&account.years.includes(previous.year)){
@@ -1464,7 +1469,8 @@
       $('#settings-title')?.focus({preventScroll:true});
       return;
     }
-    state.accountNotice=linked&&account.linked?'Plex and Silo linked. Your recap now includes both.':
+    state.accountNotice=reconnected&&account.linked?'Account verified for franchise progress.':
+      linked&&account.linked?'Plex and Silo linked. Your recap now includes both.':
       unlinked&&!account.linked?'Accounts unlinked. Your recaps are separate again.':'';
     const [page] = location.hash.slice(1).split('/');
     const target=Object.hasOwn(pages,page)&&(page!=='admin'||admin())?page:'home';
@@ -1688,7 +1694,7 @@
     if(cmd==='accounts'&&canManage()) return go('accounts');
     if(cmd==='settings'&&!demo&&account?.settingsToken) return go('settings');
     if(state.page==='accounts'&&canManage()){
-      if(cmd==='link-start'&&!account.linked&&account.linkToken) return startDevice(true);
+      if(cmd==='link-start'&&(!account.linked||account.reconnectLibrary)&&account.linkToken) return startDevice(true);
       if(cmd==='unlink-confirm'||cmd==='unlink-back'){
         state.confirmUnlink=cmd==='unlink-confirm'&&account.linked;
         return accountPage();
