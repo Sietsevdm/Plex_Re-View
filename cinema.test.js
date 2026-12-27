@@ -5,7 +5,7 @@ import {setImmediate} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {buildWrapped} from './stats.js';
 
-const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','cinema']
+const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','eras','library','cinema']
   .map(name => readFileSync(new URL('./public/'+name+'.js', import.meta.url), 'utf8')).join('\n');
 
 // Exercise the real page router and renderer without an account or an external server.
@@ -859,6 +859,54 @@ function recap(count) {
 }
 
 const scenePhoto=html=>html.match(/<div class="photo"><img [^>]*>/)?.[0];
+test('opening a personal archive year also makes older recaps selectable in Then vs now', async()=>{
+  const calls=[];
+  const live={
+    connect:async()=>({name:'Sam',id:'1',server:'My server',years:[2026,2025],healthToken:'proof',compareToken:'compare'}),
+    async archive(scope,token){
+      assert.equal(token,'proof');
+      return {years:[{year:2012,seconds:3600,plays:1,favourite:{title:'Title <one>',artRef:'cover'}}],partial:true};
+    },
+    async load(route,year){calls.push(year);return {...recap(2),year}}
+  };
+  const view=await page('#archive',null,{},null,null,{browser:{live},render(){},lookup(){}});
+  assert.match(view.html(),/Title &#60;one&#62;/);
+  assert.match(view.html(),/Some history is unavailable/);
+  await view.click('open-year','2012');
+  await view.navigate('');
+  assert.match(view.html(),/option value="2012" selected/);
+  await view.navigate('#compare');
+  assert.deepEqual(calls,[2012,2026,2012]);
+  assert.match(view.html(),/data-compare="to"[^>]*>[^]*?<option value="2012" selected/);
+});
+
+test('late retrospective chapters preserve the current story and title history uses opaque viewer references',async()=>{
+  const d=recap(4);
+  let finish;
+  const live={
+    connect:async()=>({name:'Sam',id:'1',server:'My server',years:[2026,2025],healthToken:'viewer-proof'}),
+    load:async()=>d,
+    retrospective:async(year,scope,token)=>{
+      assert.equal(token,'viewer-proof');
+      assert.equal(year,2026);
+      return new Promise(resolve=>{finish=resolve});
+    }
+  };
+  const view=await page('',null,{},null,null,{browser:{live},render(){},lookup(){}});
+  assert.match(view.html(),/After the credits/);
+  await view.click('play');
+  const goto=label=>buttonValue(buttons(view.html(),'goto').find(b=>b.includes(label)));
+  const before=goto('Server leaderboard');
+  await view.click('goto',before);
+  finish({gotAway:{title:'Unfinished',type:'movie',year:2017,percent:87,day:'2026-03-04',artRef:'opaque'}});
+  await setImmediate();
+  await view.click('chapters');
+  assert.equal(Number(goto('Server leaderboard')),Number(before)+1);
+  assert.match(buttons(view.html(),'goto').find(b=>b.includes('Server leaderboard')),/aria-current="step"/);
+  await view.click('goto',goto('The one that got away'));
+  assert.match(view.html(),/data-ref="opaque" data-title="Unfinished"/);
+  assert.match(view.html(),/87%/);
+});
 const photoSource=html=>scenePhoto(html)?.match(/src="([^"]+)"/)?.[1];
 
 test('Then vs now selects any two years on the same account and keeps the original recap year',async()=>{

@@ -55,7 +55,7 @@ function episodeNumbers(row) {
 
 // History rows for the same title can have different artwork versions or no artwork.
 // Resolve them once so the rankings, bookends, twin and backdrops use the same images.
-function mediaLibrary(rows, register, favourites = []) {
+function mediaLibrary(rows, register, favourites = [], includeIds = !!register) {
   const library = new Map();
   // Keep the episode breakdown server-side. Only attach it to the viewer's
   // shortlisted titles, regardless of which chapter registers the poster first.
@@ -68,7 +68,7 @@ function mediaLibrary(rows, register, favourites = []) {
     const image = library.get(identity) || {};
     image.title ||= title;
     image.year ||= (show ? r.grandparent_year : r.year) || null;
-    if (register) {
+    if (includeIds) {
       if (show) {
         collectGuids(image, r.grandparent_guids);
         collectGuids(image, r.grandparent_guid);
@@ -105,21 +105,30 @@ function mediaLibrary(rows, register, favourites = []) {
     }
     library.set(identity, image);
   }
+  // Keep the lookup input server-side. Retrospectives need to identify more
+  // productions than can appear on the page, without registering each one.
+  function describe(item) {
+    const image = library.get(item?.identity);
+    if (!image) return null;
+    const { id, title, year } = image;
+    const thumb = image.thumb?.[0] || (id ? `/library/metadata/${id}/thumb` : image.fallback || null);
+    const art = image.art?.[0] || (id ? `/library/metadata/${id}/art` : null);
+    const type = item.kind === 'shows' ? 'tv' : 'movie';
+    const guids = image.guids ? [...image.guids] : [];
+    const guid = guids.length > 1 ? guids : guids[0] ?? null;
+    return { type, title, year, thumb, art, guid };
+  }
   // Only register titles that make it onto the page. Repeated appearances share one reference.
   function lookup(item) {
     const image = library.get(item?.identity);
     if (!image) return { thumb: null, art: null };
     if (image.resolved) return image.resolved;
-    const { id, title, year } = image;
-    const thumb = image.thumb?.[0] || (id ? `/library/metadata/${id}/thumb` : image.fallback || null);
-    const art = image.art?.[0] || (id ? `/library/metadata/${id}/art` : null);
+    const input = describe(item);
+    const { thumb, art, title } = input;
     const resolved = { thumb, art };
     if (register && title) {
-      const type = item.kind === 'shows' ? 'tv' : 'movie';
-      const guids = image.guids ? [...image.guids] : [];
-      const guid = guids.length > 1 ? guids : guids[0] ?? null;
       const timing = timings.get(item.identity);
-      resolved.artRef = register({ type, title, year, thumb, art, guid },
+      resolved.artRef = register(input,
         timing && { seconds:timing.seconds, episodes:[...timing.episodes.values()] });
     }
     image.resolved = resolved;
@@ -138,8 +147,10 @@ function mediaLibrary(rows, register, favourites = []) {
     const { kind, title, seconds } = favorite;
     return { kind, title, seconds, ...lookup(favorite) };
   }
-  return { poster, withPoster, backdropFor };
+  return { poster, withPoster, backdropFor, describe };
 }
+
+export { dayKey, dayNum, episodeNumbers, mediaLibrary, namedMedia, progress, secs, when };
 
 function top(rows, keyFn, n = 5) {
   const m = new Map();
@@ -272,6 +283,29 @@ function playCard(row, poster) {
   const numbers = item.kind === 'shows' && episodeNumbers(row);
   const code = numbers ? 'S' + pad(numbers.season) + 'E' + pad(numbers.episode) : '';
   return {title:item.title, code, seconds:secs(row), ...poster(item)};
+}
+
+// Only years with plays appear in the archive. Use the same calendar,
+// time-based ranking and poster identity as the selected year's recap.
+export function buildArchive(rows, userId, register) {
+  const years = new Map(), current = new Date().getFullYear();
+  for (const row of rows) {
+    if (String(row.user_id) !== String(userId)) continue;
+    const year = when(row).getFullYear();
+    if (!(year >= 2000 && year <= current)) continue;
+    if (!years.has(year)) years.set(year, []);
+    years.get(year).push(row);
+  }
+  return [...years].sort(([a],[b]) => b - a).map(([year, plays]) => {
+    const [best] = top(plays, namedMedia, 1);
+    let favourite = null;
+    if (best) {
+      const winning = plays.filter(r => media(r)?.identity === best.identity);
+      const {artRef} = mediaLibrary(winning, register).poster(best);
+      favourite = { title:best.title, type:best.kind === 'shows' ? 'tv' : 'movie', artRef };
+    }
+    return { year, seconds:sum(plays), plays:plays.length, favourite };
+  });
 }
 
 // The caller supplies the same merged, deduplicated and scoped dataset as a

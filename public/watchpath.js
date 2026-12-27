@@ -7,14 +7,14 @@ window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
   const link = (className, fragment, children) =>
     `<a class="${className}" href="${esc(url)}#${esc(fragment)}" target="_blank" rel="noopener noreferrer">${children}${icon('external')}</a>`;
   function progress(p) {
-    return link('wp-card','watch/' + p.id, `${cover(p.poster)}
+    return `<div class="wp-card">${cover(p.poster)}${link('wp-open','watch/' + p.id, `
       <span class="stretch">
         <strong>${esc(p.name)}</strong>
         <small>${p.finished} of ${p.total} entries ${p.unknown?.length||!p.verified?'confirmed':'finished'}</small>
         <progress value="${p.finished}" max="${p.total}" aria-label="${esc(p.name)} progress"></progress>
         <span class="wp-detail">${p.verified ? 'Up next' : 'Couldn’t verify'} · ${esc(p.gap)}</span>
         ${p.unknown?.length>1&&!p.verified?`<small>+ ${p.unknown.length-1} more to verify</small>`:''}
-      </span>`);
+      </span>`)}</div>`;
   }
   function adventure(p, i) {
     return link('wp-card wp-pick','watch/' + p.id, `<span aria-hidden="true" class="wp-number">0${i+1}</span>

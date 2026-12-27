@@ -39,6 +39,7 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
   const items = new Map();
   const portraits = new Map();
   const identities = new Map();
+  const searches = new Map();
   // Only items returned in a viewer's authorized recap or leaderboard can trigger
   // lookups. Keep titles, GUIDs and credentials out of browser image URLs.
   const register = viewer => (item, timing) => {
@@ -54,6 +55,12 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     if (items.size > 8192) items.delete(items.keys().next().value);
     return ref;
   };
+  // Keep the registered media identity on the server. A portrait, an evicted
+  // reference or a reference from another viewer cannot select a title.
+  function lookup(viewer, ref) {
+    const entry = items.get(ref);
+    return entry && entry.viewer === viewer ? entry.item : null;
+  }
 
   async function plexImage(src) {
     const match = libraryImage.exec(src);
@@ -65,10 +72,32 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     return image(plexUrl.replace(/\/+$/, '') + path, { 'X-Plex-Token': plexToken });
   }
 
+  // Share only catalog matches, never a viewer's playback or timing. Reuse an
+  // in-flight request too, and retry misses sooner than successful matches.
+  function catalogLookup(cache, key, read) {
+    const hit = cache.get(key);
+    if (hit?.until > Date.now()) return hit.promise;
+    cache.delete(key);
+    if (cache.size >= 512) cache.delete(cache.keys().next().value);
+    const entry = { until:Infinity };
+    entry.promise = read().then(value => {
+      entry.until = Date.now() + (value == null ? 60000 : 600000);
+      return value;
+    });
+    cache.set(key, entry);
+    return entry.promise;
+  }
+
+  function currentKey({ title, type, year }) {
+    if (typeof title !== 'string' || !title.trim()) return null;
+    const query = title.trim(), release = Number(year) || null;
+    const key = JSON.stringify([type, query.toLowerCase(), release]);
+    return catalogLookup(searches, key, () => searchKey(query, type, release));
+  }
+
   // Old Tautulli history can refer to an item removed and later re-added to Plex.
   // Only replace the key if a single movie/series matches the recorded identity.
-  async function currentKey({ title, type, year }) {
-    if (!title) return null;
+  async function searchKey(title, type, year) {
     try {
       const r = await fetch(tautulliUrl('search', { query: title, limit: 5 }), {
         redirect: 'error', signal: AbortSignal.timeout(3000),
@@ -85,7 +114,7 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
 
   // get_history often has only an episode's own year and GUID. Ask Tautulli
   // for the movie or series itself when a title search cannot identify it.
-  async function metadata(id) {
+  async function libraryMetadata(id) {
     try {
       const r = await fetch(tautulliUrl('get_metadata', { rating_key: id }), {
         redirect: 'error', signal: AbortSignal.timeout(3000),
@@ -105,22 +134,31 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     // paths from verified movie/show keys, never a season or episode key.
     const id = libraryImage.exec(item.art)?.[1];
     if (!id) return null;
-    let hit = identities.get(id);
-    if (!hit || hit.until <= Date.now()) {
-      if (identities.size >= 512) identities.delete(identities.keys().next().value);
-      hit = { until: Infinity };
-      hit.promise = metadata(id).then(data => {
-        hit.until = Date.now() + (data ? 600000 : 60000);
-        return data;
-      });
-      identities.set(id, hit);
-    }
-    const info = await hit.promise;
+    const info = await catalogLookup(identities, id, () => libraryMetadata(id));
     if (info?.media_type !== (item.type === 'tv' ? 'show' : 'movie')) return null;
     // Protect against stale keys that now point to an unrelated library item.
-    if (info.title?.trim().toLowerCase() !== item.title.trim().toLowerCase()
+    if (typeof info.title !== 'string' || info.title.trim().toLowerCase() !== item.title.trim().toLowerCase()
       || (item.year && info.year && Number(item.year) !== Number(info.year))) return null;
     return { ...item, year: item.year || info.year, guid: info.guid, genres: info.genres };
+  }
+
+  // Called only with a title selected from the current viewer's history.
+  // Prefer one verified local lookup over sending a whole library to TMDB.
+  async function metadata(item, {series = false, deadline = Date.now()+6000, allowPlex = true} = {}) {
+    if (Date.now() >= deadline) return null;
+    let local = allowPlex ? await identify(item) : null;
+    if (allowPlex && !local && (!enabled || !item.guid) && Date.now() < deadline) {
+      const id = await currentKey(item);
+      if (id && Date.now() < deadline)
+        local = await identify({...item, art:'/library/metadata/' + id + '/art'});
+    }
+    const year = local?.year || item.year;
+    const genres = local?.genres?.length ? local.genres : item.genres;
+    if (!enabled || (year && genres?.length && !series) || Date.now() >= deadline)
+      return { year, genres };
+    const guid = local?.guid?.length ? local.guid : item.guid;
+    const info = await tmdb.metadata({...item, year, guid}, {series, deadline});
+    return {...info, year:year || info?.year, genres:genres?.length ? genres : info?.genres};
   }
 
   async function tmdbImageFor(item, kind) {
@@ -159,11 +197,7 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     if (kind === 'logo') return null;
     let result = await plexImage(item[kind]);
     if (!result) {
-      if (!entry.search || entry.until < Date.now()) {
-        entry.search = currentKey(item);
-        entry.until = Date.now() + 10 * 60e3;
-      }
-      const id = await entry.search;
+      const id = await currentKey(item);
       if (id != null && String(id) !== libraryImage.exec(item[kind])?.[1]) {
         result = await plexImage('/library/metadata/' + id + '/' + kind);
       }
@@ -252,9 +286,10 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
   function clear() {
     tmdb.clear();
     identities.clear();
-    for (const entry of items.values()) delete entry.search;
+    searches.clear();
   }
-  return { enabled, register, get, genres, spotlight, plexImage, clear };
+  return { enabled, register, lookup, get, genres, metadata, recommendations:tmdb.recommendations,
+    spotlight, plexImage, clear };
 }
 
 // A person can play several characters, or appear as a regular and a guest.

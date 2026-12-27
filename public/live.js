@@ -98,6 +98,12 @@ const live = (() => {
     return api('wrapped?' + params, 'GET', null, null, headers);
   }
 
+  function privateGet(path, viewerToken, params = {}, scope) {
+    const query = new URLSearchParams(params);
+    if (scope) query.set('scope', scope);
+    return api(path + (query.size ? '?' + query : ''), 'GET', null, null, { 'X-Review-Viewer':viewerToken });
+  }
+
   return {
     connect, signIn: () => plexLogin(false), load,
     get siloEnabled() { return siloEnabled; },
@@ -110,8 +116,11 @@ const live = (() => {
     health: (healthToken, refresh = false) => api('health', 'POST', {healthToken, refresh}),
     genres: refs => api('genres', 'POST', {refs}),
     spotlight: refs => api('spotlight', 'POST', {refs}),
-    onThisDay: (scope, viewerToken) => api('on-this-day'+(scope?'?scope='+encodeURIComponent(scope):''),
-      'GET', null, null, { 'X-Review-Viewer':viewerToken }),
+    onThisDay: (scope, token) => privateGet('on-this-day', token, {}, scope),
+    archive: (scope, token) => privateGet('archive', token, {}, scope),
+    titleHistory: (ref, token, offset = 0) => privateGet('title-history', token, {ref, offset}),
+    retrospective: (year, scope, token) => privateGet('retrospective', token, {year}, scope),
+    recommendations: (year, scope, token) => privateGet('recommendations', token, {year}, scope),
     watchpath: (year, guideToken, refresh = false) => api('watchpath', 'POST', {year, guideToken, refresh}),
     pollSilo: (signal, flowId) => api('auth/silo/poll', 'POST', approval(flowId), signal),
     selectSilo: (profile, signal, flowId) => api('auth/silo/select', 'POST', { ...profile, ...approval(flowId) }, signal),

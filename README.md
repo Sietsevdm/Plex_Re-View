@@ -21,7 +21,7 @@ You can [enable TMDB for everyone](#artwork-for-everyone) with one server creden
 
 These screenshots use fictional history from the [two-server demo](#try-the-design) and [Plex preview](dev/cinema/README.md). Select any image to open it at full size.
 
-The homepage alternates between your top movie and series. Re-View picks an accent colour from each backdrop and keeps most of the shading behind the text and controls.
+The homepage alternates between your top movie and series. Re-View picks an accent colour from each backdrop and fades the artwork into the page above your yearly totals.
 
 [![Severance in the TV spotlight with mint accents picked from the backdrop](docs/screenshots/tv-spotlight.jpg)](docs/screenshots/tv-spotlight.jpg)
 
@@ -34,6 +34,18 @@ The homepage alternates between your top movie and series. Re-View picks an acce
 | [![A six-hour, 36-minute session spanning midnight with The Matrix, Parasite and Interstellar](docs/screenshots/midnight-marathon.jpg)](docs/screenshots/midnight-marathon.jpg) | [![The Binge Machine earned by spending 81% of watch time on days with at least three hours of viewing](docs/screenshots/viewing-personality.jpg)](docs/screenshots/viewing-personality.jpg) |
 | **The Director’s Cut** | **On this day** |
 | [![The 60-second cut showing the top movie with 48 seconds remaining](docs/screenshots/directors-cut.jpg)](docs/screenshots/directors-cut.jpg) | [![The top five shows and three films watched on 18 December in previous years](docs/screenshots/on-this-day.jpg)](docs/screenshots/on-this-day.jpg) |
+
+### Across the years
+
+| Re-View archive | Your viewing history |
+|:---:|:---:|
+| [![Five illustrated yearly recaps from 2022 to 2026 with their most watched titles](docs/screenshots/archive.jpg)](docs/screenshots/archive.jpg) | [![58 plays of Severance across Plex and Silo, grouped under one title](docs/screenshots/title-history.jpg)](docs/screenshots/title-history.jpg) |
+| **Time machine** | **The one that got away** |
+| [![The 2020s lead by watch time, with Jaws and Dune Part Two as the oldest and newest films](docs/screenshots/time-machine.jpg)](docs/screenshots/time-machine.jpg) | [![Heat was 87% complete when the viewer stopped watching](docs/screenshots/got-away.jpg)](docs/screenshots/got-away.jpg) |
+| **Your biggest discovery** | **Your viewing evolution** |
+| [![The viewer finished all 26 episodes of Dark in four days and an hour](docs/screenshots/discovery.jpg)](docs/screenshots/discovery.jpg) | [![Monthly viewing timeline with January’s top genre, movie and show](docs/screenshots/evolution.jpg)](docs/screenshots/evolution.jpg) |
+| **Cinema mode** | **After the credits** |
+| [![An uninterrupted chapter with playback controls hidden](docs/screenshots/cinema-mode.jpg)](docs/screenshots/cinema-mode.jpg) | [![Rewatch picks and three Watchpath franchise recommendations with reasons](docs/screenshots/after-credits.jpg)](docs/screenshots/after-credits.jpg) |
 
 <details>
 <summary><strong>Closing credits, comparisons, Watchpath and account health</strong></summary>
@@ -87,7 +99,7 @@ The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally bef
 
 | Chapter map | Poster quick view |
 |:---:|:---:|
-| [![A map of 28 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
+| [![A map of 33 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
@@ -114,6 +126,8 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 | [![Mobile homepage with Dune Part Two, yearly totals and chapter highlights](docs/screenshots/mobile-home.jpg)](docs/screenshots/mobile-home.jpg) | [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) |
 | **Top actresses** | **Countries of origin** | **Longest session** |
 | [![The Director’s Chair with the Actresses tab selected and Zendaya in first place](docs/screenshots/mobile-chair.jpg)](docs/screenshots/mobile-chair.jpg) | [![Mobile world map with a country selector and matching movies and shows](docs/screenshots/mobile-world.jpg)](docs/screenshots/mobile-world.jpg) | [![Three marathon posters with timestamps and the first movie selected](docs/screenshots/mobile-marathon.jpg)](docs/screenshots/mobile-marathon.jpg) |
+| **Monthly favourites** | **Title history** | **Watchpath picks** |
+| [![The mobile timeline with January selected](docs/screenshots/mobile-evolution.jpg)](docs/screenshots/mobile-evolution.jpg) | [![Plays of Severance on the linked accounts, newest first](docs/screenshots/mobile-title-history.jpg)](docs/screenshots/mobile-title-history.jpg) | [![Mobile recommendations with direct links to Watchpath guides](docs/screenshots/mobile-after-credits.jpg)](docs/screenshots/mobile-after-credits.jpg) |
 | **Viewing fingerprint** | **Closing credits** | **Share card** |
 | [![The mobile viewing fingerprint with all five percentages explained](docs/screenshots/mobile-fingerprint.jpg)](docs/screenshots/mobile-fingerprint.jpg) | [![Mobile credits showing the top five series with playback controls](docs/screenshots/mobile-credits.jpg)](docs/screenshots/mobile-credits.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
 
@@ -170,6 +184,11 @@ On [Data](http://127.0.0.1:41827/#data), select [2025](http://127.0.0.1:41827/#d
 ### Your Re-View
 Choose **Play Re-View** for the full recap or **60s cut** for The Director’s Cut. The short version shares one minute across up to ten highlights, then stops at the summary. Use the arrow keys to change chapters and the space bar to pause. Choose **Chapters → Scroll through** to read at your own pace. The player works on phones and desktops and respects your device’s reduced motion setting.
 
+- **Cinema mode** hides the player controls after three seconds of inactivity during a recap or the closing credits. Move the pointer, tap the screen or use the keyboard to bring them back. Pausing keeps the controls visible.
+- **Re-View archive** opens from the account menu or the shortcuts below your top five. Each year with recorded plays gets a cover based on the title you watched longest. Select a cover to open that year and compare it with another.
+- **Viewing history** opens from a movie or series poster. If the poster selects a month or a play, use **Viewing history** in the selection details. This list includes all available years across your linked accounts, even when your recap shows a single server. Exact mirrored plays appear once. Select **Show older plays** to continue through the list.
+- **After the credits** is available on the homepage and at the end of the credits. With TMDB enabled, Re-View looks for similar titles using your top movie and show and filters out titles in your linked history. With Watchpath configured, you can jump to a verified next entry or start a recommended franchise. When new picks are unavailable you can revisit a favourite.
+
 - **Homepage spotlight** alternates every eight seconds between your most watched movie and TV show, starting with the one you watched longest. Use the arrows or indicators to pick a title, press play to resume rotation or select the title for details.
 - **On this day** shows your longest play on today’s date one, two and three years ago. It follows the server filter and the server’s calendar, independently of the recap year. Dates without a recorded play are skipped.
 - **Adaptive artwork** picks accent colours from the backdrop and adjusts the crop to keep the subject clear of the menu. The browser analyses the image locally using face detection where available and image detail elsewhere. Chapter changes add a gentle dissolve, projector flicker and light leak when motion is enabled.
@@ -196,6 +215,13 @@ Choose **Play Re-View** for the full recap or **60s cut** for The Director’s C
 
 ### Looking back
 Chapters reflect the year and server you select. Some appear only when your history includes a matching play. For these chapters a finished movie or episode needs at least 90% recorded progress.
+
+- **Time machine** shows the oldest and newest productions with known release years. Your favourite decade is the one you spent the most time watching. Series use their premiere year.
+- **The one that got away** picks the film you stopped closest to the finish, from 70% to just under 90%. Any recorded completion in the selected history rules it out, including in another year.
+- **Your biggest discovery** measures elapsed time from the first recorded play to finishing every regular episode in the same year. Re-View checks TMDB episode counts for ended or cancelled shows. Ongoing series, earlier watches, specials and incomplete runs don’t qualify.
+- **Your viewing evolution** charts watch time by month. Select a month or use the arrow keys to see the leading genre, movie and series by watch time. A title can contribute to multiple genres.
+
+The extra chapters load in the background. Re-View uses available playback metadata and can check up to 60 titles with TMDB, prioritising possible series completions and your most watched titles. The release-year count and timeline indicate gaps. Incomplete playback history suppresses the near-finish and fastest-series chapters.
 
 - **Your year in posters** shows the movie or series you spent the most time watching each month. Select a poster for its watch time. Months without viewing stay empty.
 - **The Night Owl** estimates how much viewing fell between midnight and 5 am in the server’s time zone. A play from 11:30 pm to 1 am contributes one hour. Re-View uses the start time and watched duration.
@@ -478,11 +504,13 @@ Browser ──► Re-View (Node, one container) ──┬──► Tautulli API 
 - **`stats.js`**: turns raw watch history into the yearly stats. Covered by tests (`npm test`).
 - **`silo.js`** reads paginated Silo history, profiles and bandwidth. **`sources.js`** stores verified account links and profile settings and matches media across servers using provider IDs or an unambiguous title.
 - **`watchpath.js`** combines the public catalog with viewer library flags from **`library-access.js`** and **`library-readers.js`** and lifetime playback from **`lifetime.js`**.
+- **`retrospective.js`** ranks releases, series completions, near finishes and monthly favourites. **`recommendations.js`** chooses personal suggestions and removes previously watched titles.
 - **`artwork.js`** and **`tmdb.js`** look up artwork on demand, cache title matches across viewers and serve images through the signed-in session.
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.
 
 Good to know:
-- The year picker shows the current year and four previous years. Each recap covers the history recorded by the selected servers.
+- The year picker starts with the current year and four previous years. Opening the archive adds recorded older years back to 2000. Each recap covers the history recorded by the selected servers.
+- Private history reads allow up to 50,000 plays per source and time out after 15 seconds. The archive and title history flag partial results. A provider can only return history it still has.
 - Re-View caches viewing history for 10 minutes and server records for 30 minutes. Use **Admin → Refresh data** to clear the server caches immediately.
 - The first page load after a (re)start is slower, because a whole year of history is fetched once.
 - Re-View only reads playback and library data from Tautulli, Plex and Silo.
@@ -492,6 +520,7 @@ Good to know:
 - Plex sign-in requires an account in Tautulli. Optional [Silo sign-in](#silo-sign-in) verifies the account and household profile on your Silo server. Only a signed-in Plex owner or a Plex username listed in `ADMIN_USERS` can access Admin.
 - Linking requires signing in to both services. The Silo profile picker only shows profiles from the household that approved sign-in. Admin access grants no additional linking permissions.
 - Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. The Director’s Chair and Around the World also request movie and season details, including cast, crew and countries of origin. The server fetches images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
+- Only the signed-in viewer can open their archive, recommendations and title history. Selecting a poster on the shared leaderboard still opens your own plays. TMDB can supply release dates, genres, series status, episode counts and related titles. Re-View filters recommendations locally.
 - Signed-in viewers can see shared rankings and server records. [Account settings](#account-settings) control your public name, anonymity and participation in Taste Twin. The transcode ranking includes viewers with at least five plays.
 - Data shows server-wide traffic. Plex records can include local viewing. The longest session can show a public name, title, duration and start time unless the viewer appears anonymously.
 - Session cookies are signed and HTTP-only. Plex and Silo sign-ins both last up to 30 days. Linked libraries share the browser session’s original expiry, even if you reconnect later. Session records and approved library credentials are encrypted on disk. Viewing history stays in memory. Re-View saves verified links, linking prompt history and account settings separately.

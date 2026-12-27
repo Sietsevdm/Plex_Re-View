@@ -173,6 +173,30 @@ function providers(r) {
   return result;
 }
 
+// A poster identifies the movie or the show, never an individual episode.
+// Prefer stable external IDs (including translated titles), then Plex's own
+// key or a known release year. A title alone must identify a single work.
+export function titleRows(rows, item) {
+  const kind = item.type === 'tv' ? 'episode' : 'movie';
+  const name = item.title.trim().toLowerCase(), released = Number(item.year);
+  const id = /^\/library\/metadata\/(\d+)\/art(?:\/\d+)?$/.exec(item.art)?.[1];
+  const ids = providers(item);
+  const matched = new Set(), possible = new Set(), candidates = [];
+  for (const row of rows) {
+    if (row.media_type !== kind || (released && year(row) && released !== year(row))) continue;
+    const sameName = title(row) === name;
+    if (!sameName && !ids.size) continue;
+    const shared = ids.size ? [...providers(row)].filter(([provider]) => ids.has(provider)) : [];
+    if ((!sameName && !shared.length) || shared.some(([provider, value]) => ids.get(provider) !== value)) continue;
+    candidates.push(row);
+    if (shared.length || (id && String(key(row)) === id) || (released && year(row)))
+      matched.add(identity(row));
+    else possible.add(identity(row));
+  }
+  if (!matched.size && possible.size === 1) return candidates;
+  return candidates.filter(r => matched.has(identity(r)));
+}
+
 // Group matches under the Plex library key so Plex artwork remains available.
 // A title-only match must be unambiguous in BOTH libraries, including remakes.
 function titleIndex(rows) {

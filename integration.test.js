@@ -130,6 +130,10 @@ async function setup(t, { offline = false, login = true, guide = false } = {}) {
       });
       throw new Error('Unexpected Silo request');
     }
+    if (q.get('cmd') === 'get_history' && q.has('user_id') && upstream.historyRows) {
+      const data = { recordsFiltered: upstream.historyRows.length, data: upstream.historyRows };
+      return Response.json({ response: { result: 'success', data } });
+    }
     const data = {
       get_users: plexUsers,
       get_server_friendly_name: 'Cinema',
@@ -572,6 +576,110 @@ test('linking refuses cross-site requests, arbitrary IDs, stale tabs, switched a
   await user(poll, flow, 410);
   await user(linkSilo, proof, 409);
   assert.equal((await user(me)).linked, false);
+});
+
+test('archive and title events use only the signed-in profiles, including older years, mirrors and rewatches', async t => {
+  const {client, upstream} = await setup(t);
+  const plex = client(), silo = client(), adminUser = client();
+  await plex.plex();
+  await silo.silo();
+  await adminUser.plex(1);
+  const film = { user_id:2, media_type:'movie', title:'Flow', rating_key:10, duration:3600,
+    started:Date.parse('2024-04-01T10:00:00Z') / 1000, guid:'tmdb://823219' };
+  upstream.historyRows = [film, {...film,started:film.started+86400},
+    {...film,started:new Date(2012,5,1,12)/1000,year:2011,genres:['Drama'],title:'Old favourite',rating_key:8,guid:null},
+    {...film,user_id:9,title:'private-test-other-person'}];
+  const archive = '/api/archive', retro = '/api/retrospective?year=2012';
+  const headers = async user => ({'x-review-viewer':(await user(me)).healthToken});
+  const before = await headers(plex);
+  assert.deepEqual(await plex(archive+'?scope=silo',null,200,before),{years:[],partial:false});
+  assert.deepEqual(await silo(archive+'?scope=plex',null,200,await headers(silo)),{years:[],partial:false});
+  await plex(poll,await plex.start(linkSilo));
+  await plex(archive,null,409,before);
+  await plex(archive+'?scope=all&server=plex',null,400);
+  await plex(archive+'?user=2',null,403);
+  await plex(retro+'&year=2000',null,400);
+  await plex(retro+'&scope=private',null,400);
+  const adminHeader = await headers(adminUser);
+  assert.deepEqual(await adminUser(archive,null,200,adminHeader),{years:[],partial:false});
+  for (const user of [plex,silo]) {
+    const session = await headers(user);
+    const read = url=>user(url,null,200,session);
+    const combined = await read(archive);
+    assert.equal(combined.partial,false);
+    assert.deepEqual(combined.years.map(y=>[y.year,y.plays,y.seconds,y.favourite.title]),[
+      [2024,2,7200,'Flow'],[2023,1,3600,'Flow'],[2012,1,3600,'Old favourite'],
+    ]);
+    assert.deepEqual((await read(archive+'?scope=silo')).years.map(y=>y.year),[2024,2023]);
+    assert.deepEqual((await read(archive+'?scope=plex')).years.map(y=>y.year),[2024,2012]);
+    const retrospective = await read(retro);
+    const recommendations='/api/recommendations?year=2012';
+    const suggested=await read(recommendations);
+    assert.deepEqual(suggested.revisits.map(t=>t.title),['Old favourite']);
+    assert.deepEqual((await read(recommendations+'&scope=silo')).revisits,[]);
+    await user(recommendations+'&user=1',null,403,session);
+    assert.equal(retrospective.timeMachine.oldest.title,'Old favourite');
+    assert.equal(retrospective.evolution[5].genre.name,'Drama');
+    assert.equal((await read(retro+'&scope=silo')).timeMachine,null);
+    const ref = (await user(story)).movies.top[0].artRef;
+    for (const url of [archive, retro, recommendations, '/api/title-history?ref='+ref]) {
+      await client()(url,null,401);
+      await user(url,null,409);
+      await user(url,null,409,adminHeader);
+    }
+    const events = '/api/title-history?ref='+ref;
+    await adminUser(events,null,404,adminHeader);
+    await user(events+'&offset=-1',null,400,session);
+    await user(events+'&offset=0&offset=0',null,400,session);
+    await user(events+'&user=1',null,403,session);
+    await user(events+'&scope=plex',null,400,session);
+    await user('/api/title-history?ref=Flow',null,400,session);
+    const history = await read(events);
+    assert.deepEqual(history.items.map(r=>r.source),['plex','both','silo']);
+    assert.equal(history.plays,3);
+    assert.equal(history.seconds,10800);
+    assert.equal(history.partial,false);
+    assert.doesNotMatch(JSON.stringify(history),/user_id|guid|rating_key|metadata|session_id|client_ip/);
+    const fromArchive = await read('/api/title-history?ref='+combined.years[2].favourite.artRef);
+    assert.equal(fromArchive.title,'Old favourite');
+    assert.equal(fromArchive.plays,1);
+  }
+  const oldRef = (await plex(story)).movies.top[0].artRef;
+  await plex(unlink,await plex.proof());
+  await plex('/api/title-history?ref='+oldRef,null,404,await headers(plex));
+  assert.deepEqual((await silo(archive,null,200,await headers(silo))).years.map(y=>y.year),[2024,2023]);
+});
+
+test('a provider outage returns only available history and marks the archive and title as partial', async t => {
+  const {client} = await setup(t,{offline:true});
+  const user = client();
+  await user.plex();
+  await user(poll,await user.start(linkSilo));
+  const h = {'x-review-viewer':(await user(me)).healthToken};
+  const archive = await user('/api/archive',null,200,h);
+  assert.equal(archive.partial,true);
+  assert.equal(archive.years.length,1);
+  const events = await user('/api/title-history?ref='+archive.years[0].favourite.artRef,null,200,h);
+  assert.equal(events.partial,true);
+  assert.equal(events.plays,1);
+  assert.equal((await user('/api/archive?scope=plex',null,200,h)).partial,false);
+});
+
+test('unlinking invalidates shared in-flight archive, retrospective and title history requests', async t => {
+  const {client,upstream} = await setup(t);
+  const user = client();
+  await user.plex();
+  await user(poll,await user.start(linkSilo));
+  const h = {'x-review-viewer':(await user(me)).healthToken};
+  const ref = (await user(story)).movies.top[0].artRef;
+  const loading = Promise.withResolvers(), release = Promise.withResolvers();
+  upstream.delayHistory = () => { loading.resolve(); return release.promise; };
+  const pending = ['/api/archive','/api/retrospective?year=2024','/api/title-history?ref='+ref]
+    .map(url=>user(url,null,409,h));
+  await loading.promise;
+  await user(unlink,await user.proof());
+  release.resolve();
+  for (const body of await Promise.all(pending)) assert.deepEqual(Object.keys(body),['error']);
 });
 
 test('a slow personal recap is discarded if the accounts separate while loading', async t => {
