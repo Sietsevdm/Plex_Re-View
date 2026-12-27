@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmdirSync, rmSync, readdirSync, readFileSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildWrapped, buildLeaderboard } from './stats.js';
-import { combine, profileStore } from './sources.js';
+import { combine, profileStore, settingsStore } from './sources.js';
 
 const plex = [{ user_id: 1, friendly_name: 'Jo' }, { user_id: 2, friendly_name: 'Bob' }];
 const silo = [{ user_id: 'silo:3:default', friendly_name: 'Jo' }, { user_id: 'silo:4:default', friendly_name: 'Pat' }];
@@ -21,6 +21,48 @@ function temporaryDirectory(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+
+test('preferences survive restarts, changing one upstream never affects the other', t => {
+  const dir = temporaryDirectory(t);
+  const open = (p = 'http://plex', s = 'http://silo') => settingsStore(dir, p, s);
+  const store = open();
+  assert.equal(store.read().size, 0);
+  const jo = { displayName: 'Jo', anonymous: true, tasteTwin: true };
+  const pat = { displayName: 'Pat', anonymous: false, tasteTwin: false };
+  store.save(['1'], jo);
+  store.save([pair.siloId], pat);
+  store.read().get('1').anonymous = false;
+  assert.deepEqual(open('http://plex/', null).read(), new Map([['1', jo]]));
+  assert.deepEqual(open('http://elsewhere').read(), new Map([[pair.siloId, pat]]));
+  const linked = open().read(links);
+  assert.deepEqual(linked.get('1'), { ...jo, tasteTwin: false });
+  assert.deepEqual(linked.get(pair.siloId), linked.get('1'));
+  store.save(['1', pair.siloId], { ...pat, displayName: '  Zoë   ' });
+  for (const id of ['1', pair.siloId]) assert.deepEqual(open().read().get(id), { ...pat, displayName: 'Zoë' });
+});
+
+test('invalid preferences and failed writes cannot replace a private setting', t => {
+  const dir = temporaryDirectory(t);
+  const open = () => settingsStore(dir, 'http://plex', 'http://silo');
+  const store = open();
+  const privateViewer = { displayName: '', anonymous: true, tasteTwin: false };
+  store.save(['2'], privateViewer);
+  for (const input of [{ anonymous: 'true' }, { tasteTwin: null }, { displayName: 0 },
+    ...['A'.repeat(33), 'foo@bar', '<html>', 'Hi\u202eabc', 'a\nb'].map(displayName => ({ displayName }))]) {
+    assert.throws(() => store.save(['2'], { ...privateViewer, ...input }), { status: 400 });
+  }
+  assert.throws(() => store.save(['2', 'silo:3:..'], privateViewer), { status: 400 });
+  assert.deepEqual(open().read().get('2'), privateViewer);
+  const [file] = readdirSync(dir);
+  const path = join(dir, file);
+  writeFileSync(path, 'not json');
+  assert.throws(open, /Cannot read Re-View account settings/);
+  rmSync(path);
+  mkdirSync(path);
+  assert.throws(() => store.save(['2'], { ...privateViewer, anonymous: false }), { status: 500 });
+  assert.deepEqual(store.read().get('2'), privateViewer);
+  assert.deepEqual(readdirSync(dir), [file]);
+});
 
 test('verified links survive restarts, are one-to-one and reject stale unlink requests', t => {
   const dir = temporaryDirectory(t);

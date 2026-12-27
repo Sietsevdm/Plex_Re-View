@@ -137,10 +137,11 @@
     const selected=data?state.dataYear:state.year;
     const year = `<label class="year">${icon('calendar')}<select aria-label="Year">${options.map(y=>`<option value="${y??''}"${y===selected?' selected':''}>${y??'All time'}</option>`).join('')}</select>${icon('down')}</label>`;
     return `<header class="mast">${brand()}<nav aria-label="Main">${nav}</nav>
-      <div class="row tools">${servers?.scopePicker()||''}${year}
+      <div class="row tools">${state.page==='settings'?'':(servers?.scopePicker()||'')+year}
         <div class="account">
           ${button('account',avatar(me().name,me().thumb)+icon('down'),'','row',`aria-label="${esc(me().name)} account" aria-expanded="false"`)}
           <div class="popover" hidden><div class="identity"><b>${esc(me().name)}</b><small>${serverName()} · ${admin()?'Admin':'Viewer'}</small></div>
+          ${!demo&&account.settingsToken?button('settings','Account settings','settings',''):''}
           ${accountAction('')}${demo?button('profiles','Switch demo viewer','user',''):''}${button('logout','Sign out','logout','')}</div>
         </div>
       </div></header>`;
@@ -336,7 +337,9 @@
       ? big('No plays<br>on '+serverName())+`<p>${who} has no activity here in ${d.year}.</p>${button('scope','Show all servers','layers','action primary','data-value="all"')}`
       : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):demo?button('profiles','Switch demo viewer','user','action primary'):''}`;
     const intro = d.plays ? headline()+spotlight+introActions() : empty;
-    const notice=state.accountNotice?`<div class="link-result row" role="status">${icon('check')}${state.accountNotice}</div>`:'';
+    const notice=state.accountNotice&&account.linked?`<div class="link-result welcome" role="status">
+      <i aria-hidden="true">${icon('play')}${icon('screen')}</i><div><b>Welcome, ${who}!</b><small>${state.accountNotice}</small></div></div>`:
+      state.accountNotice?`<div class="link-result row" role="status">${icon('check')}${state.accountNotice}</div>`:'';
     const hero = `<section class="hero pad${d.plays?'':' login'}"><div class="photo">${photos}</div><div class="shade"></div>
       <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}${notice}</div>${controls}</section>`;
     if(!d.plays) return hero;
@@ -349,6 +352,8 @@
     const compare = p ? metric('Watch time in '+p.year,hours(p.totalSeconds)+' h',many(p.plays,'play')+(p.samePeriod?' · 1 Jan – '+esc(p.until):''))+
       metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
     return `${hero}<div class="pad">${strip}${servers?.sourceRow(d)||''}${chapterShelf(d)}${shelf}
+      ${collection.achievements(d,state.award)}
+      ${window.ReViewWatchpath?.(d.watchpath,{esc,icon,cover})||''}
       <section class="lower"><h2>Explore your year</h2><div class="chapterlist">
         ${chapter('chart','Viewing habits',many(d.activeDays,'active day'),`<div class="grid2">${bars('By hour',d.hours,times)}${bars('By month',d.months,months)}${compare}${metric('Time watched',(d.totalSeconds/86400).toFixed(1)+' days',many(d.plays,'play')+' · '+many(d.shows.count,'TV show'))}${metric('Favourite day',weekdays[peak(d.weekdays)],'Peak hour at '+times[peak(d.hours)]+', busiest month in '+months[peak(d.months)])}</div>`)}
         ${chapter('flame','Memorable days',hours(d.binge.seconds)+' h in one day',`<div class="grid2">${metric('Biggest binge',hours(d.binge.seconds)+' hours',day(d.binge.day)+' · '+esc(d.binge.top?.title))}${metric('Longest streak',many(d.streak,'day'),'Ending '+day(d.streakEnd))}${bookends(d)}</div>`)}
@@ -765,6 +770,7 @@
       alt:'Steam and sparks fly from a frantic server with red-hot fans.',aside:'Even the cooling fans could use a fan.'},
   ].map((item,tier)=>({...item,motion:'server',tier}));
   const number = (value,suffix='') => `<h1 class="display big"><span class="gold" data-number="${value}">${value}</span> ${suffix}</h1>`;
+  const collection=window.ReViewCollection({button,cover,esc,icon,kicker,big,number,hours,months,many,fmt,pct});
   function illustratedScene(label,title,body,illustration,aside=illustration.aside){
     const html=`<div>${kicker(label)}${title}<p>${body}</p><span class="aside">${aside}</span></div>`;
     return {label,illustration,html};
@@ -848,6 +854,9 @@
     if(device) add('Trusty sidekick',big(esc(device.title)),pct(device.seconds,d.totalSeconds)+' of your watch time was on this device.',d.platforms.length>1?'Also on rotation · '+esc(d.platforms.slice(1).map(p=>p.title).join(' and ')):'');
     entries.push(transcodeScene(d));
     if(d.movies.plays) entries.push(graveyardScene(d.abandoned));
+    const extra=collection.chapters(d,state,graveyardLevels[0]);
+    // Let the comeback follow the graveyard, even on a year with every chapter.
+    entries.push(...extra.filter(x=>x.label==='Back from the Grave'),...extra.filter(x=>x.label!=='Back from the Grave'));
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
     if(d.twin) entries.push({label:'Taste twin',cover:sharedItem(d.twin,0),html:twinScene(d.twin)});
     const [main,...more] = personality(d);
@@ -861,7 +870,7 @@
     const art=s.illustration;
     const illustration=art?`<div class="chapter-art" data-motion="${art.motion}" data-tier="${art.tier}"><img alt="${esc(art.alt)}" src="${demo?'':'/'}${esc(art.src)}" loading="lazy"></div>`:'';
     const layout=illustration?' illustrated':s.poster?' withposter':'';
-    return `${illustration?'':wash(s.cover)}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
+    return `${illustration||s.label==='The Night Owl'?'':wash(s.cover)}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
   }
   const previewLabels={'Biggest binge':'Biggest binge','Transcode shame':'Transcode','The graveyard':'Graveyard'};
   const artPreviews = {
@@ -873,6 +882,7 @@
   const motionButton = () => button('motion','<span>Motion</span>',motion?'pause':'play','action minor',
     `aria-label="Artwork motion" aria-pressed="${motion}"`);
   function syncMotion(){
+    root.classList.toggle('collection-paused',!motion||!theme.animated||(state.panel==='story'&&paused));
     if(typeof chapterMotion==='function') chapterMotion(root,motion&&theme.animated&&(state.panel!=='story'||!paused));
   }
   function illustrationPreview(){
@@ -895,6 +905,7 @@
     return demo&&state.highlights?all.filter(s=>Object.hasOwn(previewLabels,s.label)):all;
   }
   function chapterInfo(d,s,i,n){
+    if(s.glyph) return {glyph:s.glyph,detail:s.detail,src:s.illustration?.src||posterURL(s.cover)};
     const show=d.shows.top[0],film=d.movies.top[0];
     const details={
       'Total watch time':['clock',hours(d.totalSeconds)+' hours'],
@@ -978,23 +989,59 @@
         <div class="row">${round('prev','Previous chapter','prev','round',state.scene===0?'disabled':'')}
         ${last?round('play','Replay','refresh','round primary'):round('pause',paused?'Play':'Pause',paused?'play':'pause','round primary')}
         ${round('next','Next chapter','next','round',last?'disabled':'')}</div>
-        ${button(last?'back':'card',last?'Finish':'Share card',last?'check':'share','action minor')}</div></div></section>`;
+        ${button(last?'back':'card',last?'Finish':'Share chapter',last?'check':'share','action minor',last?'':'data-value="'+state.scene+'"')}</div></div></section>`;
   }
   function continuous(d){
     const sections=scenes(d);
     return `<div class="continuous"><div class="between pad story-head">${brand()}<div class="row">${motionButton()}${button('chapters','Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>
       ${sections.map((s,i)=>`<section class="screen" data-scene="${i}">${sceneFrame(s)}
-        <div class="between"><small>${pad(i+1)} / ${sections.length}</small>${i<sections.length-1?round('advance','Next chapter','down','round',`data-value="${i+1}"`):button('back','Finish','check','action minor')}</div>
+        <div class="between"><small>${pad(i+1)} / ${sections.length}</small>${i<sections.length-1?button('card','Share chapter','share','action minor',`data-value="${i}"`)+round('advance','Next chapter','down','round',`data-value="${i+1}"`):button('back','Finish','check','action minor')}</div>
       </section>`).join('')}</div>`;
   }
+  // Use curated text fields for exports. Never scrape chapter markup, which
+  // can include account names, device names, and the name of a Taste Twin.
+  const shareChapters=d=>scenes(d).slice(0,-1);
+  function cardChapter(d,index){
+    if(index<0) return null;
+    const all=shareChapters(d), scene=all[index];
+    if(!scene) return null;
+    const {label}=scene;
+    const top=items=>items.slice(0,3).map(t=>t.title).join(' · ');
+    const pick=label==='Top show'?d.shows.top[0]:label==='Top movie'?d.movies.top[0]:null;
+    const details={
+      'Total watch time':[hours(d.totalSeconds)+' h',many(d.plays,'play')+' this year'],
+      'Your breakdown':[many(d.activeDays,'active day'),many(d.movies.plays,'movie')+' · '+many(d.shows.plays,'episode')],
+      'Top shows':['Top shows',top(d.shows.top)],
+      'Top movies':['Top movies',top(d.movies.top)],
+      'Daily rhythm':[times[peak(d.hours)],'My favourite day was '+weekdays[peak(d.weekdays)]+'.'],
+      'Busiest month':[months[peak(d.months)],hours(Math.max(...d.months))+' hours in a single month'],
+      'Biggest binge':[hours(d.binge?.seconds||0)+' h',top(d.binge?.titles||[])],
+      'Longest streak':[many(d.streak,'day'),'Consecutive viewing days'],
+      'Bookends':['First and last plays',[d.first?.title,d.last?.title].filter(Boolean).join(' · ')],
+      'Trusty sidekick':[pct(d.platforms[0]?.seconds||0,d.totalSeconds),'of my viewing time was on one device.'],
+      'Transcode shame':[pct(d.transcodes,d.plays),'of my plays needed a video conversion.'],
+      'The graveyard':[many(d.abandoned,'movie'),'Stopped before the halfway point'],
+      'Server leaderboard':['#'+d.server.rank,'Out of '+many(d.server.users,'viewer')],
+      'Taste twin':[(d.twin?.match||0)+'% match',d.twin?.shared.join(' · ')],
+      'Viewer personality':personality(d)[0].slice(1),
+    };
+    const [value,description]=pick?[pick.title,hours(pick.seconds)+' h · '+many(pick.plays,'play')]:
+      details[label]||(scene.glyph?[scene.detail,scene.description]:[change(d),'Change in watch time']);
+    return {number:index+1,label,value,description,
+      src:scene.illustration?.src||posterURL(scene.cover||pick)};
+  }
   function cardPage(d){
+    const {privacy,design,chapterIndex}=state.card;
+    const labels=shareChapters(d).map(s=>s.label);
+    const title=labels[chapterIndex]||'Full recap';
     return `<section class="screen">${art()}${closebar()}<div class="share">
-      <div class="copy">${kicker(esc(d.user.name)+' · '+d.year)}${big('Your share card')}
+      <div class="copy">${kicker((privacy?'Re-View':esc(d.user.name))+' · '+d.year)}${big('Your share card')}
       <p>Save your highlights as a story-size image.</p>
+      ${reviewCardControls({privacy,design,chapterIndex,labels})}
       <div class="cluster">${button('download','Save image','download','action primary','disabled')}
       ${button('share','Share','share','action','hidden')}</div>
       <small>PNG · 1080 × 1920</small><span class="status" role="status"></span></div>
-      <canvas class="print" width="1080" height="1920" role="img" aria-label="${esc(d.user.name)}’s ${d.year} share card, ${hours(d.totalSeconds)} hours, ${d.plays} plays, ${d.streak} day streak, ranked ${d.server.rank}"></canvas>
+      <canvas class="print" width="1080" height="1920" role="img" aria-label="${esc(title)} · ${d.year} ${esc(design)} share card"></canvas>
       </div></section>`;
   }
   async function prepareCard(){
@@ -1007,8 +1054,12 @@
       try{await image.decode();return image}catch{return null}
     }
     try{
-      const [hero,poster,logo] = await Promise.all([load(backdropURL(d)),load(posterURL(fav)),load('/logo.svg?v=3')]);
-      const opts = {canvas,d,persona:personality(d)[0][1],server:servers?.scopeName()||account.server,rankLabel:rankLabel(),hero,poster,logo,accent:theme.accent};
+      const {design,privacy,chapterIndex}=state.card;
+      const chapter=cardChapter(d,chapterIndex);
+      const [hero,poster,logo,art] = await Promise.all([load(backdropURL(d)),load(posterURL(fav)),load('/logo.svg?v=3'),load(chapter?.src)]);
+      if(!canvas.isConnected) return;
+      if(chapter) chapter.art=art;
+      const opts = {canvas,d,design,privacy,chapter,persona:personality(d)[0][1],server:servers?.scopeName()||account.server,rankLabel:rankLabel(),hero,poster,logo,accent:theme.accent};
       await drawReviewCard(opts);
       if(!canvas.isConnected) return;
       const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
@@ -1321,7 +1372,9 @@
     if(device) return cancelDevice();
     // Re-read the current session on entry and exit. Another tab may have
     // signed out, linked or unlinked since the previous recap was loaded.
-    if(state.page==='accounts'||location.hash==='#accounts') clearSession();
+    const settingsTransition=state.page==='settings'||location.hash==='#settings';
+    const previous=settingsTransition&&account?{id:account.id,year:state.year,scope:state.scope,dataYear:state.dataYear}:null;
+    if(settingsTransition||state.page==='accounts'||location.hash==='#accounts') clearSession();
     const id=++requestId;
     if(!account){
       root.innerHTML='<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>Connecting to Re-View…</p></section>';
@@ -1337,14 +1390,25 @@
         linked=linked||profile.linkComplete;
         offerLink=offerLink||profile.offerLink===true;
         state={...defaults,year:account.years[0],viewer:account.id};
+        if(previous?.id===account.id&&account.years.includes(previous.year)){
+          state.year=previous.year;
+          state.dataYear=previous.dataYear;
+        }
         if(account.siloEnabled){
-          state.scope='all';
+          state.scope=previous?.id===account.id&&previous.scope||'all';
           servers=window.ReViewProfiles({state,accountAction,button,avatar,icon,fmt,many,hours,esc,rank,labelValue});
           root.classList.toggle('multi-server',true);
         }
       }catch(error){if(id===requestId) showLogin(error.message);return}
     }
     if(location.hash==='#accounts'&&canManage()) return accountPage(linkError);
+    if(location.hash==='#settings'&&account.settingsToken){
+      state.page='settings';
+      root.innerHTML=header()+window.ReViewSettings(account,{icon,esc,button,accountAction})+footer();
+      top();
+      $('#settings-title')?.focus({preventScroll:true});
+      return;
+    }
     state.accountNotice=linked&&account.linked?'Plex and Silo linked. Your recap now includes both.':
       unlinked&&!account.linked?'Accounts unlinked. Your recaps are separate again.':'';
     const [page] = location.hash.slice(1).split('/');
@@ -1451,6 +1515,18 @@
     }
   },true);
   root.addEventListener('change',e=>{
+    if(e.target.matches('.viewer-settings input')){
+      window.updateReviewSettings(e.target.form);
+      e.target.form.querySelector('.settings-status').textContent='';
+      return;
+    }
+    if(state.panel==='card'&&e.target.dataset?.card){
+      const key=e.target.dataset.card;
+      if(key==='design') state.card.design=e.target.value;
+      if(key==='privacy') state.card.privacy=e.target.checked;
+      if(key==='chapter') state.card.chapterIndex=Number(e.target.value);
+      return render({animate:false,focus:`[data-card="${key}"]`});
+    }
     if(servers&&e.target.matches('.source-picker select')) return changeScope(e.target.value);
     if(!e.target.matches('.year select')) return;
     if(state.page==='data') return selectDataYear(Number(e.target.value)||null,'.year select');
@@ -1467,7 +1543,35 @@
     if(!e.target.closest?.('.account')) hideAccount();
     if(openPeek>=0&&!e.target.closest?.('.quick,.peek')){dismissPeek();remember()}
   });
+  async function saveSettings(form){
+    const {displayName,anonymous,tasteTwin}=form.elements;
+    const submit=form.querySelector('button[type=submit]'), status=form.querySelector('.settings-status');
+    if(submit.disabled) return;
+    const data={settingsToken:account.settingsToken,displayName:displayName.value,anonymous:anonymous.checked,tasteTwin:tasteTwin.checked};
+    const current=account;
+    submit.disabled=displayName.disabled=anonymous.disabled=tasteTwin.disabled=true;
+    status.textContent='Saving…';
+    try{
+      const result=await live.saveSettings(data);
+      if(current!==account) return;
+      account.settings=result.settings;
+      account.settingsToken=result.settingsToken;
+      displayName.value=result.settings.displayName;
+      status.textContent='Changes saved.';
+    }catch(error){
+      if(current!==account) return;
+      if(error.status===401) return showLogin('Your session expired. Sign in again to continue.');
+      status.textContent=error.message;
+    }finally{
+      submit.disabled=anonymous.disabled=false;
+      window.updateReviewSettings(form);
+    }
+  }
   root.addEventListener('submit',e=>{
+    if(e.target.matches('.viewer-settings')&&state.page==='settings'){
+      e.preventDefault();
+      return saveSettings(e.target);
+    }
     if(!e.target.matches('.silo-pin')) return;
     e.preventDefault();
     if(!device?.selected?.hasPin) return;
@@ -1526,6 +1630,7 @@
     }
     hideAccount();
     if(cmd==='accounts'&&canManage()) return go('accounts');
+    if(cmd==='settings'&&!demo&&account?.settingsToken) return go('settings');
     if(state.page==='accounts'&&canManage()){
       if(cmd==='link-start'&&!account.linked&&account.linkToken) return startDevice(true);
       if(cmd==='unlink-confirm'||cmd==='unlink-back'){
@@ -1618,6 +1723,24 @@
       return openPanel('story');
     }
     if(cmd==='pause') return togglePlay();
+    if(cmd==='award'||cmd==='month-pick'||cmd==='source-month'){
+      if(state.panel==='story'&&!paused) togglePlay();
+      if(cmd==='source-month'){
+        const group=t.closest('.journey');
+        group.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',el===t));
+        group.querySelector('[role=status]').textContent=t.getAttribute('aria-label');
+      }else if(cmd==='award'){
+        state.award=Number(value);
+        const group=t.closest('.vault');
+        group.outerHTML=collection.achievements(wrapped(),state.award,group.classList.contains('award-chapter'));
+        $(`[data-cmd=award][data-value="${state.award}"]`)?.focus({preventScroll:true});
+      }else{
+        state.month=Number(value);
+        t.closest('.poster-year').outerHTML=collection.posterYear(wrapped().highlights.calendar,state.month);
+        $(`[data-cmd=month-pick][data-value="${state.month}"]`)?.focus({preventScroll:true});
+      }
+      return;
+    }
     if(cmd==='binge'){
       if(!paused) togglePlay();
       state.bingeIndex=Number(value);
@@ -1652,7 +1775,16 @@
       if(state.panel==='chapters') top();
       return jump(cmd==='goto'?Number(value):state.scene+(cmd==='next'?1:-1));
     }
-    if(cmd==='card'){paused=true;return openPanel('card')}
+    if(cmd==='card'){
+      paused=true;
+      let chapterIndex=value==null?-1:Number(value);
+      if(state.highlights&&chapterIndex>=0){
+        const d=wrapped(), label=playerScenes(d)[chapterIndex]?.label;
+        chapterIndex=shareChapters(d).findIndex(s=>s.label===label);
+      }
+      state.card={design:'classic',privacy:true,chapterIndex};
+      return openPanel('card',t);
+    }
     if(cmd==='download') return saveFile();
     if(cmd==='expand'){
       const image=new Image();

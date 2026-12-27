@@ -17,6 +17,80 @@ function validSilo(s) {
 const validPair = (p, s) => validPlex(p) && validSilo(s);
 const validIdentity = id => validPlex(id) || validSilo(id);
 
+function writeData(directory, path, data, subject) {
+  const tmp = path + '.' + randomUUID();
+  try {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(tmp, JSON.stringify(data), { mode: 0o600, flag: 'wx', flush: true });
+    renameSync(tmp, path);
+  } catch {
+    try { rmSync(tmp, { force: true }); } catch { /* Keep the last good file. */ }
+    throw fail(500, 'Could not save ' + subject + '. Check that the Re-View data volume is writable.');
+  }
+}
+
+export const defaultSettings = Object.freeze({ displayName: '', anonymous: false, tasteTwin: true });
+
+function validateSettings({ displayName, anonymous, tasteTwin }) {
+  if (typeof displayName !== 'string' || typeof anonymous !== 'boolean' || typeof tasteTwin !== 'boolean')
+    throw fail(400, 'Invalid account settings.');
+  const name = displayName.trim().normalize('NFC');
+  if (name.length > 32 || /[@<>\p{C}\p{Zl}\p{Zp}]/u.test(name))
+    throw fail(400, 'Choose a display name up to 32 characters without email addresses, angle brackets or hidden characters.');
+  return { displayName: name, anonymous, tasteTwin };
+}
+
+// Scope each preference to its provider rather than the pair of servers.
+// Enabling or disabling Silo must never make a private Plex viewer public.
+export function settingsStore(directory, tautulliURL, siloURL) {
+  const path = join(directory, 'viewer-settings-v1.json');
+  const key = url => createHash('sha256').update(url.replace(/\/+$/, '')).digest('hex') + ':';
+  const plex = key(tautulliURL), silo = siloURL && key(siloURL);
+  const provider = id => validPlex(id) ? plex : silo;
+  const identity = k => typeof k === 'string' && /^[\da-f]{64}:(.+)$/.exec(k)?.[1];
+  let saved = new Map();
+  try {
+    const data = JSON.parse(readFileSync(path, 'utf8'));
+    if (!Array.isArray(data)) throw new Error();
+    for (const [k, value] of data) {
+      if (!validIdentity(identity(k)) || saved.has(k)) throw new Error();
+      saved.set(k, validateSettings(value));
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error('Cannot read Re-View account settings. Check the data volume and file format.');
+  }
+  return {
+    read(pairs) {
+      const current = new Map();
+      for (const [k, value] of saved) {
+        const id = identity(k), scope = provider(id);
+        if (scope && k.startsWith(scope)) current.set(id, { ...value });
+      }
+      // Use the more private choice on a new link. Explicit changes while
+      // linked apply to both profiles and survive a later separation.
+      for (const [p, s] of pairs || []) {
+        if (!current.has(p) && !current.has(s)) continue;
+        const a = current.get(p) || defaultSettings, b = current.get(s) || defaultSettings;
+        const combined = { displayName: a.displayName || b.displayName,
+          anonymous: a.anonymous || b.anonymous, tasteTwin: a.tasteTwin && b.tasteTwin };
+        current.set(p, combined);
+        current.set(s, combined);
+      }
+      return current;
+    },
+    save(ids, input) {
+      const settings = validateSettings(input);
+      const next = new Map(saved);
+      for (const id of ids) {
+        if (!validIdentity(id) || !provider(id)) throw fail(400, 'Invalid profile identity.');
+        next.set(provider(id) + id, settings);
+      }
+      writeData(directory, path, [...next], 'account settings');
+      saved = next;
+    },
+  };
+}
+
 // Scope links to the two configured upstreams. Reusing the same volume with
 // a different server must not transfer a viewer's access by numeric ID.
 export function profileStore(directory, tautulliURL, siloURL) {
@@ -45,18 +119,10 @@ export function profileStore(directory, tautulliURL, siloURL) {
   // Keep the conflict check and atomic replacement synchronous. This app runs
   // one Node process per data volume, even when two approvals finish at once.
   function save(next, nextPrompted = prompted) {
-    const tmp = path + '.' + randomUUID();
-    try {
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      const data = { verifiedPairs: [...next], prompted: [...nextPrompted] };
-      writeFileSync(tmp, JSON.stringify(data), { mode: 0o600, flag: 'wx', flush: true });
-      renameSync(tmp, path);
-      pairs = next;
-      prompted = nextPrompted;
-    } catch {
-      try { rmSync(tmp, { force: true }); } catch { /* Keep the last good mapping. */ }
-      throw fail(500, 'Could not save profile links. Check that the Re-View data volume is writable.');
-    }
+    const data = { verifiedPairs: [...next], prompted: [...nextPrompted] };
+    writeData(directory, path, data, 'profile links');
+    pairs = next;
+    prompted = nextPrompted;
   }
 
   return {

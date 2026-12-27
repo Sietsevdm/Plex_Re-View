@@ -217,7 +217,87 @@ export function buildLeaderboard(allRows, year, users = [], register) {
   };
 }
 
-export function buildWrapped(allRows, userId, year, users = [], register) {
+// Count the part of a play that falls between midnight and 05:00 in the
+// server timezone. Split at local midnight so late-evening starts count too.
+function afterMidnight(row) {
+  const start = when(row).getTime(), end = start + secs(row) * 1000;
+  if (!Number.isFinite(end) || end <= start) return 0;
+  const day = new Date(start);
+  day.setHours(0, 0, 0, 0);
+  let total = 0;
+  // Bound malformed upstream durations. A normal play touches at most two dates.
+  for (let i=0; i<8 && day.getTime()<end; i++) {
+    const stop = new Date(day);
+    stop.setHours(5);
+    total += Math.max(0, Math.min(end, stop.getTime()) - Math.max(start, day.getTime()));
+    day.setDate(day.getDate() + 1);
+  }
+  return total / 1000;
+}
+
+function progress(row) {
+  const raw = row.percent_complete;
+  if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return NaN;
+  const value = Number(raw);
+  return value >= 0 && value <= 100 ? value : NaN;
+}
+function namedMedia(row) {
+  const item = media(row);
+  return typeof item?.title === 'string' && item.title.trim() && secs(row) > 0 ? item : null;
+}
+
+// Use completions, not the number of presses of Play. A resumed film can
+// come back from the grave without counting as a second complete viewing.
+function highlights(sorted, poster) {
+  const calendar = Array.from({length:12}, () => []);
+  const totals = new Map(), returning = new Map(), recovered = [];
+  let nightSeconds = 0, directPlays = 0;
+  for (const row of sorted) {
+    calendar[when(row).getMonth()].push(row);
+    nightSeconds += afterMidnight(row);
+    if (/^direct[ _-]?play$/i.test(row.transcode_decision)) directPlays++;
+    const item = namedMedia(row), percent = progress(row);
+    if (!item?.key || !Number.isFinite(percent)) continue;
+    const episode = item.kind === 'shows';
+    const { parent_media_index: season, media_index: number } = row;
+    if (episode && (season == null || number == null || !/^\d+$/.test(season) || !/^\d+$/.test(number))) continue;
+    const code = episode ? `S${pad(Number(season))}E${pad(Number(number))}` : '';
+    const key = JSON.stringify([item.identity, code]);
+    const record = totals.get(key) || { item, code, completions:0 };
+    totals.set(key, record);
+    if (!episode && percent < 50) record.stopped ??= when(row).getTime();
+    if (percent < 90) continue;
+    if (record.stopped < when(row).getTime() && !record.recovered) {
+      recovered.push(item);
+      record.recovered = true;
+    }
+    if (++record.completions > 1 && episode) {
+      const show = returning.get(item.identity) || { item, repeats:0, episodes:0 };
+      show.repeats++;
+      if (record.completions === 2) show.episodes++;
+      returning.set(item.identity, show);
+    }
+  }
+  const comfort = [...returning.values()].sort((a,b) => b.repeats-a.repeats)[0];
+  const card = item => ({title:item.title,...poster(item)});
+  return {
+    nightSeconds, directPlays,
+    calendar: calendar.map(rows => {
+      const best = top(rows, namedMedia, 1)[0];
+      return {
+        pick: best && best.seconds > 0 ? {...card(best), seconds:best.seconds} : null,
+        plex:sum(rows.filter(r=>r.source==='plex')), silo:sum(rows.filter(r=>r.source==='silo')),
+      };
+    }),
+    rescued: {count:recovered.length, titles:recovered.slice(0,3).map(card)},
+    comfort: comfort ? {...card(comfort.item), repeats:comfort.repeats, episodes:comfort.episodes} : null,
+    rewatches:[...totals.values()].filter(r=>r.completions>1)
+      .sort((a,b)=>b.completions-a.completions).slice(0,3)
+      .map(r=>({...card(r.item), code:r.code, completions:r.completions})),
+  };
+}
+
+export function buildWrapped(allRows, userId, year, users = [], register, twinAllowed = () => true) {
   const rows = inYear(allRows, year);
   const mine = rows.filter(r => String(r.user_id) === String(userId));
 
@@ -257,10 +337,7 @@ export function buildWrapped(allRows, userId, year, users = [], register) {
   const sorted = [...mine].sort((a, b) => when(a) - when(b));
   const label = r => r && { title: r.full_title || r.title, at: r.started || r.date, ...poster(media(r)) };
   // Rank only the selected day's plays, combining episodes under their series.
-  const bingeTop = top(bingeRows, r => {
-    const item = media(r);
-    return typeof item?.title === 'string' && item.title.trim() && secs(r) > 0 ? item : null;
-  }, 3);
+  const bingeTop = top(bingeRows, namedMedia, 3);
 
   return {
     year,
@@ -279,9 +356,11 @@ export function buildWrapped(allRows, userId, year, users = [], register) {
       titles: bingeTop.map(item => ({ title: item.title, seconds: item.seconds, ...poster(item) })),
     },
     platforms: top(mine, r => ({ key: r.platform, title: r.platform }), 3),
-    abandoned: movies.filter(r => Number(r.percent_complete) < 50).length,
+    highlights: highlights(sorted, poster),
+    abandoned: movies.filter(r => progress(r) < 50).length,
     transcodes: mine.filter(isTranscode).length,
-    twin: tasteTwin(rows, userId, new Map(users.map(u => [String(u.user_id), u])), withPoster),
+    twin: twinAllowed(String(userId)) ? tasteTwin(rows.filter(r=>twinAllowed(String(r.user_id))), userId,
+      new Map(users.map(u => [String(u.user_id), u])), withPoster) : null,
     first: label(sorted[0]),
     last: label(sorted.at(-1)),
     server: { rank: ranking.findIndex(([id]) => id === String(userId)) + 1, users: ranking.length, seconds: sum(rows) },

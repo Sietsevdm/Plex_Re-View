@@ -25,6 +25,8 @@ services:
       SILO_API_KEY: ${SILO_API_KEY:-}
       SILO_LOGIN: "${SILO_LOGIN:-false}"
       SILO_PUBLIC_URL: ${SILO_PUBLIC_URL:-}
+      WATCHPATH_URL: ${WATCHPATH_URL:-}
+      WATCHPATH_PUBLIC_URL: ${WATCHPATH_PUBLIC_URL:-}
 
 volumes:
   review-data:

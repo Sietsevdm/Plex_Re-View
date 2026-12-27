@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { buildWrapped, buildLeaderboard, bandwidthByYear, emptySplit } from './stats.js';
 import { createSilo } from './silo.js';
 import { createSiloLogin } from './silo-login.js';
-import { combine, profileStore } from './sources.js';
+import { combine, defaultSettings, profileStore, settingsStore } from './sources.js';
 import { createArtwork } from './artwork.js';
+import { createWatchpath } from './watchpath.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -19,7 +20,10 @@ const PLEX_HEADERS = { Accept: 'application/json', 'X-Plex-Product': 'Re-View', 
 const siloURL = process.env.SILO_URL?.trim(), siloKey = process.env.SILO_API_KEY?.trim();
 if (!!siloURL !== !!siloKey) console.warn('Set both SILO_URL and SILO_API_KEY to enable Silo. Continuing with Plex.');
 const silo = siloURL && siloKey ? createSilo({ url: siloURL, apiKey: siloKey }) : null;
-const links = silo && profileStore(process.env.RE_VIEW_DATA_DIR || 'data', TAUTULLI_URL, siloURL);
+const watchpath = createWatchpath();
+const dataDirectory = process.env.RE_VIEW_DATA_DIR || 'data';
+const links = silo && profileStore(dataDirectory, TAUTULLI_URL, siloURL);
+const preferences = settingsStore(dataDirectory, TAUTULLI_URL, silo && siloURL);
 const siloLogin = silo && /^true$/i.test(process.env.SILO_LOGIN?.trim()) ? createSiloLogin({
   url: siloURL, publicUrl: process.env.SILO_PUBLIC_URL?.trim(),
 }) : null;
@@ -29,6 +33,13 @@ const files = new Map([
   ['/cinema.css', 'text/css; charset=utf-8'],
   ['/profiles.css', 'text/css; charset=utf-8'],
   ['/traffic.css', 'text/css; charset=utf-8'],
+  ['/collection.css', 'text/css; charset=utf-8'],
+  ['/sharing.css', 'text/css; charset=utf-8'],
+  ['/watchpath.css', 'text/css; charset=utf-8'],
+  ['/collection.js', 'text/javascript; charset=utf-8'],
+  ['/settings.css', 'text/css; charset=utf-8'],
+  ['/settings.js', 'text/javascript; charset=utf-8'],
+  ['/watchpath.js', 'text/javascript; charset=utf-8'],
   ['/profiles.js', 'text/javascript; charset=utf-8'],
   ['/traffic.js', 'text/javascript; charset=utf-8'],
   ['/live.js', 'text/javascript; charset=utf-8'],
@@ -101,6 +112,7 @@ function ownPair(viewer, pairs) {
 }
 
 const linkVersions = new Map();
+let pairingRevision = 0;
 async function identity(req) {
   const viewer = auth(req), pairs = links?.read(), pair = ownPair(viewer, pairs);
   const revision = linkVersions.get(viewer.id);
@@ -249,13 +261,69 @@ const records = year => cached('records:' + (year ?? 'all'), 30 * 60e3, async ()
   const top = plays.value?.top;
   return {
     totalPlays: plays.value?.totalPlays ?? null,
-    longest: top ? { name: sharedName(top.friendly_name || top.user), title: top.full_title || top.title, seconds: Number(top.play_duration ?? top.duration) || 0, at: top.started || top.date } : null,
+    longest: top ? { id: top.user_id, name: sharedName(top.friendly_name || top.user), title: top.full_title || top.title, seconds: Number(top.play_duration ?? top.duration) || 0, at: top.started || top.date } : null,
     peak: concurrent.value || null,
     added: added.value || null,
   };
 });
 
 const sharedName = name => typeof name === 'string' && !name.includes('@') ? name : 'Viewer';
+// Project cached rows at response time. A privacy change should take effect
+// everywhere without waiting for Tautulli's history or records cache to expire.
+function sharedRecords(cachedRecords) {
+  if (!cachedRecords?.longest) return cachedRecords || null;
+  const { id, ...longest } = cachedRecords.longest;
+  const prefs = preferences.read(links?.read());
+  const settings = prefs.get(String(id));
+  // Some older Tautulli records omit the user ID. Never guess by name.
+  const unknown = !/^\d+$/.test(String(id)) && [...prefs].some(([key, p]) =>
+    !key.startsWith('silo:') && (p.anonymous || p.displayName));
+  if (settings?.anonymous || unknown)
+    return { ...cachedRecords, longest: { name: 'Anonymous', title: 'a title', seconds: longest.seconds } };
+  if (settings?.displayName) longest.name = settings.displayName;
+  return { ...cachedRecords, longest };
+}
+
+function sharedViewer(viewer, self, prefs) {
+  const settings = prefs.get(viewer.id);
+  const id = viewer.id === self ? self : null;
+  if (settings?.anonymous) {
+    const { seconds, plays, transcodes } = viewer;
+    return { id, name: 'Anonymous', seconds, plays, transcodes };
+  }
+  if (settings?.displayName) return { ...viewer, id, name: settings.displayName, thumb: undefined };
+  return { ...viewer, id, name: sharedName(viewer.name) };
+}
+
+function sharedBoard(view, year, prefs, register) {
+  // Silo may use a personalized client name as the platform. Keep those
+  // labels out of both public and admin device totals for private viewers.
+  const rows = prefs.size ? view.rows.map(row => {
+    const p = prefs.get(String(row.user_id));
+    return p?.anonymous || p?.displayName ? { ...row, platform: 'Private device' } : row;
+  }) : view.rows;
+  return buildLeaderboard(rows, year, view.users, register);
+}
+
+function sharedSettings(pairs, revision) {
+  // A concurrent link can change which privacy choice applies to a row.
+  if (revision !== pairingRevision) throw httpErr(409, 'Linked profiles changed. Please refresh.');
+  return preferences.read(pairs);
+}
+
+function twinView(users, prefs) {
+  const allowed = id => {
+    const p = prefs.get(id);
+    return !p?.anonymous && p?.tasteTwin !== false;
+  };
+  // History can include accounts missing from the current upstream directory.
+  const visible = new Map(users.map(user => [String(user.user_id), user]));
+  for (const [id, settings] of prefs) {
+    if (settings.displayName) visible.set(id, { user_id: id, friendly_name: settings.displayName });
+  }
+  return { allowed, users: [...visible.values()] };
+}
+
 function scopeOf(url) {
   const values = url.searchParams.getAll('server');
   if (!values.length) return silo ? 'all' : 'plex';
@@ -335,6 +403,7 @@ function linkState(req, provider, expected) {
 function saveLink(plexId, siloId, unlink = false) {
   if (unlink) links.unlink(plexId, siloId);
   else links.link(plexId, siloId);
+  pairingRevision++;
   for (const id of [plexId, siloId]) linkVersions.set(id, (linkVersions.get(id) || 0) + 1);
 }
 async function accountAction(req, url, fields = []) {
@@ -353,6 +422,36 @@ async function unlink(req, res, url) {
     throw httpErr(409, 'Your account link changed. Open your account and try again.');
   saveLink(pair[0], pair[1], true);
   return { ok: true };
+}
+
+function viewerSettings(req, viewer, pair) {
+  const settings = preferences.read(links?.read()).get(viewer.id) || defaultSettings;
+  const settingsToken = sign(JSON.stringify(['settings', linkToken(req, viewer, pair), settings]));
+  return { settings, settingsToken };
+}
+
+async function saveSettings(req, res, url) {
+  const viewer = auth(req);
+  const body = await accountAction(req, url, ['settingsToken', 'displayName', 'anonymous', 'tasteTwin']);
+  if (viewer.provider === 'plex' && !await findUser(viewer.id)) throw httpErr(401, 'Please sign in again.');
+  const pair = ownPair(viewer, links?.read());
+  if (body.settingsToken !== viewerSettings(req, viewer, pair).settingsToken)
+    throw httpErr(409, 'Your account or preferences changed. Open settings again.');
+  preferences.save(pair || [viewer.id], body);
+  return viewerSettings(req, viewer, pair);
+}
+
+async function linkedNames(viewer, pair, user) {
+  const names = { [viewer.provider]: sharedName(user.friendly_name || user.username) };
+  if (!pair) return names;
+  if (viewer.provider === 'silo') {
+    const plex = await findUser(pair[0]);
+    names.plex = plex ? sharedName(plex.friendly_name || plex.username) : 'Plex account';
+  } else {
+    const profiles = await siloPeople().catch(() => []);
+    names.silo = profiles.find(p => p.user_id === pair[1])?.friendly_name || 'Silo profile';
+  }
+  return names;
 }
 
 async function activity(year, scope) {
@@ -473,6 +572,7 @@ const routes = {
   'POST /api/link/silo/start': signInSilo,
   'POST /api/link/plex/start': startPlex,
   'POST /api/link/unlink': unlink,
+  'POST /api/settings': saveSettings,
   'POST /api/auth/silo/start': signInSilo,
   'POST /api/auth/silo/poll': signInSilo,
   'POST /api/auth/silo/select': signInSilo,
@@ -489,9 +589,14 @@ const routes = {
   },
 
   'GET /api/me': async req => {
-    const { viewer, self: id, pair } = await identity(req);
+    const { viewer, self: id, pair, revision } = await identity(req);
     const user = viewer.provider === 'silo' ? { user_id: id, friendly_name: viewer.name } : await findUser(id);
     if (!user) throw httpErr(401, 'Not logged in');
+    const [identities, server] = await Promise.all([
+      linkedNames(viewer, pair, user),
+      viewer.provider === 'silo' ? 'Silo' : cached('server', 3600e3, () => tautulli('get_server_friendly_name')),
+    ]);
+    if (revision !== linkVersions.get(viewer.id)) throw httpErr(409, 'Your account link changed. Please refresh.');
     const y = new Date().getFullYear();
     return {
       id: String(user.user_id),
@@ -504,12 +609,14 @@ const routes = {
       tmdbEnabled: artwork.enabled,
       name: user.friendly_name || user.username,
       thumb: user.user_thumb || user.thumb,
-      server: viewer.provider === 'silo' ? 'Silo' : await cached('server', 3600e3, () => tautulli('get_server_friendly_name')),
+      server, identities,
+      ...viewerSettings(req, viewer, pair),
       years: [0, 1, 2, 3, 4].map(i => y - i),
     };
   },
 
   'GET /api/wrapped': async (req, res, url) => {
+    const snapshot = pairingRevision;
     const { viewer, self, pairs, revision, artworkOwner } = await identity(req);
     // A personal recap is never an admin operation. Old clients may still
     // supply a user parameter, but it can only refer to the current viewer.
@@ -517,12 +624,13 @@ const routes = {
     const target = self;
     const year = parseYear(url);
     const scope = scopeOf(url);
-    const [view, prior] = await Promise.all([
+    const [view, prior, catalog] = await Promise.all([
       dataset(year, scope, pairs),
       dataset(year - 1, scope, pairs).catch(e => {
         if (scope === 'plex') throw e;
         return null;
       }),
+      watchpath.catalog(),
     ]);
     // History requests can outlive an unlink in another tab. Never send
     // the old combined history after the viewer has separated the accounts.
@@ -544,11 +652,14 @@ const routes = {
     const lastRows = !prior || prior.warning || view.warning ? [] :
       prior.rows.filter(r => !samePeriod || (r.started || r.date) < cutoff);
     const last = buildWrapped(lastRows, target, year - 1);
-    const recap = buildWrapped(view.rows, target, year, view.users, artwork.register(artworkOwner));
+    const franchises = catalog && watchpath.summary(catalog, view.rows, target, year, artwork.register(artworkOwner));
+    const twins = twinView(view.users, sharedSettings(pairs, snapshot));
+    const recap = buildWrapped(view.rows, target, year, twins.users, artwork.register(artworkOwner), twins.allowed);
     if (recap.twin) recap.twin.name = sharedName(recap.twin.name);
     return {
       ...(silo && { split: emptySplit(), profiles }),
       ...recap,
+      ...(franchises && { watchpath: franchises }),
       warning: view.warning || (prior?.warning || !prior ? 'Last year’s comparison is unavailable.' : undefined),
       elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
@@ -557,24 +668,24 @@ const routes = {
   },
 
   'GET /api/leaderboard': async (req, res, url) => {
+    const snapshot = pairingRevision;
     const { self, pairs, artworkOwner } = await identity(req);
     const year = parseYear(url);
     const view = await dataset(year, scopeOf(url), pairs);
     const register = artwork.register(artworkOwner);
-    const board = buildLeaderboard(view.rows, year, view.users, register);
-    for (const viewer of board.viewers) {
-      if (viewer.id !== self) viewer.id = null;
-      viewer.name = sharedName(viewer.name);
-    }
+    const prefs = sharedSettings(pairs, snapshot);
+    const board = sharedBoard(view, year, prefs, register);
+    board.viewers = board.viewers.map(viewer => sharedViewer(viewer, self, prefs));
     return { ...board, warning: view.warning };
   },
 
   'GET /api/admin': async (req, res, url) => {
     await requireAdmin(req);
     const year = parseYear(url);
-    const { rows, users: all, warning } = await dataset(year, scopeOf(url), links?.read());
-    const { viewers, ...totals } = buildLeaderboard(rows, year, all);
-    return { ...totals, activeUsers: viewers.length, totalUsers: all.length, warning };
+    const pairs = links?.read(), snapshot = pairingRevision;
+    const view = await dataset(year, scopeOf(url), pairs);
+    const { viewers, ...totals } = sharedBoard(view, year, sharedSettings(pairs, snapshot));
+    return { ...totals, activeUsers: viewers.length, totalUsers: view.users.length, warning: view.warning };
   },
 
   'GET /api/data': async (req, res, url) => {
@@ -589,7 +700,7 @@ const routes = {
       scope === 'plex' ? null : siloTraffic(year),
       scope === 'plex' ? null : activity(year, scope),
     ]);
-    const result = { year, bandwidth: bw.value || null, bandwidthError: bw.reason?.message, records: rec.value || null };
+    const result = { year, bandwidth: bw.value || null, bandwidthError: bw.reason?.message, records: sharedRecords(rec.value) };
     if (scope === 'plex') return result;
     return { ...result, silo: transfer.value || null,
       ...(aggregate.value || { activity: null, warning: 'Watch history is unavailable. Try again later.' }) };

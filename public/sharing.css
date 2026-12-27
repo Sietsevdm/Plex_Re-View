@@ -1,0 +1,45 @@
+#rv-cinema .share {
+  grid-template-columns:minmax(0,1fr) minmax(210px,35%);
+  & .copy{min-width:0}
+  & .copy h1{font-size:clamp(46px,6.1cqw,76px)}
+  & .card-options{
+    display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px 12px;
+    max-width:430px;margin-top:24px;text-align:left;font-size:13px;font-weight:550
+  }
+  & .card-options label{min-width:0;cursor:pointer}
+  & .card-options select{
+    display:block;width:100%;margin-top:7px;min-height:44px;
+    padding:9px 12px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;
+    border-radius:var(--round);border:1px solid #ffffff36;background:#13151ade;color:var(--paper)
+  }
+  & .card-options select:hover{border-color:#ffffff69}
+  & .card-options option{background:var(--tile);color:var(--paper)}
+  & .card-privacy{
+    display:flex;align-items:center;gap:12px;min-height:44px;grid-column:1/-1;
+    color:var(--soft);font-weight:500;line-height:1.35
+  }
+  & .card-privacy input{
+    margin:0;flex:none;appearance:none;width:38px;height:22px;border-radius:20px;cursor:pointer;
+    border:1px solid #ffffff5e;background:#ffffff14;padding:3px
+  }
+  & .card-privacy input:before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:var(--paper)}
+  & .card-privacy input:checked{background:var(--gold);border-color:var(--gold)}
+  & .card-privacy input:checked:before{transform:translateX(16px);background:#141210}
+  & .card-options+.cluster{margin-top:14px}
+}
+@container cinema (max-width: 700px) {
+  #rv-cinema .share{
+    grid-template-columns:1fr;gap:18px;text-align:center;justify-items:center;
+    & .copy{width:min(100%,430px)}
+    & .copy h1{margin:0;font-size:34px}
+    & .kicker,& .copy p{display:none}
+    & .card-options{gap:4px 8px;margin-top:16px}
+    & .card-options select{padding-inline:7px}
+    & .cluster{justify-content:center;margin-block:5px 8px}
+    & .print{width:min(75%,max(190px,28svh),250px)}
+  }
+}
+@media (forced-colors:active){
+  #rv-cinema .share .card-privacy input{appearance:auto;padding:0;width:22px}
+  #rv-cinema .share .card-privacy input:before{display:none}
+}

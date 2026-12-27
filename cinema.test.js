@@ -5,11 +5,11 @@ import {setImmediate} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {buildWrapped} from './stats.js';
 
-const script = ['profiles','traffic','cinema']
+const script = ['profiles','traffic','settings','collection','watchpath','card','cinema']
   .map(name => readFileSync(new URL('./public/'+name+'.js', import.meta.url), 'utf8')).join('\n');
 
 // Exercise the real page router and renderer without an account or an external server.
-async function page(hash, response, profile={}, sample, onChart) {
+async function page(hash, response, profile={}, sample, onChart, capture) {
   const events = {};
   const records = {
     set innerHTML(html) {
@@ -17,7 +17,9 @@ async function page(hash, response, profile={}, sample, onChart) {
     },
   };
   const root = {
-    querySelector: selector => selector==='.server-records' ? records : null,
+    get innerHTML(){return this.markup},
+    set innerHTML(html){this.markup=html;capture?.render(html)},
+    querySelector: selector => selector==='.server-records' ? records : capture?.lookup(selector)??null,
     querySelectorAll: selector => selector==='.chart' && onChart ? [onChart(root.innerHTML)] : [],
     addEventListener: (name, fn) => { events[name] = fn; },
     style: {setProperty() {}}, classList: {toggle() {}},
@@ -28,7 +30,8 @@ async function page(hash, response, profile={}, sample, onChart) {
   const user = {id:'1', name:'Viewer', server:'Cinema', years:[2026,2025], ...profile};
   runInNewContext(script, {
     live: {connect: async () => user, load: typeof response==='function' ? response : async () => response},
-    document: {getElementById: () => root, addEventListener() {}},
+    document: {getElementById: () => root, addEventListener() {}, fonts:{load:async()=>[]}},
+    ...capture?.browser,
     sample, window, location,
     matchMedia: () => ({matches:true}), cancelAnimationFrame() {},
     IntersectionObserver: class { disconnect() {} observe() {} },
@@ -39,7 +42,8 @@ async function page(hash, response, profile={}, sample, onChart) {
     changeYear: value => events.change({target:{matches:sel=>sel==='.year select',value:String(value)}}),
     changeScope: value => events.change({target:{matches:sel=>sel==='.source-picker select',value}}),
     navigate: hash => {location.hash=hash;return events.hashchange()},
-    click: (cmd, value) => events.click({target:{closest: () => ({dataset:{cmd,value}})}}),
+    click: (cmd, value, element={}) => events.click({target:{closest: () => ({dataset:{cmd,value},...element})}}),
+    cardOption: (card,value)=>events.change({target:{matches:()=>false,dataset:{card},value:String(value),checked:value}}),
   };
 }
 
@@ -879,6 +883,189 @@ test('Biggest binge shows up to three signed posters and a watch time even for a
     assert.equal((figure.match(/data-cmd="binge"/g)||[]).length,count===1?0:Math.min(count,3));
     if(count>1) assert.match(figure,/aria-label="Film &#38; Co, 1 h 10 min"/);
   }
+});
+
+// Capture what the real PNG renderer would draw, including which image was loaded.
+// Browser-native sharing is replaced with an in-memory File receiver.
+async function sharingPage(sample) {
+  let elements={}, hold=false, release;
+  const sent=[];
+  const capture={
+    browser:{
+      File, Image: class {naturalWidth=1200;naturalHeight=800;async decode(){}},
+      navigator:{canShare:()=>true,share:async data=>sent.push(data)},
+    },
+    lookup:selector=>elements[selector],
+    render(markup){
+      if(elements.canvas) elements.canvas.isConnected=false;
+      elements={};
+      if(!markup.includes('<canvas class="print"')) return;
+      const lines=[],images=[];
+      const noop=()=>{}, gradient=()=>({addColorStop:noop});
+      const ctx={
+        beginPath:noop,clip:noop,roundRect:noop,fillRect:noop,save:noop,restore:noop,arc:noop,fill:noop,
+        createLinearGradient:gradient,createRadialGradient:gradient,
+        drawImage:image=>images.push(image.src),
+        measureText:text=>({actualBoundingBoxAscent:80,width:String(text).length*6}),
+        fillText:text=>lines.push(text),
+      };
+      elements.canvas={
+        isConnected:true,getContext:()=>ctx,
+        toBlob(done,type){
+          const send=()=>done(new Blob([JSON.stringify({images,text:lines.join(' ')})],{type}));
+          if(hold){hold=false;release=send}
+          else send();
+        },
+      };
+      elements['.status']={};
+      elements['[data-cmd=share]']={hidden:true};
+      elements['[data-cmd=download]']={disabled:true};
+    },
+  };
+  const data=recap(3);
+  data.user={name:'ViewerSecret',thumb:'/avatar-secret'};
+  data.platforms[0].title='DeviceSecret';
+  data.twin={name:'TwinSecret',match:82,thumb:'/twin-secret',shared:['Silo'],sharedRefs:['ref-0']};
+  const app=await page(sample?'#chapter-preview':'',data,{name:'ViewerSecret',server:'ServerSecret'},sample,null,capture);
+  return {
+    ...app,
+    delayExport(){hold=true},
+    finishExport(){release()},
+    async exported(){
+      await setImmediate();
+      assert.equal(elements['[data-cmd=download]'].disabled,false,elements['.status'].textContent);
+      assert.equal(elements['[data-cmd=share]'].hidden,false);
+      await app.click('share');
+      const {files,title}=sent.shift();
+      assert.equal(title,'My Re-View');
+      assert.equal(files.length,1);
+      assert.equal(files[0].name,'re-view-2026.png');
+      assert.equal(files[0].type,'image/png');
+      return JSON.parse(await files[0].text());
+    },
+  };
+}
+
+const privateInfo=/ViewerSecret|ServerSecret|TwinSecret|DeviceSecret|avatar-secret|twin-secret/;
+
+test('home and final recap open a private full card, preserving design and optional name credits',async()=>{
+  const {click,html,cardOption,exported}=await sharingPage();
+  await click('card');
+  assert.match(html(),/value="-1" selected>Full recap/);
+  assert.match(html(),/value="classic" selected>Classic/);
+  assert.match(html(),/data-card="privacy" checked/);
+  assert.doesNotMatch(html(),privateInfo);
+  const full=await exported();
+  assert.match(full.text,/Hours watched/);
+  assert.doesNotMatch(JSON.stringify(full),privateInfo);
+  await cardOption('design','ticket');
+  await cardOption('privacy',false);
+  assert.match(html(),/value="ticket" selected>Cinema ticket/);
+  assert.match(html(),/ViewerSecret/);
+  const titled=await exported();
+  assert.match(titled.text,/ADMIT ONE/);
+  assert.match(titled.text,/ViewerSecret/);
+  assert.match(titled.text,/ServerSecret/);
+  assert.doesNotMatch(titled.text,/TwinSecret|DeviceSecret/);
+  await click('back');
+  await click('play');
+  await click('goto',buttonValue(buttons(html(),'goto').at(-1)));
+  const [share]=buttons(html(),'card');
+  assert.match(share,/Share card/);
+  assert.doesNotMatch(share,/data-value=/);
+  await click('card');
+  assert.doesNotMatch(html(),privateInfo);
+  assert.deepEqual(await exported(),full);
+});
+
+test('each chapter can be selected in the card editor without leaking names, avatar or device',async()=>{
+  const {click,html,cardOption,exported}=await sharingPage();
+  await click('card');
+  const chapters=[...html().matchAll(/<option value="(\d+)">([^<]+)<\/option>/g)];
+  assert.ok(chapters.some(([, ,name])=>name==='Taste twin'));
+  assert.ok(chapters.some(([, ,name])=>name==='Achievements'));
+  await cardOption('design','poster');
+  for(const [,index,name] of chapters){
+    await cardOption('chapter',index);
+    assert.ok(html().includes('value="'+index+'" selected>'+name));
+    assert.match(html(),/value="poster" selected>Film poster/);
+    const card=await exported();
+    assert.ok(card.text.includes('CHAPTER '+String(Number(index)+1).padStart(2,'0')));
+    assert.ok(card.text.includes(name.toUpperCase()),name);
+    assert.doesNotMatch(html()+JSON.stringify(card),privateInfo);
+    assert.doesNotMatch(card.text,/undefined|NaN|<span|Hours watched/);
+    if(name==='Taste twin') assert.match(card.text,/82% MATCH Silo/);
+    if(name==='The graveyard') assert.ok(card.images.some(src=>src.endsWith('graveyard-lone.jpg')));
+  }
+  await cardOption('chapter','-1');
+  assert.match((await exported()).text,/Hours watched/);
+});
+
+test('a late named PNG cannot replace a private export after changing privacy',async()=>{
+  const app=await sharingPage();
+  await app.click('card');
+  await app.exported();
+  app.delayExport();
+  await app.cardOption('privacy',false);
+  await setImmediate();
+  await app.cardOption('privacy',true);
+  await setImmediate();
+  app.finishExport();
+  const actual=await app.exported();
+  assert.doesNotMatch(JSON.stringify(actual),privateInfo);
+});
+
+test('story and scroll share the selected chapter and return to the original view',async()=>{
+  const {click,html,exported}=await sharingPage();
+  await click('play');
+  const scenes=buttons(html(),'goto');
+  const movie=buttonValue(scenes.find(b=>b.includes('aria-label="Top movie"')));
+  await click('goto',movie);
+  const [share]=buttons(html(),'card');
+  assert.match(share,/Share chapter/);
+  assert.equal(buttonValue(share),movie);
+  await click('card',movie);
+  assert.match(html(),/selected>Top movie/);
+  const card=await exported();
+  assert.match(card.text,/TOP MOVIE FILM & CO/);
+  assert.ok(card.images.includes('/api/img?ref=ref-1&kind=thumb'));
+  await click('back');
+  assert.match(buttons(html(),'goto')[movie],/aria-current="step"/);
+  await click('scroll');
+  const chapterButtons=buttons(html(),'card').filter(b=>b.includes('Share chapter'));
+  assert.deepEqual(chapterButtons.map(buttonValue),scenes.slice(0,-1).map(buttonValue));
+  await click('card',buttonValue(chapterButtons[movie]));
+  assert.deepEqual(await exported(),card);
+  await click('back');
+  assert.match(html(),/class="continuous"/);
+});
+
+test('a shortened preview shares the matching chapter from the full list',async()=>{
+  const {click,html,exported}=await sharingPage(loadSample());
+  await click('next');
+  await click('card',buttonValue(buttons(html(),'card')[0]));
+  assert.match(html(),/selected>Transcode shame/);
+  assert.match((await exported()).text,/TRANSCODE SHAME 18%/);
+});
+
+test('poster and achievement selections update the detail and stay selected when reopened',async()=>{
+  const data=recap(3);
+  data.highlights.calendar[9].pick={title:'October film',seconds:3600};
+  const {click,html}=await page('',data);
+  const award={classList:{contains:()=>false}}, posters={};
+  await click('award','2',{closest:()=>award});
+  assert.match(award.outerHTML,/Unstoppable progress/);
+  await click('play');
+  const calendar=buttonValue(buttons(html(),'goto').find(b=>b.includes('Your year in posters')));
+  await click('goto',calendar);
+  const october=buttons(html(),'month-pick').find(b=>b.includes('October film'));
+  await click('month-pick',buttonValue(october),{closest:()=>posters});
+  assert.match(posters.outerHTML,/October · 1 h<\/small><strong>October film/);
+  await click('next');
+  await click('goto',calendar);
+  assert.match(html(),/October · 1 h<\/small><strong>October film/);
+  await click('back');
+  assert.match(html(),/Unstoppable progress/);
 });
 
 async function openTranscode({click,html}) {

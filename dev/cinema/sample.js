@@ -1,6 +1,6 @@
 // Offline fixture from dev/demo.js (seed 42) and stats.js as of 18 Dec 2026, Europe/Amsterdam.
 // A few repeat movie plays were reassigned before aggregation to give viewers different favourite titles.
-// All viewers here are fictional. The live server restricts access to other viewers’ recaps to admins.
+// All viewers here are fictional. The live server only shows a viewer their own recap.
 const sample = (() => {
   const me = {"id":"1","name":"Sietse","isAdmin":true,"server":"Couchflix","years":[2026,2025,2024,2023,2022]};
   const roster = {"1":"Sietse","2":"Mila","3":"Daan","4":"Noor","5":"Jesse","6":"Fleur","7":"Ghost Account"};

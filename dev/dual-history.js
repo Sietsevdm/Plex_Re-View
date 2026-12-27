@@ -128,3 +128,23 @@ for (const year of [currentYear - 1, currentYear]) {
     });
   });
 }
+
+// Give the demo viewer repeat episodes, a comeback, a marathon and late-night
+// screenings. Retain the original watch time and run the real aggregations.
+const member=plex.filter(r=>r.user_id===1&&new Date(r.started*1000).getUTCFullYear()===currentYear);
+const repeats=member.filter(r=>r.grandparent_title==='Severance');
+for (const [i,row] of repeats.slice(-3).entries()) {
+  row.parent_media_index=1;
+  row.media_index=i+1;
+  row.full_title='Severance - S01E0'+(i+1);
+}
+const secondChance=member.find(r=>r.title==='Paddington 2');
+if (secondChance) Object.assign(secondChance,{title:films[0].title,full_title:films[0].title,rating_key:films[0].rating_key});
+for (const [i,row] of member.entries()) {
+  if(i%4===0) row.started-=18*3600;
+}
+let screening=Date.UTC(currentYear,7,4,9)/1000;
+for(const name of ['Interstellar','The Matrix','Arrival','Oppenheimer','Inception']){
+  const movie=member.find(r=>r.title===name);
+  if(movie){movie.started=screening;screening+=movie.duration+600}
+}
