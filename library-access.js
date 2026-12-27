@@ -29,12 +29,15 @@ async function plexServerKey(base, headers, token) {
       ]);
       const machine = identity.MediaContainer?.machineIdentifier;
       const resource = machine && resources.find(r => r.clientIdentifier === machine);
-      return typeof resource?.accessToken === 'string' ? resource.accessToken : null;
+      if (!machine || !Array.isArray(resources)) return { issue:'discovery' };
+      return typeof resource?.accessToken === 'string' && resource.accessToken
+        ? { key:resource.accessToken } : { issue:'server' };
     } catch (error) {
+      if ([401,403].includes(error.code)) return { issue:'signin' };
       if (error.code >= 400 && error.code < 500) break;
     }
   }
-  return null;
+  return { issue:'discovery' };
 }
 
 export function plexAccess(url, headers, token) {
@@ -42,8 +45,8 @@ export function plexAccess(url, headers, token) {
   const resolved = plexServerKey(base, headers, token);
   return {
     async open(signal) {
-      const key = await resolved;
-      if (!key) throw Object.assign(new Error('No matching Plex server'), { code:401 });
+      const {key, issue} = await resolved;
+      if (!key) throw Object.assign(new Error('Plex server access unavailable'), { issue });
       return path => json(base + path, { ...headers, 'X-Plex-Token':key }, signal);
     },
   };
@@ -139,7 +142,10 @@ export function librarySessions() {
       if (denied.signal.aborted) return fail(401);
       if (result.partial && !result.rows.length) return fail();
       return { ...result, id:grant.id, checkedAt:Date.now() };
-    } catch (error) { return fail(error.code); }
+    } catch (error) {
+      if (error.issue) return { id:grant.id, issue:error.issue };
+      return fail(error.code);
+    }
   }
   return {
     drop,

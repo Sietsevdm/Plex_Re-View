@@ -19,7 +19,8 @@ function providers(row, tv) {
   for (const ref of refs.flat()) {
     const guid = text(ref?.id || ref).toLowerCase().replace(/^com\.plexapp\.agents\./, '');
     const found = /^(imdb|tmdb|themoviedb|tvdb|thetvdb):\/\/(?:(?:movie|tv|show)\/)?(tt\d+|\d+)(?:\?|$)/.exec(guid);
-    if (found) ids[({ themoviedb: 'tmdb', thetvdb: 'tvdb' })[found[1]] || found[1]] = found[2];
+    if (found && !/^(?:tt)?0+$/.test(found[2]))
+      ids[({ themoviedb: 'tmdb', thetvdb: 'tvdb' })[found[1]] || found[1]] = found[2];
   }
   return ids;
 }
@@ -179,7 +180,7 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
 
   // A played copy wins across editions and providers. An explicit unplayed
   // flag supersedes history only for this provider and this exact episode.
-  const availability = new Map(), covered = new Map();
+  const availability = new Map(), covered = new Map(), scannedSeasons = new Map();
   for (const library of libraries) {
     if (!ids.has(library.id)) continue;
     const source = new Map();
@@ -188,6 +189,10 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
       for (const {pack, n, episode} of match(index, row, true)) {
         entries(source, n).add(episode);
         entries(availability, n).add(episode);
+        // A timeout on another series or an absent second account cannot
+        // invalidate a season whose full episode listing was returned.
+        if (n.type === 'tv' && (!library.partial || row.seasonComplete))
+          entries(scannedSeasons, n).add(Number(episode.split('.')[0]));
         if (row.played || row.started) {
           const item = track(pack);
           if (row.played) entries(item.progress, n).add(episode);
@@ -221,23 +226,31 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
   const complete = covered.size === ids.size && libraries.every(l => !l.partial);
   const started = [...history.keys()].sort((a,b) =>
     history.get(b).annual - history.get(a).annual || history.get(b).seconds - history.get(a).seconds);
-  const unfinished = [];
+  const unfinished = [], unconfirmed = [];
   for (const pack of started) {
     const { row, progress } = history.get(pack);
-    const gaps = pack.nodes.filter(n => {
+    const remaining = [], unknown = [];
+    for (const n of pack.nodes) {
       const done = progress.get(n), available = availability.get(n);
-      if (available?.size && [...available].some(e => !done?.has(e))) return true;
-      if (complete && available?.size && n.type === 'tv' &&
-          n.seasons.every(s => [...available].some(e => e.startsWith(s + '.')))) return false;
+      if (available?.size && [...available].some(e => !done?.has(e))) {
+        remaining.push(n);
+        continue;
+      }
+      if (n.type === 'tv' && n.seasons.length && n.seasons.every(s => scannedSeasons.get(n)?.has(s))) continue;
       const required = n.type === 'tv' ? Number(n.expected) || Infinity : 1;
-      return (done?.size || 0) < required;
-    });
-    if (!gaps.length) continue;
-    const verified = [...(availability.get(gaps[0]) || [])].some(e => !progress.get(gaps[0])?.has(e));
+      if ((done?.size || 0) < required) unknown.push(n);
+    }
+    // Missing evidence is neither proof of an unfinished title nor a
+    // reason to recommend a franchise again. Keep the estimates separate.
+    const next = remaining[0] || unknown[0];
+    if (!next) continue;
+    const verified = remaining.length > 0;
     if (partial && (!complete || !verified)) continue;
-    unfinished.push({ id:pack.id, name:pack.name, total:pack.nodes.length,
-      finished:pack.nodes.length - gaps.length, gap:label(pack, gaps[0]), verified,
-      poster:row ? artwork(row, register) : catalogPoster(gaps[0], register) });
+    const list = verified ? unfinished : unconfirmed;
+    list.push({ id:pack.id, name:pack.name, total:pack.nodes.length,
+      finished:pack.nodes.length - remaining.length - unknown.length, gap:label(pack, next), verified,
+      unknown:unknown.map(n => label(pack,n)),
+      poster:row ? artwork(row, register) : catalogPoster(next, register) });
   }
 
   const suggestions = (partial ? [] : packs.filter(p => !history.has(p))).map(p => {
@@ -249,7 +262,7 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
       : tvRatio > .5 ? 'A series to settle into' : 'For your next movie night';
     return { score, pick: { id: p.id, name: p.name, first: label(p, p.nodes[0]), reason } };
   }).sort((a,b) => b.score - a.score).slice(0, 3).map(item => item.pick);
-  return { url, year, unfinished, suggestions, partial };
+  return { url, year, unfinished, unconfirmed, suggestions, partial };
 }
 
 export function createWatchpath(env = process.env) {

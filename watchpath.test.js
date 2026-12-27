@@ -52,14 +52,14 @@ test('one catalog request is shared across viewers and contains no credentials, 
   const data = guide.summary(catalog,history,'7',year,item=>art.push(item));
   assert.equal(art.length,2);
   assert.equal(data.url,config.WATCHPATH_PUBLIC_URL);
-  assert.equal(data.unfinished[0].poster.thumb,'/library/metadata/127/thumb');
-  assert.deepEqual(data.unfinished.map(f=>f.id),['dune','other']);
+  assert.equal(data.unconfirmed[0].poster.thumb,'/library/metadata/127/thumb');
+  assert.deepEqual(data.unconfirmed.map(f=>f.id),['dune','other']);
   assert.ok(!data.suggestions.some(f=>f.id==='other'));
-  assert.equal(data.unfinished[0].gap,'Dune: Part Two');
+  assert.equal(data.unconfirmed[0].gap,'Dune: Part Two');
   assert.equal(data.suggestions[0].id,'starwars');
   assert.match(data.suggestions[0].reason,/Dune/);
   assert.doesNotMatch(JSON.stringify(data),/Secret|guide:8098/);
-  assert.deepEqual(guide.summary(await guide.catalog(),history,'8',year).unfinished.map(x=>x.id),['other']);
+  assert.deepEqual(guide.summary(await guide.catalog(),history,'8',year).unconfirmed.map(x=>x.id),['other']);
   assert.equal(guide.summary(catalog,history,'9',year),null);
   assert.equal(request.mock.callCount(),1);
   const [url, options] = request.mock.calls[0].arguments;
@@ -71,13 +71,13 @@ test('one catalog request is shared across viewers and contains no credentials, 
 test('movie matching avoids ambiguous remakes and contradictory IDs, and excludes completed franchises from recommendations',async t=>{
   const {recap}=await setup(t);
   for (const entry of [play('Dune'), play('Dune',{year:2001}), play('Dune: Part Two',{guid:'imdb://tt999'})])
-    assert.equal(recap([entry]).unfinished.length,0);
+    assert.equal(recap([entry]).unconfirmed.length,0);
   const rows=[play('Dune',{year:2021}),play('Local title',{guids:[{id:'imdb://tt1'}]})];
-  assert.equal(recap([rows[1]]).unfinished[0].gap,'Dune (2021)');
+  assert.equal(recap([rows[1]]).unconfirmed[0].gap,'Dune (2021)');
   const partial=recap([...rows, play('Dune: Part Two',{percent_complete:47})]);
-  assert.equal(partial.unfinished[0].finished,2);
+  assert.equal(partial.unconfirmed[0].finished,2);
   const done=recap([...rows,play('Dune: Part Two',{percent_complete:90})]);
-  assert.equal(done.unfinished.length,0);
+  assert.equal(done.unconfirmed.length,0);
   assert.ok(!done.suggestions.some(p=>p.id==='dune'));
 });
 
@@ -90,7 +90,7 @@ test('one crossover advances every franchise that lists the same film, including
   ]);
   for (const row of [play(shared.title),play('Translated title',{guid:'imdb://tt6263850'})]) {
     const data=recap([row,row]);
-    assert.deepEqual(data.unfinished.map(p=>[p.id,p.finished,p.gap]),[['mcu',1,'Iron Man'],['xmen',1,'Logan']]);
+    assert.deepEqual(data.unconfirmed.map(p=>[p.id,p.finished,p.gap]),[['mcu',1,'Iron Man'],['xmen',1,'Logan']]);
     assert.deepEqual(data.suggestions.map(p=>p.id),['starwars']);
   }
 });
@@ -100,19 +100,19 @@ test('identical titles in different franchises require a common ID without confl
     {id:'a',name:'A',nodes:[film('One',{imdb:'tt1',tmdb:100}),film('Two'),film('Three',{imdb:'tt3'})]},
     {id:'b',name:'B',nodes:[film('One',{imdb:'tt1',tmdb:101}),film('Two'),film('Three',{tmdb:300})]},
   ]);
-  assert.deepEqual(recap([play('One',{guid:'imdb://tt1'}),play('Two'),play('Three')]).unfinished,[]);
-  assert.deepEqual(recap([play('One',{guid:'tmdb://101'})]).unfinished.map(p=>p.id),['b']);
+  assert.deepEqual(recap([play('One',{guid:'imdb://tt1'}),play('Two'),play('Three')]).unconfirmed,[]);
+  assert.deepEqual(recap([play('One',{guid:'tmdb://101'})]).unconfirmed.map(p=>p.id),['b']);
 });
 
 test('TV progress counts distinct, completed episodes in the appropriate season across both providers',async t=>{
   const {recap}=await setup(t);
   const rows=[episode(1,1),episode(1,1,{source:'silo'}),episode(1,2,{percent_complete:20}),episode(3,1),episode(2,1),episode(2,10)];
-  assert.equal(recap(rows).unfinished[0].finished,0);
+  assert.equal(recap(rows).unconfirmed[0].finished,0);
   rows.push(episode(1,2,{grandparent_title:'Local title',grandparent_guid:'tmdb://42'}));
-  const next=recap(rows).unfinished[0];
+  const next=recap(rows).unconfirmed[0];
   assert.equal(next.finished,1);
   assert.equal(next.gap,'The Show (Season 2)');
-  assert.equal(recap([...rows,episode(2,2)]).unfinished.length,0);
+  assert.equal(recap([...rows,episode(2,2)]).unconfirmed.length,0);
 });
 
 test('catalog failures do not break a recap, retry on every request or expose internal addresses', async t=>{
@@ -139,7 +139,7 @@ test('cards deep-link to the viewer-facing Watchpath routes and escape catalog n
     assert.ok(html.includes('href="https://guide.example.com/view/#'+path+'" target="_blank" rel="noopener noreferrer"'));
 });
 
-test('the offline Watchpath demo can open every recommended and unfinished franchise',async t=>{
+test('the offline Watchpath demo can open recommendations and history estimates',async t=>{
   function body(path) {
     let output;
     watchpathDemo({writeHead(status){assert.equal(status,200);return this},end(value){output=value}},path);
@@ -148,9 +148,9 @@ test('the offline Watchpath demo can open every recommended and unfinished franc
   const {recap}=await setup(t,JSON.parse(body('/watchpath/catalog.json')));
   const data=recap([play('Dune: Part Two'),play('Mad Max: Fury Road')]);
   const html=body('/watchpath/');
-  assert.equal(data.unfinished.length,2);
+  assert.equal(data.unconfirmed.length,2);
   assert.equal(data.suggestions.length,3);
-  for(const item of [...data.unfinished,...data.suggestions]) assert.ok(html.includes('id="watch/'+item.id+'"'));
+  for(const item of [...data.unconfirmed,...data.suggestions]) assert.ok(html.includes('id="watch/'+item.id+'"'));
 });
 
 test('lifetime progress crosses years and sources while the selected year sets the order',async t=>{
@@ -160,13 +160,13 @@ test('lifetime progress crosses years and sources while the selected year sets t
     episode(1,1,{started:started-365*86400}),episode(1,2,{user_id:'silo:17:a'}),
     play('Sequel',{user_id:'silo:18:a'})];
   const result=year=>summary(catalog,rows,['7','silo:17:a'],year);
-  assert.equal(result(2026).unfinished.find(f=>f.id==='crime').finished,1);
-  assert.equal(result(2026).unfinished.at(-1).id,'other');
-  assert.equal(result(2025).unfinished[0].id,'other');
-  assert.equal(result(2025).unfinished.find(f=>f.id==='other').finished,1);
+  assert.equal(result(2026).unconfirmed.find(f=>f.id==='crime').finished,1);
+  assert.equal(result(2026).unconfirmed.at(-1).id,'other');
+  assert.equal(result(2025).unconfirmed[0].id,'other');
+  assert.equal(result(2025).unconfirmed.find(f=>f.id==='other').finished,1);
   rows.push(play('Sequel',{user_id:'silo:17:a',started:started-365*86400}));
   for(const year of [2025,2026]){
-    assert.ok(!result(year).unfinished.some(f=>f.id==='other'));
+    assert.ok(!result(year).unconfirmed.some(f=>f.id==='other'));
     assert.ok(!result(year).suggestions.some(f=>f.id==='other'));
   }
 });
@@ -185,7 +185,7 @@ test('library flags override only the matching provider and episode, and complet
   assert.equal(recap().unfinished.find(p=>p.id==='crime').finished,0);
   rows.push(episode(1,2,{user_id:'silo:20:x'}));
   const guide=recap();
-  assert.equal(guide.unfinished.find(p=>p.id==='crime').finished,1);
+  assert.equal(guide.unconfirmed.find(p=>p.id==='crime').finished,1);
   assert.ok(!guide.unfinished.some(p=>p.id==='other'));
   assert.deepEqual(guide.suggestions.map(p=>p.id),['dune']);
   assert.ok(guide.unfinished.find(p=>p.id==='starwars').verified);
@@ -219,9 +219,51 @@ test('franchise shelf reports direct, fallback and reconnect states without aski
   assert.match(both,/Watched status from Plex \+ Silo/);
   assert.doesNotMatch(both,/Manage link|Watchpath settings|sharing|sync/i);
   const mixed=render({...base,sources:{plex:'library',silo:'signin'}});
-  assert.match(mixed,/Using playback history for Silo/);
+  assert.match(mixed,/Reconnect Silo/);
   assert.match(mixed,/Manage link/);
-  assert.match(render({...base,sources:{plex:'signin'}}),/sign back in with Plex/);
+  assert.match(render({...base,sources:{plex:'signin',silo:'partial'}}),/data-cmd="reconnect-plex"/);
+  assert.match(render({...base,sources:{plex:'server'}}),/didn’t list the configured server/);
+  assert.match(render({...base,sources:{plex:'discovery'}}),/Plex server lookup failed/);
   assert.match(render({...base,sources:{plex:'partial'}}),/Some Plex titles/);
   assert.match(render({...base,sources:{plex:'unavailable'}}),/Plex library unavailable/);
+});
+
+test('Power Universe uses fully read seasons even if Plex is disconnected and another Silo lookup failed',async t=>{
+  const series = [
+    ['Power',54650,[8,10,10,10,10,15]],
+    ['Power Book II: Ghost',97890,[10,10,10,10]],
+    ['Power Book III: Raising Kanan',124394,[10,10,10,10,8]],
+    ['Power Book IV: Force',119845,[10,10,10]],
+  ];
+  const nodes=series.flatMap(([title,tmdb,counts])=>counts.map((expected,i)=>season(i+1,{
+    key:tmdb+'-'+i,title:title+' (Season '+(i+1)+')',tmdb,expected,
+  })));
+  const {catalog:load,summary}=await setup(t,[{id:'power-universe',name:'Power Universe',nodes}]);
+  const catalog=await load();
+  const id='silo:37:default';
+  const rows=nodes.flatMap((n,index)=>Array.from({length:n.expected-(index<3?1:0)},(_,i)=>({
+    media_type:'episode',grandparent_guids:['tmdb://'+n.tmdb,'tvdb://0'],
+    parent_media_index:n.seasons[0],media_index:i+1,played:true,seasonComplete:true,
+  })));
+  const recap=items=>summary(catalog,[],['7',id],year,null,[{id,rows:items,partial:true}]);
+  assert.equal(nodes.length,18);
+  const all=recap(rows);
+  assert.deepEqual(all.unfinished,[]);
+  assert.deepEqual(all.unconfirmed,[]);
+  assert.deepEqual(all.suggestions,[]);
+
+  const missing=rows.filter(r=>r.grandparent_guids[0]!=='tmdb://54650'||r.parent_media_index>3);
+  for (const result of [recap(missing),recap(rows.map(r=>({...r,seasonComplete:false})))]) {
+    assert.deepEqual(result.unfinished,[]);
+    assert.deepEqual(result.suggestions,[]);
+    assert.equal(result.unconfirmed[0].finished,15);
+    assert.deepEqual(result.unconfirmed[0].unknown,['Power (Season 1)','Power (Season 2)','Power (Season 3)']);
+    assert.doesNotMatch(render(result),/Unfinished franchises|Up next|No finish recorded/);
+    assert.match(render(result),/Unconfirmed progress/);
+  }
+  // An unknown earlier entry must not displace a confirmed unplayed one.
+  missing[0].played=false;
+  assert.equal(recap(missing).unfinished[0].gap,'Power (Season 4)');
+  rows[0].played=false;
+  assert.equal(recap(rows).unfinished[0].gap,'Power (Season 1)');
 });

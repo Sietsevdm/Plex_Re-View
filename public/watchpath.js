@@ -1,16 +1,19 @@
 // The URL contains only a franchise ID. Progress and sign-in stay in each app.
 window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
   if (!guide || !/^https?:\/\//i.test(guide.url)) return '';
-  const {url, year, unfinished = [], suggestions = [], sources = {}} = guide;
+  const {url, year, suggestions = [], sources = {}} = guide;
+  const unfinished = (guide.unfinished || []).filter(p=>p.verified);
+  const unconfirmed = guide.unconfirmed || (guide.unfinished || []).filter(p=>!p.verified);
   const link = (className, fragment, children) =>
     `<a class="${className}" href="${esc(url)}#${esc(fragment)}" target="_blank" rel="noopener noreferrer">${children}${icon('external')}</a>`;
   function progress(p) {
     return link('wp-card','watch/' + p.id, `${cover(p.poster)}
       <span class="stretch">
         <strong>${esc(p.name)}</strong>
-        <small>${p.finished} of ${p.total} entries finished</small>
+        <small>${p.finished} of ${p.total} entries ${p.unknown?.length||!p.verified?'confirmed':'finished'}</small>
         <progress value="${p.finished}" max="${p.total}" aria-label="${esc(p.name)} progress"></progress>
-        <span class="wp-detail">${p.verified ? 'Up next' : 'No finish recorded'} · ${esc(p.gap)}</span>
+        <span class="wp-detail">${p.verified ? 'Up next' : 'Couldn’t verify'} · ${esc(p.gap)}</span>
+        ${p.unknown?.length>1&&!p.verified?`<small>+ ${p.unknown.length-1} more to verify</small>`:''}
       </span>`);
   }
   function adventure(p, i) {
@@ -29,18 +32,22 @@ window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
   const fallback = names('history');
   const unavailable = names('unavailable');
   const secondary = guide.provider === 'plex' ? 'silo' : 'plex';
-  const signin = sources[guide.provider] === 'signin';
-  const reconnect = !signin && sources[secondary] === 'signin' && !guide.loading && !guide.unavailable;
+  const needsAccess = source => ['signin','server','discovery'].includes(sources[source]);
+  const plex = guide.provider==='plex' && needsAccess('plex');
+  const reconnect = needsAccess(secondary);
   const details = [];
   if (direct) {
     const time = new Date(guide.checkedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
     details.push(`Watched status from ${direct} · Checked at ${time}.`);
   }
-  if (incomplete) details.push(`Some ${incomplete} titles couldn’t be checked. Using playback history for those titles.`);
+  if (incomplete) details.push(`Some ${incomplete} titles couldn’t be checked. Playback history fills in where possible.`);
   if (fallback) details.push(`Using playback history for ${fallback}.`);
   if (unavailable) details.push(`${unavailable} library unavailable. Using playback history for now.`);
-  if (signin) details.push(`Using playback history. Sign out and sign back in with ${label(guide.provider)} to check watched titles.`);
-  if (reconnect) details.push(`Using playback history for ${label(secondary)} until you reconnect.`);
+  if (sources.plex==='discovery') details.push('Plex server lookup failed. Reconnect Plex to try again.');
+  if (sources.plex==='server') details.push('Plex didn’t list the configured server for your account. Check server access before reconnecting.');
+  if (sources.plex==='signin') details.push('Reconnect Plex to check watched titles.');
+  if (sources.silo==='signin') details.push(reconnect?'Reconnect Silo to check watched titles.':'Sign in again with Silo to check watched titles.');
+  const ready = !guide.loading && !guide.unavailable;
   const header = guide.loading ? 'Checking lifetime progress…' : guide.unavailable ?
     'Couldn’t load your franchise progress. Try refreshing in a moment.' :
     details.join(' ') || 'Estimated from your playback history across all years.';
@@ -53,13 +60,17 @@ window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
       </div>
     </div>
     <div class="wp-status" role="status"><span>${esc(header)}</span>
-      ${reconnect?'<button type="button" class="textlink" data-cmd="accounts">Manage link</button>':''}</div>
+      ${ready&&plex?'<button type="button" class="textlink" data-cmd="reconnect-plex">Reconnect Plex</button>':''}
+      ${ready&&reconnect?'<button type="button" class="textlink" data-cmd="accounts">Manage link</button>':''}</div>
     ${guide.partial?'<p>Some history is unavailable. Suggestions are paused until it loads.</p>':''}
     ${unfinished.length?`<h3>Unfinished franchises</h3>
       <p>All years · Your ${esc(year)} viewing comes first. Each movie or season counts as one entry in release order.</p>
       ${grid(unfinished.slice(0,3),progress)}
       ${unfinished.length>3?`<details><summary>More unfinished franchises (${unfinished.length-3})</summary>${grid(unfinished.slice(3),progress)}</details>`:''}`:''}
-    ${!guide.loading&&!guide.unavailable&&!guide.partial&&!unfinished.length?'<p>No unfinished franchises found across your viewing history.</p>':''}
+    ${unconfirmed.length?`<details class="wp-unknown"><summary>Unconfirmed progress (${unconfirmed.length})</summary>
+      <p>These franchises have missing library or playback records. Open a guide to check your progress.</p>
+      ${grid(unconfirmed,progress)}</details>`:''}
+    ${ready&&!guide.partial&&!unfinished.length&&!unconfirmed.length?'<p>No unfinished franchises found across your viewing history.</p>':''}
     ${suggestions.length?`<h3>Your next adventure</h3>${grid(suggestions,adventure)}`:''}
   </section>`;
 };
