@@ -289,7 +289,7 @@
   function scheduleRotation(){
     stopRotation();
     const reel=$('.reel');
-    if(!reel || reel.hidden || !state.rotate || document.hidden || !theme.animated) return;
+    if(!reel || reel.hidden || !state.rotate || document.hidden || !theme.animated || $('.link-prompt[open]')) return;
     featureTimer=setTimeout(()=>{
       if(!reel.isConnected) return;
       const next=$('.shot[aria-pressed=false]');
@@ -529,6 +529,39 @@
       ${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}`);
   }
 
+  function offerAccountLink(){
+    if(!canManage()||account.linked!==false||!account.linkToken||!window.HTMLDialogElement) return;
+    const to=otherProvider(), from=to==='Plex'?'Silo':'Plex';
+    root.insertAdjacentHTML('beforeend',`<dialog class="link-prompt" aria-labelledby="link-title" aria-describedby="link-detail link-later">
+      <form method="dialog">
+        <div class="link-art" aria-hidden="true"><span>${icon('play')}</span>${icon('link')}<span>${icon('screen')}</span></div>
+        <h2 class="display" id="link-title">Link <span class="gold">Plex</span> and <span class="silo">Silo</span>?</h2>
+        <p id="link-detail">You’re signed in as <b>${esc(account.name)}</b> on ${from}. Link your ${to} account to combine your watch history into one recap and one leaderboard spot.</p>
+        <div class="cluster">
+          <button class="action primary" value="link" autofocus>${icon('external')}Sign in with ${to}</button>
+          <button class="action" value="skip">Not now</button>
+        </div>
+        <small id="link-later">You can link later from your account menu.</small>
+        <button class="round plain" value="skip" aria-label="Close">${icon('close')}</button>
+      </form>
+    </dialog>`);
+    const dialog=$('.link-prompt');
+    stopRotation();
+    dialog.onclose=()=>{
+      if(!dialog.isConnected) return;
+      dialog.remove();
+      if(dialog.returnValue==='link'){
+        // Continue exactly as if the viewer started from the account menu.
+        history.replaceState(null,'',location.pathname+'#accounts');
+        state.page='accounts';
+        return startDevice(true);
+      }
+      $('[data-cmd=account]')?.focus({preventScroll:true});
+      scheduleRotation();
+    };
+    dialog.showModal();
+  }
+
   // Show only the current sign-in. The server verifies the other provider
   // and chooses both sides of the link from the authenticated sessions.
   function accountPage(error=''){
@@ -663,7 +696,7 @@
         if(link&&!result.linked) throw new Error('Silo could not verify the account link.');
         clearDevice();
         history.replaceState(null,'',location.pathname);
-        return route({linked:link});
+        return route({linked:link,offerLink:!link&&result.offerLink===true});
       }
       if(result.status==='profiles'&&Array.isArray(result.profiles)&&result.profiles.length){
         flow.profiles=result.profiles;
@@ -1257,7 +1290,7 @@
     const section=$('.server-records');
     if(section) section.innerHTML=serverRecords(payload);
   }
-  async function loadPage(focus=''){
+  async function loadPage(focus='',offerLink=false){
     stopRotation();
     missingLogos.clear();
     state.feature='';
@@ -1275,6 +1308,7 @@
       payload=data;
       render({reset:true,focus});
     }catch(error){if(id===requestId) loadError(error)}
+    if(offerLink&&id===requestId) offerAccountLink();
   }
   function changeScope(next){
     if(!servers||!['all','plex','silo'].includes(next)||next===state.scope) return;
@@ -1283,7 +1317,7 @@
     state.breakdown=false;
     return loadPage('.source-picker select');
   }
-  async function route({linkError='',linked=false,unlinked=false}={}){
+  async function route({linkError='',linked=false,unlinked=false,offerLink=false}={}){
     if(device) return cancelDevice();
     // Re-read the current session on entry and exit. Another tab may have
     // signed out, linked or unlinked since the previous recap was loaded.
@@ -1301,6 +1335,7 @@
           history.replaceState(null,'',location.pathname+'#accounts');
         }
         linked=linked||profile.linkComplete;
+        offerLink=offerLink||profile.offerLink===true;
         state={...defaults,year:account.years[0],viewer:account.id};
         if(account.siloEnabled){
           state.scope='all';
@@ -1317,7 +1352,7 @@
     if(state.scope==='plex'&&target==='home'&&state.viewer.startsWith('silo:')) state.scope='all';
     Object.assign(state,{page:target,panel:'',scene:0,index:0,bingeIndex:0});
     paused=true;elapsed=0;
-    return loadPage();
+    return loadPage('',offerLink&&!linked&&!linkError&&!unlinked);
   }
   function go(page){
     if(!demo){
@@ -1631,6 +1666,7 @@
     }
   });
   document.addEventListener('keydown',e=>{
+    if($('.link-prompt[open]')) return;
     if(device&&e.key==='Escape'){e.preventDefault();return cancelDevice()}
     if(state.page==='accounts'&&e.key==='Escape'){
       e.preventDefault();

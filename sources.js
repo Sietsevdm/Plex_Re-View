@@ -5,14 +5,17 @@ import { join } from 'node:path';
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const keyOf = row => String(row.user_id);
 const nameOf = user => user?.friendly_name || user?.username;
-function validPair(p, s) {
-  if (typeof p !== 'string' || !/^\d+$/.test(p) || typeof s !== 'string') return false;
+const validPlex = p => typeof p === 'string' && /^\d+$/.test(p);
+function validSilo(s) {
+  if (typeof s !== 'string') return false;
   const profile = /^silo:\d+:(.+)$/.exec(s)?.[1];
   if (!profile || profile === '.' || profile === '..') return false;
   // Match the exact representation used by siloProfileId for household profiles.
   try { return encodeURIComponent(decodeURIComponent(profile)) === profile; }
   catch { return false; }
 }
+const validPair = (p, s) => validPlex(p) && validSilo(s);
+const validIdentity = id => validPlex(id) || validSilo(id);
 
 // Scope links to the two configured upstreams. Reusing the same volume with
 // a different server must not transfer a viewer's access by numeric ID.
@@ -22,10 +25,11 @@ export function profileStore(directory, tautulliURL, siloURL) {
   // Legacy profiles-*.json files were chosen from a directory. Only a fresh
   // sign-in to both providers may create a link in this store.
   const path = join(directory, 'verified-profiles-v1-' + hash + '.json');
-  let pairs = new Map();
+  let pairs = new Map(), prompted = new Set();
   try {
     const saved = JSON.parse(readFileSync(path, 'utf8'));
     if (!Array.isArray(saved?.verifiedPairs)) throw new Error();
+    if (Array.isArray(saved.prompted)) prompted = new Set(saved.prompted.filter(validIdentity));
     const seen = new Set();
     for (const entry of saved.verifiedPairs) {
       if (!Array.isArray(entry) || entry.length !== 2) throw new Error();
@@ -40,13 +44,15 @@ export function profileStore(directory, tautulliURL, siloURL) {
 
   // Keep the conflict check and atomic replacement synchronous. This app runs
   // one Node process per data volume, even when two approvals finish at once.
-  function save(next) {
+  function save(next, nextPrompted = prompted) {
     const tmp = path + '.' + randomUUID();
     try {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
-      writeFileSync(tmp, JSON.stringify({ verifiedPairs: [...next] }), { mode: 0o600, flag: 'wx', flush: true });
+      const data = { verifiedPairs: [...next], prompted: [...nextPrompted] };
+      writeFileSync(tmp, JSON.stringify(data), { mode: 0o600, flag: 'wx', flush: true });
       renameSync(tmp, path);
       pairs = next;
+      prompted = nextPrompted;
     } catch {
       try { rmSync(tmp, { force: true }); } catch { /* Keep the last good mapping. */ }
       throw fail(500, 'Could not save profile links. Check that the Re-View data volume is writable.');
@@ -55,6 +61,13 @@ export function profileStore(directory, tautulliURL, siloURL) {
 
   return {
     read: () => new Map(pairs),
+    takeLinkPrompt(id) {
+      if (!validIdentity(id) || prompted.has(id) || pairs.has(id) || [...pairs.values()].includes(id)) return false;
+      // An unavailable volume must not prevent a viewer from signing in.
+      try { save(pairs, new Set(prompted).add(id)); }
+      catch { return false; }
+      return true;
+    },
     link(p, s) {
       if (!validPair(p, s)) throw fail(400, 'Invalid profile identities.');
       if (pairs.get(p) === s) return;
@@ -67,7 +80,9 @@ export function profileStore(directory, tautulliURL, siloURL) {
       if (pairs.get(p) !== s) throw fail(409, 'Profile links changed. Refresh the page and try again.');
       const next = new Map(pairs);
       next.delete(p);
-      save(next);
+      // A verified pair also counts as having seen the offer, including
+      // links from before the first sign-in prompt was introduced.
+      save(next, new Set(prompted).add(p).add(s));
     },
   };
 }

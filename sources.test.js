@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildWrapped, buildLeaderboard } from './stats.js';
@@ -44,6 +44,51 @@ test('verified links survive restarts, are one-to-one and reject stale unlink re
   assert.equal(profileStore(dir, 'http://plex', 'http://silo').read().size, 0);
 });
 
+test('the first link prompt persists separately for each provider, household profile and server', t => {
+  const dir = temporaryDirectory(t);
+  const open = () => profileStore(dir, 'http://plex', 'http://silo');
+  const store = open();
+  for (const id of [1, null, 'Jo', 'silo:3:', 'silo:3:bad%']) assert.equal(store.takeLinkPrompt(id), false);
+  assert.deepEqual(readdirSync(dir), []);
+  const ids = ['3', '4', 'silo:3:default', 'silo:3:second', 'silo:4:default'];
+  for (const id of ids) {
+    assert.equal(store.takeLinkPrompt(id), true);
+    assert.equal(store.takeLinkPrompt(id), false);
+  }
+  const restarted = open();
+  for (const id of ids) assert.equal(restarted.takeLinkPrompt(id), false);
+  assert.equal(restarted.read().size, 0);
+  assert.equal(profileStore(dir, 'http://plex', 'http://other').takeLinkPrompt('3'), true);
+});
+
+test('linking and unlinking suppress future offers for both verified identities', t => {
+  const dir = temporaryDirectory(t);
+  const open = () => profileStore(dir, 'http://plex', 'http://silo');
+  const store = open();
+  assert.equal(store.takeLinkPrompt('1'), true);
+  store.link('1', pair.siloId);
+  assert.equal(store.takeLinkPrompt('1'), false);
+  assert.equal(store.takeLinkPrompt(pair.siloId), false);
+  assert.equal(store.takeLinkPrompt('2'), true);
+  assert.deepEqual(open().read(), links);
+  store.unlink('1', pair.siloId);
+  const restarted = open();
+  assert.equal(restarted.read().size, 0);
+  for (const id of ['1', pair.siloId, '2']) assert.equal(restarted.takeLinkPrompt(id), false);
+});
+
+test('older verified links suppress both prompts even when unlinked before either viewer signs in', t => {
+  const dir = temporaryDirectory(t);
+  const file = join(dir, 'verified-profiles-v1-cea146dc8d93b61e3b0bb3d6.json');
+  writeFileSync(file, JSON.stringify({ verifiedPairs: [...links] }));
+  const open = () => profileStore(dir, 'http://plex', 'http://silo');
+  open().unlink('1', pair.siloId);
+  const store = open();
+  assert.equal(store.takeLinkPrompt('1'), false);
+  assert.equal(store.takeLinkPrompt(pair.siloId), false);
+  assert.equal(store.takeLinkPrompt('silo:3:second'), true);
+});
+
 test('upgrading ignores legacy manual links and preserves their files untouched', t => {
   const dir = temporaryDirectory(t);
   // Original filename for the exact upstream pair below.
@@ -52,6 +97,8 @@ test('upgrading ignores legacy manual links and preserves their files untouched'
   writeFileSync(legacy, manual);
   const store = profileStore(dir, 'http://plex', 'http://silo');
   assert.equal(store.read().size, 0);
+  assert.equal(store.takeLinkPrompt('1'), true);
+  assert.equal(store.takeLinkPrompt(pair.siloId), true);
   store.link('2', pair.siloId);
   assert.deepEqual(profileStore(dir, 'http://plex', 'http://silo').read(), new Map([['2', pair.siloId]]));
   assert.equal(readFileSync(legacy, 'utf8'), manual);
@@ -87,10 +134,14 @@ test('a failed replacement keeps the last good mapping in memory and removes tem
   // Force the atomic rename to fail even when the tests run as root.
   rmSync(join(dir, file));
   mkdirSync(join(dir, file));
+  assert.equal(store.takeLinkPrompt('2'), false);
   assert.throws(() => store.unlink('1', pair.siloId), { status: 500 });
   assert.throws(() => store.link('2', 'silo:4:default'), { status: 500 });
   assert.deepEqual(store.read(), links);
   assert.deepEqual(readdirSync(dir), [file]);
+  rmdirSync(join(dir, file));
+  assert.equal(store.takeLinkPrompt('2'), true);
+  assert.deepEqual(profileStore(dir, 'http://plex', 'http://silo').read(), links);
 });
 
 test('same names stay separate until both accounts are verified, and filters retain the Plex login ID', () => {

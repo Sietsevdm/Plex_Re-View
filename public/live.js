@@ -48,7 +48,7 @@ const live = (() => {
         const result = await api('auth/check', 'POST', approval(flowId));
         if (result.ok) {
           if (flowId && !result.linked) throw new Error('Plex could not verify the account link.');
-          return;
+          return result.offerLink === true;
         }
         await new Promise(resolve => setTimeout(resolve, 1500));
       }
@@ -59,6 +59,7 @@ const live = (() => {
   }
 
   async function connect() {
+    let offerLink = false;
     const mode = sessionStorage.getItem('rvLogin');
     const flowId = mode?.startsWith('link:') ? mode.slice(5) : '';
     // Plex redirects to the root. Going back to the link screen abandons
@@ -67,7 +68,7 @@ const live = (() => {
       sessionStorage.removeItem('rvLogin');
     } else if (mode) {
       try {
-        await finishLogin(flowId);
+        offerLink = await finishLogin(flowId);
       } catch (error) {
         const viewer = await api('me').catch(() => null);
         if (flowId && viewer) return { ...viewer, linkError: error.message };
@@ -76,7 +77,8 @@ const live = (() => {
       if (flowId) return { ...await api('me'), linkComplete: true };
     }
     try {
-      return await api('me');
+      const viewer = await api('me');
+      return offerLink ? { ...viewer, offerLink: true } : viewer;
     } catch (error) {
       if (error.status === 401) return null;
       throw error;
