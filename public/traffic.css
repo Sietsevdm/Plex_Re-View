@@ -1,0 +1,13 @@
+#rv-cinema .data-page .stream-volume {
+  --source:var(--gold);
+  display:flex;
+  flex-direction:column;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--source) 5%,transparent),transparent 64%),var(--tile);
+  &.silo{--source:var(--silo,#57d9c7)}
+  & h3{display:flex;align-items:center;gap:8px}
+  & h3:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--source)}
+  & strong{color:var(--source);font-size:clamp(23px,3.8cqw,52px);margin:14px 0 5px}
+  & p{margin-bottom:9px}
+  & button{margin-top:auto;min-height:44px;align-self:start;color:var(--paper);font-weight:600}
+  & button svg,& button:hover{color:var(--source)}
+}

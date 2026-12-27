@@ -1,11 +1,11 @@
 <div align="center">
 
-<a href="public/Re-View.png"><img src="public/Re-View.png" width="128" height="128" alt="Plex Re-View logo"></a>
+<a href="public/Re-View.png"><img src="public/Re-View.png" width="128" height="128" alt="Re-View logo"></a>
 
-# Plex Re-View
+# Re-View
 
-**Your year on Plex, re-viewed.**<br>
-A personal movie and TV recap for everyone on your Plex server.
+**Your year in movies and TV.**<br>
+One personal recap across Plex and Silo.
 
 [Screenshots](#screenshots) · [Interactive preview](#try-the-design) · [Portainer](#-deploy-with-portainer) · [Docker Compose](#or-with-plain-docker-compose)
 
@@ -13,17 +13,23 @@ A personal movie and TV recap for everyone on your Plex server.
 
 </div>
 
-Sign in with Plex to watch your year in chapters, compare favourites on the leaderboard and save a card to share. Re-View uses [Tautulli](https://tautulli.com/) for viewing history and runs in one Docker container with no database or npm dependencies.
+Sign in with Plex to watch your year in chapters, compare favourites on the leaderboard and save a card to share. Re-View uses [Tautulli](https://tautulli.com/) for Plex history. [Connect Silo](#connect-silo) to combine a viewer’s activity across both servers, or keep using Plex alone. Re-View runs in one Docker container with no database or npm dependencies.
 
 You can [enable TMDB for everyone](#artwork-for-everyone) with one server credential. Plex supplies missing posters and backdrops and works on its own if you leave TMDB disabled.
 
 ## Screenshots
 
-These screenshots use fictional viewing history and sample artwork from the [interactive preview](dev/cinema/README.md). Select any image to open it at full size.
+These screenshots use fictional history from the [two-server demo](#try-the-design) and [Plex preview](dev/cinema/README.md). Select any image to open it at full size.
+
+| Both profiles in one recap | Admin profile links |
+|:---:|:---:|
+| [![Sietse’s 168 Plex hours and 92 Silo hours combine into 260 hours](docs/screenshots/linked-history.jpg)](docs/screenshots/linked-history.jpg) | [![An admin checks both of Noor’s profiles before linking them](docs/screenshots/profile-links.jpg)](docs/screenshots/profile-links.jpg) |
+| **Combined activity** | **Silo data by year** |
+| [![Viewing activity across both servers with separate traffic totals](docs/screenshots/servers.jpg)](docs/screenshots/servers.jpg) | [![Silo transfers by month, fun facts and viewing activity](docs/screenshots/silo-data.jpg)](docs/screenshots/silo-data.jpg) |
 
 | Chapter map | Poster quick view |
 |:---:|:---:|
-| [![A path through 19 chapters with six visited and Top movie selected](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun accounts for 7% of the viewer’s TV watch time](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
+| [![A path through 19 chapters with Top movie selected](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun accounts for 7% of the viewer’s TV watch time](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
@@ -63,7 +69,7 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 <details>
 <summary><strong>Leaderboard and admin</strong></summary>
 
-[![Leaderboard ranking the six active demo viewers by hours watched](docs/screenshots/leaderboard.jpg)](docs/screenshots/leaderboard.jpg)
+[![Seven viewers after linking Noor’s profiles, ranked by hours watched on Plex and Silo](docs/screenshots/leaderboard.jpg)](docs/screenshots/leaderboard.jpg)
 
 [![Admin overview with server totals, watch time by month, playback devices and viewer accounts](docs/screenshots/admin.jpg)](docs/screenshots/admin.jpg)
 
@@ -71,7 +77,9 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 
 ## Try the design
 
-Run the preview from the repository root with Node.js. It works without connecting to Plex, Tautulli or TMDB.
+Run `npm run demo:dual` from the repository root with Node.js 22 or later. Open [Sietse’s admin view](http://127.0.0.1:42817/) or [Mila’s viewer account](http://127.0.0.1:42817/?user=2). The demo runs the real app against local sample servers on ports 42817 and 42818. Choose **Admin → Profile links** and select both of Noor’s profiles. Try **Link profiles**, check the leaderboard and use **Undo**. The demo discards changes on restart.
+
+For the standalone Plex design preview, run the following command. Both demos work without credentials.
 
 ```bash
 node dev/cinema/preview.js
@@ -109,14 +117,16 @@ Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapter
 Compare active viewers by hours watched and see the **top 25 shows** and **top 25 movies** by watch time. **Transcode shame** ranks viewers with at least five plays by the percentage that needed transcoding.
 
 ### Data
-The server is the computer running Plex. When it sends video over the internet to someone outside its home network, Plex counts a **remote stream**. If a friend hosts Plex, watching on your own Wi-Fi counts too.
+With both servers enabled, **All servers** combines viewing time, plays and active viewers for the selected year. The traffic cards stay separate because they measure different things. Choose **Explore Silo** for monthly transfers and fun facts, or **Explore Plex** for remote streams and server records.
 
-Start with **All time** to compare remote streaming across years. Select a year from the menu, chart or list to see that year’s total, monthly breakdown and eight fun facts, including how long the download would take on a 56k modem. Select **All time** to return to the overview.
+The server is the computer running Plex or Silo. When it sends video over the internet to someone outside its home network, Plex counts a **remote stream**. If a friend hosts Plex, watching on your own Wi-Fi counts too.
+
+In **Plex**, choose **All time** to compare remote streaming across years. Select a year from the menu, chart or list to see that year’s total, monthly breakdown and eight fun facts, including how long the download would take on a 56k modem. Select **All time** to return to the overview.
 
 The same selection filters the server’s longest session, peak simultaneous streams, total plays and library additions. Plex and Tautulli can have different amounts of history, so some years may have only a few records. The Data year is independent of your personal Re-View year.
 
 ### Admin
-Check server totals, monthly watch time, devices and all viewer accounts. Select **View** beside an active viewer to open their Re-View.
+Check server totals, monthly watch time, devices and viewer accounts. Select **View** beside an active viewer to open their Re-View. With Silo connected, **Profile links** lets admins link and unlink profiles and **Server overview** shows statistics for the selected server or both.
 
 ## 📋 Requirements
 
@@ -125,13 +135,14 @@ Check server totals, monthly watch time, devices and all viewer accounts. Select
 - **Tautulli** connected to that Plex server, with its API enabled
 - **Plex Pass** is optional for the recap. Plex bandwidth statistics require it.
 - Viewers need a Plex account that has access to your server
+- Optional [Silo Server](https://github.com/Silo-Server/silo-server) with the v2 admin playback history and Insights endpoints
 
 ## 🚀 Deploy with Portainer
 
 1. Collect your settings first. See [Finding your settings](#-finding-your-settings) below.
-2. In Portainer, go to **Stacks → Add stack** and give it a name, e.g. `plex-review`.
+2. In Portainer, go to **Stacks → Add stack** and give it a name, e.g. `re-view`.
 3. Choose **Repository** as the build method and fill in:
-   - **Repository URL:** `https://github.com/Sietsevdm/Plex_Re-View`
+   - **Repository URL:** `https://github.com/Sietsevdm/Re-View`
    - **Repository reference:** `refs/heads/main`
    - **Compose path:** `docker-compose.yml`
 4. Under **Environment variables**, add your settings one by one, or switch to **Advanced mode** and paste them in `.env` format:
@@ -143,6 +154,8 @@ Check server totals, monthly watch time, devices and all viewer accounts. Select
    PLEX_URL=https://plex.example.com
    PLEX_TOKEN=your-plex-token
    TMDB_READ_TOKEN=
+   SILO_URL=
+   SILO_API_KEY=
    ```
 5. Click **Deploy the stack**. Portainer downloads the code and builds the image (the first time takes a minute).
 6. Open `http://<your-docker-host>:8080` and sign in with Plex.
@@ -151,13 +164,15 @@ If a required setting is missing, the deploy stops with a message like *"require
 
 ### Updating
 
+If your stack uses the old `Plex_Re-View` repository, point it at `https://github.com/Sietsevdm/Re-View`. Keep the existing stack name and environment variables. The Compose service and container still use `plex-review` so reverse proxies can keep their existing target.
+
 Open the stack in Portainer and click **Pull and redeploy**. The image is rebuilt from the latest code on every deploy. If you'd like updates to happen automatically, turn on **GitOps updates** on the stack.
 
 ### Or with plain Docker Compose
 
 ```bash
-git clone https://github.com/Sietsevdm/Plex_Re-View.git
-cd Plex_Re-View
+git clone https://github.com/Sietsevdm/Re-View.git
+cd Re-View
 cp .env.example .env   # then fill in your values
 docker compose up -d
 ```
@@ -178,6 +193,23 @@ To update later, run `git pull && docker compose up -d --build`.
 | `TMDB_READ_TOKEN` | | One TMDB API Read Access Token for all viewers. Enables TMDB as the primary artwork source. |
 | `TMDB_API_KEY` | | Alternative TMDB v3 API key. The read token takes priority if both are set. |
 | `ADMIN_USERS` | | Extra admins: Plex usernames (not emails), comma-separated. The server owner is always admin. |
+| `SILO_URL` | | Silo’s server URL as reachable from the container, including any reverse proxy prefix. |
+| `SILO_API_KEY` | | Silo administrator account API key with `admin:monitor:read`. Required together with `SILO_URL`. |
+
+### Connect Silo
+
+1. On Silo, create an **administrator account API key** limited to `admin:monitor:read`. A profile key cannot read server-wide history. See the [Silo admin API](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#playback-history).
+2. Set `SILO_URL` (for example `http://silo:8090` on a shared Docker network) and `SILO_API_KEY` on the Re-View container. Use HTTPS across untrusted networks. Redeploy, then sign in with Plex as the server owner or an admin in `ADMIN_USERS`.
+3. Open **Admin → Profile links**. Select the Plex user and the Silo household profile for the **same person**. Check their usernames and hours, then choose **Link profiles**. The Plex user can now see that Silo profile’s history for every year. Each profile can belong to one pair. Re-View never links people based on matching names.
+4. Choose **All servers**, **Plex** or **Silo** beside the year. **Linked profiles** shows the breakdown on the homepage. Use **Undo** or **Unlink** to separate a pair. The source accounts and their histories stay untouched.
+
+**What counts?** Re-View reads [finalized Silo sessions](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#playback-history) for movies and episodes. Imported watched flags alone add no hours. Resuming an unfinished item within 24 hours in the same year continues the play. Incomplete plays under 30 seconds are skipped. Older sessions without measured watch time use the smaller of elapsed time and final position. A later rewatch counts again. For linked profiles, matching plays with the exact same start second, item, episode numbers where applicable and watch duration count once in **All servers**. Each server’s own view retains its original plays.
+
+**Who can see it?** Plex remains the sign-in provider. Unlinked Silo viewers appear separately in shared rankings and admin views. A Silo account on its own cannot sign in. Links use account and profile IDs, so renaming a profile is safe. If either server address changes, review the links again. Changing either address selects a separate set of links.
+
+**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`. It holds profile ID pairs only. Back it up with your stack. The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume.
+
+**Bandwidth.** [Silo Insights](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#insights) estimates playback traffic for local and remote connections by UTC day. Proxy downloads may appear in playback traffic. Older versions can report a combined stream and download total, which Re-View labels separately. Plex reports remote streams only. No combined byte total is shown.
 
 ### Artwork for everyone
 
@@ -234,36 +266,38 @@ Plex explains it here as well: [Finding an authentication token](https://support
 
 ### Reverse proxy and HTTPS
 
-Plex Re-View listens on port `8080` over plain HTTP. To reach it from outside your home, put it behind a reverse proxy with HTTPS (Nginx Proxy Manager, Traefik, Caddy, …) and make sure the proxy sends `X-Forwarded-Proto: https`, so the login cookie is marked `Secure`. Plex sign-in works on any address, so no extra Plex configuration is needed.
+Re-View listens on port `8080` over plain HTTP. To reach it from outside your home, put it behind a reverse proxy with HTTPS (Nginx Proxy Manager, Traefik, Caddy, …) and make sure the proxy sends `X-Forwarded-Proto: https`, so the login cookie is marked `Secure`. Plex sign-in works on any address, so no extra Plex configuration is needed.
 
 ## 🔍 How it works
 
 ```
-Browser ──► Plex Re-View (Node, one container) ──► Tautulli API   (watch history, users, Plex artwork)
-   │                                          ├──► TMDB          (optional artwork)
-   │                                          └──► Plex server   (optional stats and direct artwork)
-   └── signs in at plex.tv; the server checks the account is a user in Tautulli
+Browser ──► Re-View (Node, one container) ──┬──► Tautulli API  (Plex history, users, artwork)
+   │                                       ├──► Silo v2 API   (optional history, profiles, traffic)
+   │                                       ├──► TMDB          (optional artwork)
+   │                                       └──► Plex server   (optional stats and direct artwork)
+   └── signs in at plex.tv and Re-View verifies membership with Tautulli
 ```
 
 - **`public/`** contains the interface, styles, fonts and PNG card generator. The live client handles Plex sign-in and fetches one page at a time.
 - **`server.js`**: a small Node server with **zero npm dependencies**. It handles the Plex sign-in, keeps your API key and token server-side, proxies posters and backdrops and caches answers.
 - **`stats.js`**: turns raw watch history into the yearly stats. Covered by tests (`npm test`).
+- **`silo.js`** reads paginated Silo history, profiles and bandwidth. **`sources.js`** stores admin-approved links and combines playback using provider IDs or an unambiguous title match.
 - **`artwork.js`** and **`tmdb.js`** look up artwork on demand, cache title matches across viewers and serve images through the signed-in session.
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.
 
 Good to know:
-- The year picker shows the current year and four previous years. Each recap covers the history Tautulli recorded for that year.
+- The year picker shows the current year and four previous years. Each recap covers the history recorded by the selected servers.
 - Re-View caches viewing history for 10 minutes and server records for 30 minutes. Use **Admin → Refresh data** to clear the server caches immediately.
 - The first page load after a (re)start is slower, because a whole year of history is fetched once.
-- Plex Re-View only **reads** from Tautulli and Plex; it never changes anything.
+- Re-View only reads playback and library data from Tautulli, Plex and Silo.
 - Movies and TV shows only; music is not included.
 
 ### Privacy and security
 - Users sign in with Plex. Only accounts that exist in Tautulli (people you share your server with) get in; anyone else sees *"you're not on this server's guest list"*.
 - Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
 - Everyone signed in can see active viewers’ names, watch time and top titles on the leaderboard. The transcode ranking includes viewers with at least five plays.
-- The Data page totals **remote bandwidth** across the server. Server records can include local viewing. The longest session shows the viewer’s name, title, duration and start time when available.
-- Sessions are signed cookies, valid for 30 days. Nothing is stored on disk.
+- Data shows server-wide traffic. Plex records can include local viewing. The longest session shows the viewer’s name, title, duration and start time when available.
+- Sessions use signed cookies valid for 30 days. Silo credentials stay on the server. Viewing history stays in memory. Only the profile links persist on disk.
 - Never commit your `.env` file. It's already in `.gitignore`.
 
 ## 🛠️ Troubleshooting
@@ -282,10 +316,14 @@ Good to know:
 | A server record card is missing | That part couldn't be fetched (for example on an older Tautulli version). The other cards still work. |
 | Peak hours or days are off | Set `TZ` to your time zone. |
 | New plays don't show up yet | Wait up to 10 minutes or choose **Admin → Refresh data**. |
+| No server picker | Set both Silo environment variables and redeploy. Without both, the app continues in Plex mode. |
+| Silo is unavailable | Check that the container can reach `SILO_URL`, that the account key has `admin:monitor:read` and that the server supports v2 playback history and Insights. The combined view displays a warning when only Plex is available. |
+| Missing Silo profile | Check that the profile has recorded activity in Silo Insights, then use **Admin → Server overview → Refresh data**. |
+| Cannot save links | Check that the Node user can write to the data volume and the profiles are still available. |
 
 ## ❓ FAQ
 
-**Is bandwidth shown per user?** The Data page shows the whole server’s remote traffic by year.
+**Is bandwidth shown per user?** Each total covers a whole server for the selected period. Plex counts remote traffic and Silo includes local traffic.
 
 **Does it work for previous years?** Yes. Use the year picker on My Re-View, Leaderboard or Admin to select the current year or any of the four previous years.
 
@@ -315,7 +353,7 @@ Then open http://localhost:8080. Plex sign-in works on localhost too. Requires N
 
 ## 🙏 Inspiration
 
-Plex Re-View was inspired by these great projects:
+Re-View was inspired by these great projects:
 
 - [plex-unwrapped](https://github.com/mihavidakovic/plex-unwrapped) by mihavidakovic
 - [plex-rewind](https://github.com/RaunoT/plex-rewind) by RaunoT

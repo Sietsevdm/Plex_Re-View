@@ -143,7 +143,7 @@ http.createServer((req, res) => {
     return res.end(JSON.stringify({ response: { result: 'success', data: out } }));
   }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(`<body style="background:#05060d;color:#eee;font:18px system-ui;padding:40px"><h1>Plex Re-View demo</h1><p>Log in as:</p>
+  res.end(`<body style="background:#05060d;color:#eee;font:18px system-ui;padding:40px"><h1>Re-View demo</h1><p>Log in as:</p>
     ${users.map(u => `<p><a style="color:#22e3ff" href="/login?user=${u.user_id}">${u.friendly_name}</a>${u.is_admin ? ' (admin)' : ''}</p>`).join('')}</body>`);
 }).listen(8181, 'localhost', () => console.log('Demo login page: http://localhost:8181'));
 
@@ -153,6 +153,6 @@ spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))
     ...process.env, LISTEN_HOST: 'localhost', PORT: '8080', SESSION_SECRET: SECRET,
     TAUTULLI_URL: 'http://localhost:8181', TAUTULLI_API_KEY: crypto.randomUUID(),
     PLEX_URL: 'http://localhost:8181', PLEX_TOKEN: crypto.randomUUID(),
-    TMDB_READ_TOKEN: '', TMDB_API_KEY: '',
+    TMDB_READ_TOKEN: '', TMDB_API_KEY: '', SILO_URL: '', SILO_API_KEY: '',
   },
 });

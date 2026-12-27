@@ -1,4 +1,5 @@
 services:
+  # Preserve the service and container names used by existing reverse proxies.
   plex-review:
     build: .
     pull_policy: build   # rebuild on every deploy, so "Pull and redeploy" really runs the new code
@@ -7,6 +8,8 @@ services:
     restart: unless-stopped
     ports:
       - "${PORT:-8080}:8080"
+    volumes:
+      - review-data:/app/data
     environment:
       # Set these in Portainer (Stack > Environment variables) or in a .env file next to this one. See .env.example.
       TAUTULLI_URL: ${TAUTULLI_URL:?Set TAUTULLI_URL}
@@ -18,3 +21,8 @@ services:
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       ADMIN_USERS: ${ADMIN_USERS:-}
+      SILO_URL: ${SILO_URL:-}
+      SILO_API_KEY: ${SILO_API_KEY:-}
+
+volumes:
+  review-data:

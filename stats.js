@@ -1,5 +1,13 @@
-// Turns a year of raw Tautulli history rows into one user's "Re-View".
+// Turns a year of normalized playback history into a viewer's Re-View.
 const secs = r => Number(r.play_duration ?? r.duration) || 0;
+export const emptySplit = () => ({ plex: 0, silo: 0, plexPlays: 0, siloPlays: 0, duplicates: 0 });
+function addSource(split, row) {
+  split[row.source] += secs(row);
+  split[row.source + 'Plays']++;
+  if (row.duplicate) split.duplicates++;
+  return split;
+}
+const breakdown = rows => ['plex', 'silo'].includes(rows[0]?.source) ? { split: rows.reduce(addSource, emptySplit()) } : {};
 const when = r => new Date((r.started || r.date) * 1000);
 const pad = n => String(n).padStart(2, '0');
 const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -122,6 +130,7 @@ function top(rows, keyFn, n = 5) {
     const e = m.get(key) || { ...k, seconds: 0, plays: 0, viewers: new Set() };
     e.seconds += secs(r);
     e.plays++;
+    if (r.source === 'plex' || r.source === 'silo') addSource(e.split ??= emptySplit(), r);
     e.viewers.add(String(r.user_id));
     m.set(key, e);
   }
@@ -189,6 +198,7 @@ export function buildLeaderboard(allRows, year, users = [], register) {
       thumb: u.user_thumb || u.thumb,
       seconds: v.seconds,
       plays: v.plays,
+      ...(v.split && { split: v.split }),
       topShow: top(mine.filter(r => r.media_type === 'episode'), grand, 1)[0]?.title,
       topMovie: top(mine.filter(r => r.media_type === 'movie'), movie, 1)[0]?.title,
       transcodes: mine.filter(isTranscode).length,
@@ -198,6 +208,7 @@ export function buildLeaderboard(allRows, year, users = [], register) {
     year,
     seconds: sum(rows),
     plays: rows.length,
+    ...breakdown(rows),
     months,
     viewers,
     shows: top(rows.filter(r => r.media_type === 'episode'), grand, 25).map(withPoster),
@@ -255,6 +266,7 @@ export function buildWrapped(allRows, userId, year, users = [], register) {
     year,
     totalSeconds: sum(mine),
     plays: mine.length,
+    ...breakdown(mine),
     shows: { plays: episodes.length, seconds: sum(episodes), count: new Set(episodes.map(r => grand(r).identity)).size, top: topShows.map(withPoster) },
     movies: { plays: movies.length, seconds: sum(movies), top: topMovies.map(withPoster) },
     backdrop, backdrops,

@@ -1,7 +1,9 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { buildWrapped, buildLeaderboard, bandwidthByYear } from './stats.js';
+import { buildWrapped, buildLeaderboard, bandwidthByYear, emptySplit } from './stats.js';
+import { createSilo } from './silo.js';
+import { combine, profileChoices, profileStore } from './sources.js';
 import { createArtwork } from './artwork.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
@@ -12,11 +14,19 @@ if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
 const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET not set: everyone gets logged out on restart');
 const CLIENT_ID = 'plex-re-view-' + crypto.createHash('sha256').update('client' + SECRET).digest('hex').slice(0, 16);
-const PLEX_HEADERS = { Accept: 'application/json', 'X-Plex-Product': 'Plex Re-View', 'X-Plex-Client-Identifier': CLIENT_ID };
+const PLEX_HEADERS = { Accept: 'application/json', 'X-Plex-Product': 'Re-View', 'X-Plex-Client-Identifier': CLIENT_ID };
+const siloURL = process.env.SILO_URL?.trim(), siloKey = process.env.SILO_API_KEY?.trim();
+if (!!siloURL !== !!siloKey) console.warn('Set both SILO_URL and SILO_API_KEY to enable Silo. Continuing with Plex.');
+const silo = siloURL && siloKey ? createSilo({ url: siloURL, apiKey: siloKey }) : null;
+const links = silo && profileStore(process.env.RE_VIEW_DATA_DIR || 'data', TAUTULLI_URL, siloURL);
 // Only these files are public. Keep sample profiles and their artwork out of the web root.
 const files = new Map([
   ['/', 'text/html; charset=utf-8'],
   ['/cinema.css', 'text/css; charset=utf-8'],
+  ['/profiles.css', 'text/css; charset=utf-8'],
+  ['/traffic.css', 'text/css; charset=utf-8'],
+  ['/profiles.js', 'text/javascript; charset=utf-8'],
+  ['/traffic.js', 'text/javascript; charset=utf-8'],
   ['/live.js', 'text/javascript; charset=utf-8'],
   ['/card.js', 'text/javascript; charset=utf-8'],
   ['/atmosphere.js', 'text/javascript; charset=utf-8'],
@@ -213,8 +223,96 @@ const records = year => cached('records:' + (year ?? 'all'), 30 * 60e3, async ()
   };
 });
 
+function scopeOf(url) {
+  const values = url.searchParams.getAll('server');
+  if (!values.length) return silo ? 'all' : 'plex';
+  if (values.length !== 1 || !(silo ? ['all', 'plex', 'silo'] : ['plex']).includes(values[0]))
+    throw httpErr(400, 'Unknown server.');
+  return values[0];
+}
+
+const siloPeople = () => cached('silo:people', 5 * 60e3, silo.users);
+const siloHistory = year => cached('silo:history:' + year, 10 * 60e3, () => silo.history(year));
+const siloTraffic = year => cached('silo:traffic:' + year, 10 * 60e3, () => silo.bandwidth(year));
+function yearRows(rows, year) {
+  const from = yearStart(year), to = yearStart(year + 1);
+  return rows.filter(r => {
+    const start = Number(r.started || r.date);
+    return start >= from && start < to;
+  });
+}
+const unavailable = 'Silo is unavailable. Check the server address and the API key’s monitoring permission.';
+
+// Keep the raw caches independent of the mapping. A link or unlink immediately
+// affects all years, both rankings and the user's access to their own recap.
+async function dataset(year, scope, pairs) {
+  const [accounts, plexRows, other] = await Promise.all([
+    users(), scope === 'silo' ? [] : history(year),
+    scope === 'plex' ? null : Promise.all([siloPeople(), siloHistory(year)]).catch(() => null),
+  ]);
+  if (!silo) {
+    return { users: accounts, rows: plexRows,
+      profile: id => ({ user: accounts.find(u => String(u.user_id) === id) }) };
+  }
+  if (!other && scope === 'silo') throw httpErr(502, unavailable);
+  const result = combine(yearRows(plexRows, year), other?.[1] || [], accounts, other?.[0] || [], pairs, scope);
+  if (!other && scope === 'all') result.warning = 'Silo is unavailable. Showing Plex activity only.';
+  return result;
+}
+
+async function linkBody(req) {
+  // A cross-origin HTML form cannot submit application/json. There is no CORS
+  // grant for this privileged route. Reject oversized bodies before parsing.
+  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json' ||
+      req.headers['sec-fetch-site'] === 'cross-site') throw httpErr(403, 'Use the Re-View profile links page.');
+  let bytes = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > 4096) throw httpErr(413, 'Profile selection too large.');
+    chunks.push(chunk);
+  }
+  try {
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch { /* Invalid request below. */ }
+  throw httpErr(400, 'Invalid profile selection.');
+}
+
+async function profiles(req, res, url) {
+  await requireAdmin(req);
+  if (!silo) throw httpErr(404, 'Silo is not configured.');
+  const year = parseYear(url);
+  const change = req.method === 'POST' && await linkBody(req);
+  const [plex, historyRows, [people, plays]] = await Promise.all([
+    users(), history(year), Promise.all([siloPeople(), siloHistory(year)]).catch(() => { throw httpErr(502, unavailable); }),
+  ]);
+  const plexRows = yearRows(historyRows, year);
+  if (change) links.change(change, plex, people);
+  const pairs = links.read();
+  const data = combine(plexRows, plays, plex, people, pairs, 'all');
+  return {
+    plex: profileChoices(plex, plexRows, pairs.keys()),
+    silo: profileChoices(people, plays, pairs.values()),
+    links: Object.fromEntries(pairs),
+    viewers: buildLeaderboard(data.rows, year, data.users).viewers,
+  };
+}
+
+async function activity(year, scope) {
+  const view = await dataset(year, scope, links.read());
+  const board = buildLeaderboard(view.rows, year);
+  const split = board.split || emptySplit();
+  if (view.warning) split.silo = split.siloPlays = null;
+  return { warning: view.warning, activity: {
+    ...split, seconds: board.seconds, plays: board.plays, viewers: board.viewers.length, months: board.months,
+  } };
+}
+
 // --- routes ---
 const routes = {
+  'GET /api/admin/links': profiles,
+  'POST /api/admin/links': profiles,
   'POST /api/auth/pin': async (req, res) => {
     const pin = await plex('/pins?strong=true', { method: 'POST' });
     setCookie(req, res, 'rvpin', pin.id, 15 * 60); // ties the pin to this browser so nobody else can claim it
@@ -242,6 +340,7 @@ const routes = {
     return {
       id: String(user.user_id),
       isAdmin: isAdmin(user),
+      siloEnabled: !!silo,
       tmdbEnabled: artwork.enabled,
       name: user.friendly_name || user.username,
       thumb: user.user_thumb || user.thumb,
@@ -254,9 +353,16 @@ const routes = {
     const self = auth(req), target = url.searchParams.get('user') || self;
     if (target !== self) await requireAdmin(req);
     const year = parseYear(url);
-    const user = await findUser(target);
+    const scope = scopeOf(url), pairs = links?.read();
+    const [view, prior] = await Promise.all([
+      dataset(year, scope, pairs),
+      dataset(year - 1, scope, pairs).catch(e => {
+        if (scope === 'plex') throw e;
+        return null;
+      }),
+    ]);
+    const { user, profiles } = view.profile(target) || {};
     if (!user) throw httpErr(404, 'No such user');
-    const all = await users();
     // For the running year, compare with the same stretch of last year (1 Jan up to today's date), not a full year.
     const now = new Date(), samePeriod = year === now.getFullYear();
     // Count calendar days in the server's timezone without subtracting across DST changes.
@@ -266,10 +372,13 @@ const routes = {
     const lastDay = Math.min(now.getDate(), new Date(year - 1, now.getMonth() + 1, 0).getDate());
     const cutoff = new Date(year - 1, now.getMonth(), lastDay + 1) / 1000;
     const until = samePeriod ? new Date(year - 1, now.getMonth(), lastDay).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
-    const lastRows = (await history(year - 1)).filter(r => !samePeriod || (r.started || r.date) < cutoff);
+    const lastRows = !prior || prior.warning || view.warning ? [] :
+      prior.rows.filter(r => !samePeriod || (r.started || r.date) < cutoff);
     const last = buildWrapped(lastRows, target, year - 1);
     return {
-      ...buildWrapped(await history(year), target, year, all, artwork.register(self)),
+      ...(silo && { split: emptySplit(), profiles }),
+      ...buildWrapped(view.rows, target, year, view.users, artwork.register(self)),
+      warning: view.warning || (prior?.warning || !prior ? 'Last year’s comparison is unavailable.' : undefined),
       elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
       previous: last.plays ? { year: year - 1, samePeriod, until, totalSeconds: last.totalSeconds, plays: last.plays, topShow: last.shows.top[0]?.title, topMovie: last.movies.top[0]?.title } : null,
@@ -279,30 +388,38 @@ const routes = {
   'GET /api/leaderboard': async (req, res, url) => {
     const self = auth(req);
     const year = parseYear(url);
-    return buildLeaderboard(await history(year), year, await users(), artwork.register(self));
+    const view = await dataset(year, scopeOf(url), links?.read());
+    return { ...buildLeaderboard(view.rows, year, view.users, artwork.register(self)), warning: view.warning };
   },
 
   'GET /api/admin': async (req, res, url) => {
     await requireAdmin(req);
-    const year = parseYear(url), all = await users();
-    const lb = buildLeaderboard(await history(year), year, all);
+    const year = parseYear(url);
+    const { rows, users: all, warning } = await dataset(year, scopeOf(url), links?.read());
+    const lb = buildLeaderboard(rows, year, all);
     const seen = new Set(lb.viewers.map(v => v.id));
     for (const u of all) {
       if (!seen.has(String(u.user_id))) lb.viewers.push({ id: String(u.user_id), name: u.friendly_name || u.username, thumb: u.user_thumb || u.thumb, seconds: 0, plays: 0 });
     }
-    return { ...lb, totalUsers: all.length };
+    return { ...lb, totalUsers: all.length, warning };
   },
 
   'GET /api/data': async (req, res, url) => {
     auth(req);
     const years = url.searchParams.getAll('year');
     if (years.length > 1 || (years.length && !/^\d{4}$/.test(years[0]))) throw httpErr(400, 'Bad year');
-    const year = years.length ? parseYear(url) : undefined;
-    const [bw, rec] = await Promise.allSettled([
-      PLEX_URL && PLEX_TOKEN ? bandwidth() : Promise.reject(new Error("Streamed data isn't set up yet. The admin needs to add PLEX_URL and PLEX_TOKEN.")),
-      records(year),
+    const scope = scopeOf(url);
+    const year = years.length ? parseYear(url) : scope === 'plex' ? undefined : new Date().getFullYear();
+    const [bw, rec, transfer, aggregate] = await Promise.allSettled([
+      scope === 'silo' ? null : PLEX_URL && PLEX_TOKEN ? bandwidth() : Promise.reject(new Error("Streamed data isn't set up yet. The admin needs to add PLEX_URL and PLEX_TOKEN.")),
+      scope === 'silo' ? null : records(year),
+      scope === 'plex' ? null : siloTraffic(year),
+      scope === 'plex' ? null : activity(year, scope),
     ]);
-    return { year, bandwidth: bw.value || null, bandwidthError: bw.reason?.message, records: rec.value || null };
+    const result = { year, bandwidth: bw.value || null, bandwidthError: bw.reason?.message, records: rec.value || null };
+    if (scope === 'plex') return result;
+    return { ...result, silo: transfer.value || null,
+      ...(aggregate.value || { activity: null, warning: 'Watch history is unavailable. Try again later.' }) };
   },
 
   'POST /api/admin/refresh': async req => {
@@ -337,7 +454,7 @@ const routes = {
 };
 
 const send = (res, status, body) => {
-  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
   res.end(JSON.stringify(body));
 };
 
@@ -357,4 +474,4 @@ http.createServer(async (req, res) => {
     if (!e.status) console.error(e);
     if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'Something broke. Check the server logs.' });
   }
-}).listen(PORT, process.env.LISTEN_HOST, () => console.log(`Plex Re-View listening on :${PORT}`));
+}).listen(PORT, process.env.LISTEN_HOST, () => console.log(`Re-View listening on :${PORT}`));

@@ -1,7 +1,12 @@
 // Loaded only by the self-hosted app. Authentication stays in the server's HTTP-only cookies.
 const live = (() => {
-  async function api(path, method = 'GET') {
-    const response = await fetch('/api/' + path, { method, cache: 'no-store' });
+  async function api(path, method = 'GET', data) {
+    const options = { method, cache: 'no-store' };
+    if (data) {
+      options.headers = { 'Content-Type': 'application/json' };
+      options.body = JSON.stringify(data);
+    }
+    const response = await fetch('/api/' + path, options);
     const body = await response.json().catch(() => null);
     if (!response.ok) {
       const message = body?.error || response.statusText || `Request failed (${response.status})`;
@@ -17,7 +22,7 @@ const live = (() => {
       clientID: clientId,
       code,
       forwardUrl: location.origin + location.pathname,
-      'context[device][product]': 'Plex Re-View',
+      'context[device][product]': 'Re-View',
     });
     sessionStorage.setItem('rvLogin', '1');
     location.href = 'https://app.plex.tv/auth#?' + query;
@@ -46,9 +51,12 @@ const live = (() => {
     }
   }
 
-  async function load(page, year, user) {
-    if (page === 'data') return api(year == null ? 'data' : 'data?' + new URLSearchParams({year}));
-    const params = new URLSearchParams({ year });
+  async function load(page, year, user, server) {
+    const params = new URLSearchParams();
+    if (year != null) params.set('year', year);
+    if (page === 'links') return api('admin/links?' + params);
+    if (server) params.set('server', server);
+    if (page === 'data') return api(params.size ? 'data?' + params : 'data');
     if (page === 'leaderboard' || page === 'admin') return api(`${page}?${params}`);
     if (page === 'user') params.set('user', user);
     else if (page !== 'home') throw new Error('Unknown Re-View page.');
@@ -57,6 +65,7 @@ const live = (() => {
 
   return {
     connect, signIn, load,
+    setLink: (year, change) => api('admin/links?' + new URLSearchParams({year}), 'POST', change),
     signOut: () => api('logout', 'POST'),
     refresh: () => api('admin/refresh', 'POST'),
   };
