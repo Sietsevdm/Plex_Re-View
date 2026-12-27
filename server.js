@@ -18,7 +18,8 @@ if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
 const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET not set: everyone gets logged out on restart');
 const CLIENT_ID = 'plex-re-view-' + crypto.createHash('sha256').update('client' + SECRET).digest('hex').slice(0, 16);
-const PLEX_HEADERS = { Accept: 'application/json', 'X-Plex-Product': 'Re-View', 'X-Plex-Client-Identifier': CLIENT_ID };
+const PLEX_HEADERS = { Accept: 'application/json', 'X-Plex-Product': 'Re-View', 'X-Plex-Client-Identifier': CLIENT_ID,
+  'X-Plex-Platform':'Web', 'X-Plex-Version':'1.0' };
 const siloURL = process.env.SILO_URL?.trim(), siloKey = process.env.SILO_API_KEY?.trim();
 if (!!siloURL !== !!siloKey) console.warn('Set both SILO_URL and SILO_API_KEY to enable Silo. Continuing with Plex.');
 const silo = siloURL && siloKey ? createSilo({ url: siloURL, apiKey: siloKey }) : null;
@@ -547,19 +548,32 @@ const plexAttempts = new Map();
 function cancelPlex(req) {
   plexAttempts.delete(getCookie(req, 'rvpin'));
 }
+// A Plex viewer may need a fresh server token after a restart. This flow
+// cannot change the viewer, create a link or replace an approved Silo session.
+function plexLibraryState(req, expected) {
+  const viewer = auth(req);
+  if (!watchpath.url || !PLEX_URL || viewer.provider !== 'plex')
+    throw httpErr(403, 'Plex library verification is unavailable.');
+  const pair = ownPair(viewer, links?.read());
+  if (expected !== linkToken(req, viewer, pair))
+    throw httpErr(409, 'Your sign-in changed. Please refresh Re-View.');
+  return viewer;
+}
 async function startPlex(req, res, url) {
   const linking = url.pathname === '/api/link/plex/start';
-  const body = await accountAction(req, url, linking ? ['linkToken'] : []);
+  const library = url.pathname === '/api/library/plex/start';
+  const body = await accountAction(req, url, linking || library ? ['linkToken'] : []);
   if (linking) linkState(req, 'silo', body.linkToken);
+  if (library) plexLibraryState(req, body.linkToken);
   cancelPlex(req);
   for (const [k, p] of plexAttempts) if (p.until <= Date.now()) plexAttempts.delete(k);
   if (plexAttempts.size >= 512) throw httpErr(429, 'Too many sign-ins in progress. Try again later.');
   const pin = await plex('/pins?strong=true', { method: 'POST' });
   if (!/^\d+$/.test(String(pin?.id)) || !pin.code) throw httpErr(502, 'Invalid sign-in response from Plex.');
   const key = crypto.randomBytes(32).toString('base64url');
-  plexAttempts.set(key, { id: pin.id, token: body.linkToken, until: Date.now() + 900000 });
+  plexAttempts.set(key, { id: pin.id, token: body.linkToken, library, until: Date.now() + 900000 });
   setCookie(req, res, 'rvpin', key, 15 * 60);
-  return { code: pin.code, clientId: CLIENT_ID, ...(linking && { flowId: flowId(key) }) };
+  return { code: pin.code, clientId: CLIENT_ID, ...((linking || library) && { flowId: flowId(key) }) };
 }
 async function checkPlex(req, res, url) {
   const body = await accountAction(req, url, ['link', 'flowId']);
@@ -569,7 +583,8 @@ async function checkPlex(req, res, url) {
   checkFlow(key, body);
   if (!!body.link !== !!attempt.token || attempt.busy)
     throw httpErr(409, 'Sign-in changed. Please start again.');
-  if (body.link) linkState(req, 'silo', attempt.token);
+  if (attempt.library) plexLibraryState(req, attempt.token);
+  else if (body.link) linkState(req, 'silo', attempt.token);
   attempt.busy = true;
   try {
     const pin = await plex(`/pins/${attempt.id}`);
@@ -584,6 +599,12 @@ async function checkPlex(req, res, url) {
       if (watchpath.url && PLEX_URL)
         libraries.attach(cookie, id, plexAccess(PLEX_URL, PLEX_HEADERS, pin.authToken), secondary);
     };
+    if (attempt.library) {
+      if (plexLibraryState(req, attempt.token).id !== id)
+        throw httpErr(409, 'Reconnect the same Plex account you used to sign in to Re-View.');
+      grant(getCookie(req, 'rv', true), false);
+      return { ok:true, reconnected:true };
+    }
     if (body.link) {
       const { viewer, pair } = linkState(req, 'silo', attempt.token);
       if (pair && pair[0] !== id)
@@ -608,6 +629,7 @@ async function checkPlex(req, res, url) {
 const routes = {
   'POST /api/link/silo/start': signInSilo,
   'POST /api/link/plex/start': startPlex,
+  'POST /api/library/plex/start': startPlex,
   'POST /api/link/unlink': unlink,
   'POST /api/settings': saveSettings,
   'POST /api/auth/silo/start': signInSilo,
@@ -636,12 +658,14 @@ const routes = {
     ]);
     if (revision !== linkVersions.get(viewer.id)) throw httpErr(409, 'Your account link changed. Please refresh.');
     const y = new Date().getFullYear();
+    const reconnectPlex = !!(watchpath.url && PLEX_URL && viewer.provider === 'plex');
     return {
       id: String(user.user_id),
       provider: viewer.provider,
       linked: !!pair,
       ...(pair && watchpath.url && siloLogin && (viewer.provider === 'plex' || PLEX_URL) && { reconnectLibrary:true }),
-      ...((siloLogin || pair) && { linkToken: linkToken(req, viewer, pair) }),
+      ...(reconnectPlex && { reconnectPlex:true }),
+      ...((siloLogin || pair || reconnectPlex) && { linkToken: linkToken(req, viewer, pair) }),
       isAdmin: viewer.provider === 'plex' && isAdmin(user),
       siloLoginEnabled: !!siloLogin,
       siloEnabled: !!silo,

@@ -585,6 +585,7 @@
     const reconnect=linked&&account.reconnectLibrary&&!confirm;
     const controls=confirm?button('unlink','Unlink accounts','','action primary')+button('unlink-back','Cancel'):
       linked?button('home','View my Re-View','play','action primary')+
+        (account.reconnectPlex?button('reconnect-plex','Reconnect Plex','external'):'')+
         (reconnect?button('link-start','Reconnect '+to,'external'):'')+button('unlink-confirm','Unlink accounts'):
       button('link-start','Sign in with '+to,'external','action primary')+button('home','Cancel');
     root.innerHTML=loginShell(`${kicker('Your accounts')}${big(heading)}
@@ -593,7 +594,7 @@
         ${icon('link')}<span class="source-name"><i class="source-dot ${to.toLowerCase()}"></i>${to}</span>
       </div>
       <p>${detail}</p><small class="link-note">${permissions}</small>
-      ${reconnect?`<small class="link-note">To check watched titles, reconnect the same ${to} ${to==='Silo'?'profile':'account'}. Your link stays in place.</small>`:''}
+      ${reconnect?'<small class="link-note">Use the same account or profile to refresh library access. Your link stays in place.</small>':''}
       ${error?`<small role="alert">${esc(error)}</small>`:''}
       <div class="cluster">${controls}</div>`,'device-login link-account');
     top();
@@ -1469,7 +1470,7 @@
       $('#settings-title')?.focus({preventScroll:true});
       return;
     }
-    state.accountNotice=reconnected&&account.linked?'Account verified for franchise progress.':
+    state.accountNotice=linkError?esc(linkError):reconnected?'Account verified for franchise progress.':
       linked&&account.linked?'Plex and Silo linked. Your recap now includes both.':
       unlinked&&!account.linked?'Accounts unlinked. Your recaps are separate again.':'';
     const [page] = location.hash.slice(1).split('/');
@@ -1646,6 +1647,15 @@
     if(!t||t.disabled) return;
     const {cmd,value}=t.dataset;
     if(cmd==='refresh-guide') return loadGuide(true);
+    if(cmd==='reconnect-plex'&&!demo&&account?.reconnectPlex&&account.linkToken){
+      const id=requestId;
+      t.disabled=true;
+      try { await live.reconnectPlex(account.linkToken); }
+      catch(error){
+        if(id===requestId) return route({linkError:error.message});
+      }
+      return;
+    }
     if(cmd==='peek'){quickView(t,Number(value));remember();return}
     if(cmd==='unpeek'){dismissPeek(true);remember();return}
     if(cmd==='switchfeature'){

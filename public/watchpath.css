@@ -10,6 +10,8 @@
   & p{margin-top:6px;font-size:13px}
   & summary{color:var(--soft);font-size:13px;padding:12px 0}
   & summary:hover,& .textlink:hover{color:var(--paper)}
+  & .wp-unknown{margin-top:12px;border-top:1px solid var(--line)}
+  & .wp-unknown p{margin:0 0 14px}
   & .wp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
   & .wp-card{
     position:relative;display:flex;align-items:center;gap:16px;min-width:0;overflow:hidden;

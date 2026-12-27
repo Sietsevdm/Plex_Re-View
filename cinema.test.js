@@ -494,6 +494,20 @@ test('a failed Plex callback retains a signed-in Silo viewer and successfully li
   assert.doesNotMatch(success.html(),/data-cmd="admin"/);
 });
 
+test('a linked Plex viewer can renew either library separately from Manage link',async()=>{
+  const session={...plexSession,linked:true,reconnectLibrary:true,reconnectPlex:true};
+  const calls=[];
+  const app=await loginPage({
+    connect:async()=>session,
+    reconnectPlex:async token=>{calls.push(token);},
+  });
+  await app.navigate('#accounts');
+  assert.match(app.html(),/Reconnect Plex/);
+  assert.match(app.html(),/Reconnect Silo/);
+  await app.click('reconnect-plex');
+  assert.deepEqual(calls,[session.linkToken]);
+});
+
 test('linked viewers can reconnect the same library without unlinking or changing the primary login',async()=>{
   const session={...plexSession,linked:true,reconnectLibrary:true};
   const app=await loginPage({

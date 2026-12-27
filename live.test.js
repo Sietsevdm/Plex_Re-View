@@ -128,6 +128,18 @@ test('Plex linking binds the callback to its originating tab and always reloads 
   assert.deepEqual(bodies,[{linkToken},{link:true,flowId:'plex-flow'},{link:true,flowId:'plex-flow'}]);
 });
 
+test('reconnecting the primary Plex library uses a bound approval and preserves the existing login',async()=>{
+  const viewer={id:'2',provider:'plex',linked:true};
+  const replies=[{clientId:'client',code:'temporary',flowId:'library-flow'}, {ok:true,reconnected:true}, viewer];
+  const {live,storage,location,calls}=browser(()=>Response.json(replies.shift()));
+  await live.reconnectPlex('own-session');
+  assert.doesNotMatch(location.href,/own-session|library-flow/);
+  assert.equal(storage.get('rvLogin'),'link:library-flow');
+  location.hash='';
+  assert.deepEqual({...await live.connect()},{...viewer,reconnected:true});
+  assert.deepEqual(calls,['POST /api/library/plex/start','POST /api/auth/check','GET /api/me']);
+});
+
 test('returning from a failed or abandoned Plex link never starts a regular Plex sign-in', async () => {
   const viewer={id:'silo:22:house',provider:'silo',linked:false};
   for(const hash of ['','#accounts']){

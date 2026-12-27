@@ -23,9 +23,9 @@ const live = (() => {
     return body;
   }
 
-  async function plexLogin(link, linkToken, signal) {
+  async function plexLogin(link, linkToken, signal, library = false) {
     const { clientId, code, flowId } = link
-      ? await api('link/plex/start', 'POST', { linkToken }, signal)
+      ? await api(library ? 'library/plex/start' : 'link/plex/start', 'POST', { linkToken }, signal)
       : await api('auth/pin', 'POST', {});
     if (signal?.aborted) return;
     if (link && (typeof flowId !== 'string' || !flowId)) throw new Error('Start a new Plex link request.');
@@ -33,7 +33,7 @@ const live = (() => {
       clientID: clientId,
       code,
       forwardUrl: location.origin + location.pathname,
-      'context[device][product]': link ? 'Re-View (link to Silo)' : 'Re-View',
+      'context[device][product]': library ? 'Re-View (Plex library)' : link ? 'Re-View (link to Silo)' : 'Re-View',
     });
     sessionStorage.setItem('rvLogin', link ? 'link:' + flowId : '1');
     location.href = 'https://app.plex.tv/auth#?' + query;
@@ -47,7 +47,7 @@ const live = (() => {
       for (let attempt = 0; attempt < 40; attempt++) {
         const result = await api('auth/check', 'POST', approval(flowId));
         if (result.ok) {
-          if (flowId && !result.linked) throw new Error('Plex could not verify the account link.');
+          if (flowId && !result.linked && !result.reconnected) throw new Error('Plex could not verify the account link.');
           return result;
         }
         await new Promise(resolve => setTimeout(resolve, 1500));
@@ -100,6 +100,7 @@ const live = (() => {
     get siloEnabled() { return siloEnabled; },
     startSilo: signal => api('auth/silo/start', 'POST', {}, signal),
     linkPlex: (linkToken, signal) => plexLogin(true, linkToken, signal),
+    reconnectPlex: (linkToken, signal) => plexLogin(true, linkToken, signal, true),
     linkSilo: (linkToken, signal) => api('link/silo/start', 'POST', { linkToken }, signal),
     unlink: linkToken => api('link/unlink', 'POST', { linkToken }),
     saveSettings: data => api('settings', 'POST', data),

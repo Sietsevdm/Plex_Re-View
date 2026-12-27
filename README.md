@@ -329,18 +329,18 @@ To separate your recaps, open the account menu, choose **Manage link → Unlink 
 2. Set `PLEX_URL` to the Plex server shared with your viewers. For Silo, use the existing server configuration and enable [Silo sign-in](#silo-sign-in). No extra permissions are needed on the Silo monitoring key.
 3. Pull and redeploy. Sign in to **Re-View** and [link your accounts](#link-your-accounts) if you use both servers. Open **My Re-View** and look for **Watched status from Plex + Silo** or the name of your single library. **Refresh progress** rechecks the libraries. Selecting a franchise opens its Watchpath guide.
 
-**Upgrading from personal sync?** Remove `WATCHPATH_SYNC_SECRET` from both stacks and redeploy both apps. Keep `WATCHPATH_URL` in Re-View. Existing verified links stay in place. Sign out and back in to Re-View once to authorize direct reads. For an existing link, use **Manage link → Reconnect Silo** or **Reconnect Plex** to verify the other account in this session. You don’t need to unlink, change your Watchpath settings or run a Watchpath scan.
+**Upgrading from personal sync?** Remove `WATCHPATH_SYNC_SECRET` from both stacks and redeploy both apps. Keep `WATCHPATH_URL` in Re-View. Existing verified links stay in place. If a Plex session was restored, choose **Reconnect Plex** on the shelf to restore library access without signing out. Under **Manage link**, reconnect the same Silo profile or Plex account as needed. You don’t need to unlink, change your Watchpath settings or run a Watchpath scan.
 
 #### How progress works
 
 - **Unfinished franchises** counts movies and seasons in release order across all years and both verified accounts. Your selected year sets the order of the franchises. A movie finished in 2024 counts in your 2026 recap.
-- **Watched status** includes imported or manually marked titles even without a recorded play. A watched copy on either server counts. Re-View combines distinct episodes across providers. Watched flags never add fictional plays or hours to your recap.
-- **Playback history** fills in titles or episodes missing from a library and sources you haven't authorized. A recorded play needs at least 90% progress. History alone must cover the catalog’s expected episode count. **No finish recorded** means the available data couldn’t confirm completion.
+- **Watched status** includes imported or manually marked titles even without a recorded play. A watched copy on either server counts. Re-View combines distinct episodes across providers and checks the available episodes in each fully scanned season, even if an unrelated library request failed. Watched flags never add fictional plays or hours to your recap.
+- **Playback history** fills in titles or episodes missing from a library and sources you haven't authorized. A recorded play needs at least 90% progress. History alone must cover the catalog’s expected episode count. If all the gaps are missing records, the franchise appears under **Unconfirmed progress**. **Unfinished franchises** requires an available movie or episode that the libraries show as unwatched.
 - **Your next adventure** suggests up to three franchises, skipping ones you’ve started or finished. If playback history is incomplete, suggestions pause until it loads.
 
 Re-View only fetches the public `catalog.json` from Watchpath. No viewer information, tokens or progress are sent to Watchpath. Opening a guide passes the franchise ID. Library checks are read-only and run separately from the recap. The public catalog is cached for six hours. Matches for the signed-in session and lifetime history are cached in memory for five minutes. Each history lookup has a 15-second limit and a 50,000-record cap.
 
-Re-View exchanges a Plex sign-in for access to the matching server and checks Silo with the approved profile. Library credentials stay in server memory and expire with the session or on restart. Silo access lasts at most 12 hours. Signing out clears access for that session. Unlinking also ends secondary access. If library access expires or you switch devices, Re-View still combines linked playback histories. Sign back in for the primary library or use **Manage link** to reconnect the same secondary account.
+Re-View exchanges a Plex sign-in for access to the matching server and checks Silo with the approved profile. Library credentials stay in server memory and expire with the session or on restart. Silo access lasts at most 12 hours. Signing out clears access for that session. Unlinking also ends secondary access. If library access expires or you switch devices, Re-View still combines linked playback histories. Choose **Reconnect Plex** to renew Plex access in place. If you signed in with Silo, use **Manage link** for Plex and sign in again if the primary Silo session has expired.
 
 ### Artwork for everyone
 
@@ -460,7 +460,7 @@ Good to know:
 | Cannot save links or account settings | Check that the Node user can write to the `review-data` volume. |
 | Watchpath catalog unavailable | Check that the Re-View container can read `<WATCHPATH_URL>/catalog.json` directly, without a redirect or login page. Re-View keeps the last working catalog in memory and retries on a recap request after a minute. |
 | Franchise links open an internal hostname | Set `WATCHPATH_PUBLIC_URL` to the Watchpath address viewers can open and redeploy. |
-| Progress shows a history estimate | Confirm the viewer has access to the configured library. Sign back in to Re-View and, for linked accounts, use **Manage link** to reconnect the second provider. Choose **Refresh progress** to retry a temporary outage. |
+| Progress shows a history estimate | Use **Reconnect Plex** to renew the current account without losing the Silo session. If Plex does not list the configured server, check that the viewer can access the server at `PLEX_URL`. Use **Refresh progress** to retry incomplete reads. |
 
 ## ❓ FAQ
 

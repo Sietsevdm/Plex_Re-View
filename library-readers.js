@@ -35,7 +35,7 @@ function flags(item, plex, tv) {
   const state = tv ? item.user_data : item.user_state;
   // Silo omits movie user_state without a profile. Do not interpret that
   // response as an explicit unwatched flag and erase a history completion.
-  if (!plex && !tv && typeof state?.played !== 'boolean') throw invalid();
+  if (!plex && (!tv || state != null) && typeof state?.played !== 'boolean') throw invalid();
   const played = plex ? item.viewCount > 0 : state?.played === true;
   const resume = plex ? item.viewOffset : state?.position_seconds ?? item.position_seconds;
   return { played, started: played || resume > 0 || (!plex && state?.is_in_progress === true) };
@@ -49,9 +49,15 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
 
   // Use one pool for listing pages and episode reads. New catalog pages go
   // first so a long show cannot stall discovery of unrelated films.
-  function schedule(path, visit, priority = false) {
+  function schedule(path, visit, priority = false, unsupported) {
     if (++requests > maxRequests || signal?.aborted) { partial = true; return; }
-    const task = async () => visit(await get(path));
+    const task = async () => {
+      try { visit(await get(path)); }
+      catch (error) {
+        if (unsupported && [400, 422].includes(error.code)) return unsupported();
+        throw error;
+      }
+    };
     if (priority) jobs.unshift(task);
     else jobs.push(task);
   }
@@ -61,8 +67,17 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
     if (prior) {
       prior.played ||= row.played;
       prior.started ||= row.started;
-    } else if (records.size < maxRows) records.set(key, row);
-    else partial = true;
+      return prior;
+    }
+    if (records.size >= maxRows) throw invalid();
+    records.set(key, row);
+    return row;
+  }
+
+  // Only a fully traversed series (Plex) or season (Silo) can establish
+  // which episodes actually exist, independent of other libraries or pages.
+  function complete(rows) {
+    for (const row of rows) row.seasonComplete = true;
   }
 
   function discover(item, tv) {
@@ -78,7 +93,7 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
     shows.add(id);
     const wanted = new Set(matches.filter(number));
 
-    function episode(item, season) {
+    function episode(item, season, rows) {
       if (!number(season)) throw invalid();
       if (!wanted.has(season)) return;
       const start = plex ? item.index : item.episode_number;
@@ -86,17 +101,19 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
       if (!number(start) || !start || !number(end) || end < start || end - start >= 500) throw invalid();
       const status = flags(item, plex, true);
       for (let n = start; n <= end; n++) {
-        add('episode/' + id + '/' + season + '/' + n,
-          { ...row, parent_media_index:season, media_index:n, ...status });
+        const key = 'episode/' + id + '/' + season + '/' + n;
+        rows.add(add(key, { ...row, parent_media_index:season, media_index:n, ...status }));
       }
     }
 
     if (plex) {
-      plexPages('/library/metadata/' + id + '/allLeaves', e => episode(e, e.parentIndex));
+      const rows = new Set();
+      plexPages('/library/metadata/' + id + '/allLeaves', e => episode(e, e.parentIndex, rows), () => complete(rows));
     } else {
       const path = '/catalog/series/' + id + '/seasons';
       schedule(path, list => {
         if (!Array.isArray(list?.items)) throw invalid();
+        if (list.page?.has_more) partial = true;
         const scheduled = new Set();
         for (const { season_number:season } of list.items) {
           if (!number(season)) { partial = true; continue; }
@@ -106,54 +123,74 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
           // Its rollup count alone cannot identify the watched episodes.
           schedule(path + '/' + season + '/episodes', page => {
             if (!Array.isArray(page?.items)) throw invalid();
+            const rows = new Set();
+            let valid = !page.page?.has_more;
             for (const e of page.items) {
-              if (e.season_number != null && e.season_number !== season) { partial = true; continue; }
-              try { episode(e, season); } catch { partial = true; }
+              if (e?.season_number != null && e.season_number !== season) { valid = false; continue; }
+              try { episode(e, season, rows); } catch { valid = false; }
             }
+            if (valid) complete(rows);
+            else partial = true;
           });
         }
       });
     }
   }
 
-  function plexPages(path, visit, priority = false, offset = 0, previous, knownTotal) {
-    const query = new URLSearchParams({
-      includeGuids:1, 'X-Plex-Container-Start':offset, 'X-Plex-Container-Size':pageSize,
-    });
-    schedule(path + '?' + query, data => {
-      const page = data?.MediaContainer;
-      const items = page?.Metadata ?? (page?.size === 0 ? [] : null);
-      if (!Array.isArray(items) || items.length > pageSize ||
-          (page.offset != null && page.offset !== offset)) throw invalid();
-      const first = items[0]?.ratingKey;
-      if (first != null && previous === first) throw invalid();
-      const next = offset + items.length;
-      const total = page.totalSize ?? knownTotal ?? (page.size > items.length ? page.size : null);
-      if (total != null && (!number(total) || total < next || (!items.length && total > next))) throw invalid();
-      if (total == null ? items.length === pageSize : next < total)
-        plexPages(path, visit, priority, next, first, total);
-      for (const item of items) {
-        try { visit(item); } catch { partial = true; }
-      }
-    }, priority);
+  function plexPages(path, visit, finish) {
+    let valid = true, offset = 0, previous, total;
+    function nextPage() {
+      const query = new URLSearchParams({
+        includeGuids:1, 'X-Plex-Container-Start':offset, 'X-Plex-Container-Size':pageSize,
+      });
+      schedule(path + '?' + query, data => {
+        const page = data?.MediaContainer;
+        const items = page?.Metadata ?? (page?.size === 0 ? [] : null);
+        if (!Array.isArray(items) || items.length > pageSize ||
+            (page.offset != null && page.offset !== offset)) throw invalid();
+        const first = items[0]?.ratingKey;
+        if (first != null && previous === first) throw invalid();
+        previous = first;
+        offset += items.length;
+        if (total != null && page.totalSize != null && total !== page.totalSize) throw invalid();
+        total ??= page.totalSize ?? (page.size > items.length ? page.size : null);
+        if (total != null && (!number(total) || total < offset || (!items.length && total > offset))) throw invalid();
+        for (const item of items) {
+          try { visit(item); } catch { partial = true; valid = false; }
+        }
+        if (total == null ? items.length === pageSize : offset < total) nextPage();
+        else if (valid) finish?.();
+      }, !finish);
+    }
+    nextPage();
   }
 
-  const cursors = new Set();
-  function siloPages(cursor) {
-    const query = new URLSearchParams({ type:'video', limit:pageSize });
+  // Start series immediately: on large libraries a single mixed cursor can
+  // spend the whole deadline paging through movies. Older servers may reject
+  // or ignore a scope, in which case switch once to the mixed listing.
+  let mixed = false;
+  function useMixed() {
+    if (mixed) return;
+    mixed = true;
+    siloPages('video');
+  }
+  function siloPages(type, cursor, seen = new Set()) {
+    const query = new URLSearchParams({ type, limit:pageSize });
     if (cursor) query.set('cursor', cursor);
     schedule('/catalog?' + query, data => {
+      if (mixed && type !== 'video') return;
       if (!Array.isArray(data?.items) || data.items.length > pageSize) throw invalid();
+      if (type !== 'video' && data.items.some(item => item?.type !== type)) return useMixed();
       if (data.page?.has_more) {
         const next = data.page.next_cursor;
-        if (typeof next !== 'string' || !next || !data.items.length || cursors.has(next)) partial = true;
-        else { cursors.add(next); siloPages(next); }
+        if (typeof next !== 'string' || !next || !data.items.length || seen.has(next)) partial = true;
+        else { seen.add(next); siloPages(type, next, seen); }
       }
       for (const item of data.items) {
         if (item?.type !== 'movie' && item?.type !== 'series') continue;
         try { discover(item, item.type === 'series'); } catch { partial = true; }
       }
-    }, true);
+    }, true, type === 'video' ? undefined : useMixed);
   }
 
   if (plex) {
@@ -163,10 +200,13 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
       for (const section of sections) {
         if (section.type !== 'movie' && section.type !== 'show') continue;
         plexPages('/library/sections/' + segment(section.key) + '/all',
-          item => discover(item, section.type === 'show'), true);
+          item => discover(item, section.type === 'show'));
       }
     });
-  } else siloPages();
+  } else {
+    siloPages('movie');
+    siloPages('series');
+  }
 
   // Jobs may add more jobs. Let other sections finish if any single call
   // fails and keep upstream errors (which may contain private URLs) local.

@@ -82,7 +82,7 @@ test('a session cannot reuse grants through expiry, unlink or logout, including 
   t.mock.method(Date,'now',()=>at);
   const store=librarySessions(), catalog={index:new Map()};
   const key='session.200000000.signature', id='silo:42:kids';
-  const reader={open:async()=>async()=>{scans++;return {items:[]};}};
+  const reader={open:async()=>{scans++;return async()=>({items:[]});}};
   const read=()=>store.read(key,[id],catalog,false);
   store.attach(key,id,reader,true);
   const initial=await read();

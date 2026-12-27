@@ -109,7 +109,7 @@ async function setup(t, { offline = false, login = true, guide = false } = {}) {
         assert.equal(options.redirect,'error');
         assert.equal(options.headers.Authorization,'Bearer private-test-user');
         assert.ok(options.headers['X-Profile-Id']);
-        return Response.json({items:upstream.videos,page:{has_more:false}});
+        return Response.json({items:upstream.videos.filter(v=>v.type===q.get('type')),page:{has_more:false}});
       }
       if (offline) return new Response('private-test-token', { status: 403 });
       assert.equal(options.headers.Authorization, 'Bearer private-test-token');
@@ -723,7 +723,8 @@ test('only the public catalog goes to Watchpath and verified viewer grants suppl
   assert.equal(upstream.requests.length,0);
   const local = await a(guidePath,request);
   assert.deepEqual(local.sources,{plex:'library'});
-  assert.equal(local.unfinished[0].finished,1);
+  assert.equal(local.unconfirmed[0].finished,1);
+  assert.deepEqual(local.unfinished,[]);
   assert.equal((await b(guidePath,await guideRequest(b))).unfinished[0].finished,0);
   assert.equal(upstream.requests.at(-1).headers['X-Profile-Id'],'default');
   assert.equal(upstream.requests.at(-1).headers['X-Profile-Token'],undefined);
@@ -734,7 +735,8 @@ test('only the public catalog goes to Watchpath and verified viewer grants suppl
   for (const scope of ['plex','silo','all']) {
     const result=await a(guidePath,{...await guideRequest(a,scope),refresh:true});
     assert.deepEqual(result.sources,{plex:'library',silo:'library'});
-    assert.deepEqual(result.unfinished.map(item=>item.gap),['Return']);
+    assert.deepEqual(result.unconfirmed.map(item=>item.gap),['Return']);
+    assert.deepEqual(result.unfinished,[]);
     assert.deepEqual(result.suggestions,[]);
     assert.doesNotMatch(JSON.stringify(result),/silo:37|[a-f0-9]{64}/);
   }
@@ -791,13 +793,47 @@ test('missing Plex server access and restarts keep recaps available without borr
   const a=client();
   await a.plex();
   const result=await a(guidePath,await guideRequest(a));
-  assert.notEqual(result.sources.plex,'library');
+  assert.equal(result.sources.plex,'server');
   assert.equal(upstream.requests.length,0);
   upstream.noServer=false;
   await a.plex(2,{offer:false});
   assert.equal((await a(guidePath,await guideRequest(a))).sources.plex,'library');
   await restart();
   assert.equal((await a(guidePath,await guideRequest(a))).sources.plex,'signin');
+});
+
+test('Plex can reconnect in place after restart without losing Silo access or changing identity',async t=>{
+  const {client,upstream,restart}=await setup(t,{guide:true});
+  const a=client(), b=client();
+  await a.plex();
+  await a(poll,await a.start(linkSilo));
+  await restart();
+  await a(poll,await a.start(linkSilo));
+  const original=a.jar.get('rv');
+  const guide=async()=>a(guidePath,await guideRequest(a));
+  assert.deepEqual((await guide()).sources,{plex:'signin',silo:'library'});
+  const path='/api/library/plex/start';
+  assert.ok((await a(me)).reconnectPlex);
+  await b(path,await a.proof(),401);
+  await b.silo({offer:false});
+  await b(path,await b.proof(),403);
+  await a(path,{linkToken:'stale'},409);
+  const wrong=await a.start(path);
+  upstream.plex=1;
+  await a(check,wrong,409);
+  assert.equal((await a(me)).isAdmin,false);
+  assert.deepEqual((await guide()).sources,{plex:'signin',silo:'library'});
+  upstream.plex=2;
+  const valid=await a.start(path);
+  await a(check,{},409);
+  assert.deepEqual(await a(check,valid),{ok:true,reconnected:true});
+  await a(check,valid,410);
+  assert.equal(a.jar.get('rv'),original);
+  assert.deepEqual((await guide()).sources,{plex:'library',silo:'library'});
+  assert.equal(upstream.logouts,undefined);
+  const stale=await a.start(path);
+  await b(unlink,await b.proof());
+  await a(check,stale,409);
 });
 
 for (const action of ['unlink','logout']) test(action+' during a library scan discards in-flight progress', async t => {
