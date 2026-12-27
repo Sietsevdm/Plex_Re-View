@@ -13,6 +13,12 @@ function segment(value) {
   return encodeURIComponent(value);
 }
 
+function contentGuid(item, tv) {
+  const ref = /^(movie|series)-(tmdb|imdb|tvdb)-(tt\d+|\d+)$/.exec(item.content_id);
+  if (ref && (ref[1] === 'series') === tv && (ref[2] === 'imdb') === ref[3].startsWith('tt'))
+    return ref[2] + '://' + ref[3];
+}
+
 function metadata(item, tv, plex) {
   const title = typeof item.title === 'string' ? item.title : '';
   const year = Number(item.year) || undefined;
@@ -22,9 +28,8 @@ function metadata(item, tv, plex) {
   // Silo also embeds an external ID in some content IDs, even when the
   // listing omits external fields. A bare local ID is never a TMDB ID.
   if (!plex && !guids.length) {
-    const ref = /^(movie|series)-(tmdb|imdb|tvdb)-(tt\d+|\d+)$/.exec(item.content_id);
-    if (ref && (ref[1] === 'series') === tv && (ref[2] === 'imdb') === ref[3].startsWith('tt'))
-      guids.push(ref[2] + '://' + ref[3]);
+    const ref = contentGuid(item, tv);
+    if (ref) guids.push(ref);
   }
   return tv
     ? { media_type:'episode', grandparent_title:title, grandparent_year:year, grandparent_guids:guids }
@@ -41,11 +46,37 @@ function flags(item, plex, tv) {
   return { played, started: played || resume > 0 || (!plex && state?.is_in_progress === true) };
 }
 
+// Catalog-level evidence is enough to exclude a recommendation. It cannot
+// establish which episodes were finished, or even that an entire film was.
+const positive = value => (typeof value === 'number' || typeof value === 'string') &&
+  Number.isFinite(Number(value)) && Number(value) > 0;
+function seenInListing(item, plex, tv) {
+  if (plex) return positive(item.viewCount) || positive(item.viewOffset) || (tv && positive(item.viewedLeafCount));
+  return positive(item.position_seconds) || [item.user_state, item.user_data].some(state =>
+    state?.played === true || state?.is_in_progress === true || positive(state?.position_seconds));
+}
+
 export async function readLibrary(provider, get, seasonsFor, signal) {
   const plex = provider === 'plex';
   if (!plex && provider !== 'silo') throw new Error('Unknown library');
-  const records = new Map(), shows = new Set(), jobs = [];
-  let partial = false, requests = 0;
+  const records = new Map(), shows = new Set(), jobs = [], seenTitles = new Map();
+  let partial = false, requests = 0, seenPartial = false;
+
+  function remember(row, item, tv) {
+    if (seenPartial) return;
+    const field = tv ? 'grandparent_guids' : 'guids';
+    const guids = row[field].map(id => id.split('?')[0]).filter(id =>
+      /^(?:com\.plexapp\.agents\.)?(?:themoviedb|thetvdb|tmdb|tvdb|imdb|plex):\/\/[\w/-]+$/i.test(id));
+    // Keep an embedded TMDB ID even when the listing provides only IMDb.
+    const ref = !plex && contentGuid(item, tv);
+    if (ref && !guids.some(id => id.split(':')[0] === ref.split(':')[0])) guids.push(ref);
+    if (!guids.length && !(row.title || row.grandparent_title)?.trim()) return;
+    const identity = { ...row, [field]:guids };
+    const key = JSON.stringify(identity);
+    if (seenTitles.has(key)) return;
+    if (seenTitles.size >= maxRows) { seenPartial = true; return; }
+    seenTitles.set(key, identity);
+  }
 
   // Use one pool for listing pages and episode reads. New catalog pages go
   // first so a long show cannot stall discovery of unrelated films.
@@ -82,6 +113,9 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
 
   function discover(item, tv) {
     const row = metadata(item, tv, plex);
+    // Include non-franchise titles, without scheduling any extra reads.
+    let started = seenInListing(item, plex, tv);
+    if (started) remember(row, item, tv);
     const matches = seasonsFor(row);
     if (!matches.length) return;
     const id = segment(plex ? item.ratingKey : item.content_id);
@@ -92,9 +126,13 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
     if (shows.has(id)) return;
     shows.add(id);
     const wanted = new Set(matches.filter(number));
+    const show = item;
 
     function episode(item, season, rows) {
       if (!number(season)) throw invalid();
+      // Plex's existing allLeaves request may supply evidence from a season
+      // outside the franchise. Never schedule a season just for this check.
+      if (!started && seenInListing(item, plex, false)) { remember(row, show, true); started = true; }
       if (!wanted.has(season)) return;
       const start = plex ? item.index : item.episode_number;
       const end = (plex ? item.indexEnd : item.episode_number_end) || start;
@@ -221,5 +259,6 @@ export async function readLibrary(provider, get, seasonsFor, signal) {
     }
     pump();
   });
-  return { rows:[...records.values()], partial:partial || !!signal?.aborted };
+  return { rows:[...records.values()], partial:partial || !!signal?.aborted,
+    ...(seenTitles.size && { seen:[...seenTitles.values()] }), ...(seenPartial && { seenPartial }) };
 }

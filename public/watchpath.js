@@ -47,15 +47,17 @@ window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
   if (sources.plex==='server') details.push('Plex didn’t list the configured server for your account. Check server access before reconnecting.');
   if (sources.plex==='signin') details.push('Reconnect Plex to check watched titles.');
   if (sources.silo==='signin') details.push(reconnect?'Reconnect Silo to check watched titles.':'Sign in again with Silo to check watched titles.');
-  const ready = !guide.loading && !guide.unavailable;
+  const busy = !!(guide.loading || guide.updating);
+  const ready = !busy && !guide.unavailable;
+  if (guide.updating) details.push('Updating progress…');
   const header = guide.loading ? 'Checking lifetime progress…' : guide.unavailable ?
     'Couldn’t load your franchise progress. Try refreshing in a moment.' :
     details.join(' ') || 'Estimated from your playback history across all years.';
-  return `<section class="watchpath shelf" aria-label="Watchpath" aria-busy="${!!guide.loading}">
+  return `<section class="watchpath shelf" aria-label="Watchpath" aria-busy="${busy}">
     <div class="between">
       <h2>Explore with Watchpath</h2>
       <div class="wp-links">
-        <button type="button" class="textlink" data-cmd="refresh-guide" ${guide.loading?'disabled':''}>${icon('refresh')}Refresh progress</button>
+        <button type="button" class="textlink" data-cmd="refresh-guide" ${busy?'disabled':''}>${icon('refresh')}Refresh progress</button>
         ${link('textlink','franchises', 'All franchises')}
       </div>
     </div>

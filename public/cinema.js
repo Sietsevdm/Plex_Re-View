@@ -349,8 +349,7 @@
     const notice=state.accountNotice&&account.linked?`<div class="link-result welcome" role="status">
       <i aria-hidden="true">${icon('play')}${icon('screen')}</i><div><b>Welcome, ${who}!</b><small>${state.accountNotice}</small></div></div>`:
       state.accountNotice?`<div class="link-result row" role="status">${icon('check')}${state.accountNotice}</div>`:'';
-    const hero = `<section class="hero pad${d.plays?'':' login'}">${photo(photos)}
-      <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}${notice}</div>${controls}</section>`;
+    const heading = `<div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}${notice}</div>${controls}`;
     const guide=window.ReViewWatchpath?.(d.watchpath,{esc,icon,cover})||'';
     const shortcut=(cmd,name,desc,glyph)=>button(cmd,`<span><b>${name}</b><small>${desc}</small></span>${icon('next')}`,glyph,'feature-link');
     const links=`<div class="feature-links">
@@ -359,7 +358,8 @@
       ${d.plays?shortcut('credits','The closing credits','Roll the credits on your '+d.year+' favourites.','movies')+
         shortcut('after','After the credits','Find your next watch based on this year’s favourites.','star'):''}</div>`;
     const memories=`<div data-anniversary>${studio.anniversary(d.memories)}</div>`;
-    if(!d.plays) return hero+`<div class="pad">${memories}${links}${guide}</div>`;
+    if(!d.plays) return `<section class="hero pad login">${photo(photos)}${heading}</section>
+      <div class="pad">${memories}${links}${guide}</div>`;
     const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]]);
     const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
     if(!d[state.media].top.length) state.media = d.shows.top.length?'shows':'movies';
@@ -368,7 +368,10 @@
     const p = d.previous, device = d.platforms[0], twin = d.twin, traits = personality(d);
     const compare = p ? metric('Watch time in '+p.year,hours(p.totalSeconds)+' h',many(p.plays,'play')+(p.samePeriod?' · 1 Jan – '+esc(p.until):''))+
       metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
-    return `${hero}<div class="pad">${strip}${servers?.sourceRow(d)||''}${chapterShelf(d)}${shelf}
+    return `<section class="hero pad">${photo(photos)}
+      <div class="hero-heading">${heading}</div>
+      <div class="hero-summary">${strip}${servers?.sourceRow(d)||''}</div>
+    </section><div class="pad">${chapterShelf(d)}${shelf}
       ${memories}${links}
       ${collection.fingerprint(d)}
       ${collection.achievements(d,state.award)}
@@ -978,7 +981,7 @@
     return demo&&state.highlights?all.filter(s=>Object.hasOwn(previewLabels,s.label)):all;
   }
   function chapterInfo(d,s,i,n){
-    if(s.glyph) return {glyph:s.glyph,detail:s.detail,src:s.illustration?.src||posterURL(s.cover)};
+    if(s.glyph) return {glyph:s.glyph,detail:s.detail,src:s.thumbnail||s.illustration?.src||posterURL(s.cover)};
     const show=d.shows.top[0],film=d.movies.top[0];
     const details={
       'Total watch time':['clock',hours(d.totalSeconds)+' hours'],
@@ -1022,7 +1025,7 @@
           tileImage(wideURL(s.cover)||src||posters[0],glyph,posterURL(s.cover));
         const hue=s.label==='Transcode shame'?'#74b9ff':s.label==='The graveyard'?'#b9a2ff':s.label==='Biggest binge'?'#ffb654':'#6fd5c9';
         return `<button type="button" class="still" data-cmd="moment" data-value="${i}" style="--jacket:${hue}">
-          <span class="still-art ${montage?'montage':''}" style="--slices:${posters.length}">${artwork}<b>${pad(i+1)}</b><span>${icon('play')}</span></span>
+          <span class="still-art ${montage?'montage':s.thumbnail?'chapter-still':''}" style="--slices:${posters.length}">${artwork}<b>${pad(i+1)}</b><span>${icon('play')}</span></span>
           <span class="still-caption">${s.label}${icon('next')}</span>
           <small>${esc(detail)}</small>
         </button>`;
@@ -1607,10 +1610,11 @@
   }
   async function loadGuide(refresh=false){
     const data=payload, id=requestId;
-    if(demo||state.page!=='home'||!data?.guideToken||!data.watchpath||refresh&&data.watchpath.loading) return;
+    if(demo||state.page!=='home'||!data?.guideToken||!data.watchpath) return;
+    if(refresh&&(data.watchpath.loading||data.watchpath.updating)) return;
     const {url}=data.watchpath;
     if(refresh){
-      data.watchpath={...data.watchpath,loading:true};
+      data.watchpath={...data.watchpath,updating:true};
       const el=$('.watchpath');
       if(el) el.outerHTML=window.ReViewWatchpath(data.watchpath,{esc,icon,cover});
     }
@@ -1709,7 +1713,7 @@
       }
       render({reset:true,focus});
       if(state.page==='home'&&location.hash==='#extras'&&!focus) $('.feature-links')?.scrollIntoView({block:'start'});
-      if(data.guideToken) void loadGuide();
+      if(data.guideToken&&(data.watchpath?.loading||data.watchpath?.updating)) void loadGuide();
     }catch(error){
       if(id!==requestId) return;
       // On retry, re-read the session before requesting any more personal data.

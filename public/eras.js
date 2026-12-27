@@ -122,6 +122,7 @@ window.ReViewEras = ({esc,button,cover,kicker,icon,fmt,hours,months})=>{
     if(active.length) {
       const month=active.find(r=>r.month===state.eraMonth)||active[0];
       list.push({label:'Your viewing evolution',glyph:'chart',detail:months[month.month-1]+' · '+duration(month.seconds),
+        thumbnail:'assets/viewing-evolution.jpg',
         description:[month.genre?.name,month.movie?.title,month.show?.title].filter(Boolean).join(' · ')||'Time watched this month',
         content:()=>evolution(rows,month,partial)});
     }

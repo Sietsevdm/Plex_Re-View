@@ -277,7 +277,11 @@ export function createTmdb({ token, apiKey } = {}) {
           const year = productionYear(row, type);
           if (!year || typeof title !== 'string' || !title.trim() || title.length > 200 ||
               /[\x00-\x1f\x7f]/.test(title)) continue;
-          picks.push({title:title.trim(), type, year, guid:'tmdb://' + row.id});
+          const original = type === 'movie' ? row.original_title : row.original_name;
+          const originalTitle = typeof original === 'string' && original.length <= 200 &&
+            !/[\x00-\x1f\x7f]/.test(original) && original.trim();
+          picks.push({title:title.trim(), type, year, guid:'tmdb://' + row.id,
+            ...(originalTitle && originalTitle !== title.trim() && {originalTitle})});
           seen.add(row.id);
         }
         return picks;
