@@ -1,0 +1,44 @@
+/* Keep the brand and navigation unchanged. Each backdrop owns its lighting. */
+#rv-cinema:not(.gold-light) .hero[data-projected],
+#rv-cinema:not(.gold-light) .screen[data-projected] {
+  --gold:var(--projector-accent);
+  --projector-light:color-mix(in srgb,var(--projector-wash) 24%,transparent);
+  --projector-shadow:color-mix(in srgb,var(--projector-wash) 20%,#08090d);
+
+  & > .shade::before,& > .wash::after,& > .roll-backdrop::before {
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse at 42% 102%,var(--projector-light),transparent 68%),
+      linear-gradient(90deg,color-mix(in srgb,var(--projector-shadow) 44%,transparent),transparent 66%);
+  }
+  & .intro,& .scene .kicker,& .scene .display {
+    text-shadow:0 2px 15px #0009;
+  }
+  & .intro .primary,& .transport .primary {
+    background-image:linear-gradient(125deg,#ffffff26,transparent 58%);
+    box-shadow:0 4px 24px var(--projector-light);
+    text-shadow:none;
+  }
+  & .segments button.active::before {
+    background:linear-gradient(90deg,var(--gold) var(--progress,0%),
+      color-mix(in srgb,var(--gold) 32%,#14161d) var(--progress,0%));
+  }
+  & .segments button.active::before,& .shot[aria-pressed=true]::after,& .kicker::before {
+    box-shadow:0 0 12px color-mix(in srgb,var(--gold) 39%,transparent);
+  }
+}
+#rv-cinema:not(.gold-light) .screen[data-projected] {
+  background-image:radial-gradient(ellipse at 78% 53%,var(--projector-light),transparent 72%);
+}
+#rv-cinema:not(.gold-light) .hero[data-projected] > .photo {
+  background:linear-gradient(120deg,var(--ink),var(--projector-shadow));
+}
+#rv-cinema .hero:not(.login) .photo img[data-framed],
+#rv-cinema .screen :is(.photo,.roll-backdrop) img[data-framed] {
+  object-position:var(--projector-origin);
+  padding-top:var(--projector-gap);
+}
+@media (prefers-reduced-motion:no-preference) {
+  #rv-cinema:not(.rv-still) [data-projected] :is(.kicker,.gold,.byline svg) {
+    transition:color .45s ease-out;
+  }
+}

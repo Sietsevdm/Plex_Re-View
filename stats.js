@@ -46,10 +46,20 @@ function collectGuids(image, values, fromEpisode = false) {
   }
 }
 
+function episodeNumbers(row) {
+  const season = row.parent_media_index, episode = row.media_index;
+  if (!/^\d+$/.test(season) || !/^\d+$/.test(episode) ||
+      !Number.isSafeInteger(Number(season)) || !Number.isSafeInteger(Number(episode))) return null;
+  return { season:Number(season), episode:Number(episode) };
+}
+
 // History rows for the same title can have different artwork versions or no artwork.
 // Resolve them once so the rankings, bookends, twin and backdrops use the same images.
-function mediaLibrary(rows, register) {
+function mediaLibrary(rows, register, favourites = []) {
   const library = new Map();
+  // Keep the episode breakdown server-side. Only attach it to the viewer's
+  // shortlisted titles, regardless of which chapter registers the poster first.
+  const timings = new Map((register ? favourites : []).map(t => [t.identity, {seconds:t.seconds, episodes:new Map()}]));
   for (const r of rows) {
     const item = media(r);
     if (!item?.key) continue;
@@ -62,6 +72,14 @@ function mediaLibrary(rows, register) {
       if (show) {
         collectGuids(image, r.grandparent_guids);
         collectGuids(image, r.grandparent_guid);
+        const timing = timings.get(identity);
+        const numbers = timing && namedMedia(r) && episodeNumbers(r);
+        if (numbers?.episode > 0) {
+          const key = numbers.season + '.' + numbers.episode;
+          const play = timing.episodes.get(key) || {...numbers, seconds:0};
+          play.seconds += secs(r);
+          timing.episodes.set(key, play);
+        }
       }
       collectGuids(image, r.guids, show);
       collectGuids(image, r.guid, show);
@@ -100,7 +118,9 @@ function mediaLibrary(rows, register) {
       const type = item.kind === 'shows' ? 'tv' : 'movie';
       const guids = image.guids ? [...image.guids] : [];
       const guid = guids.length > 1 ? guids : guids[0] ?? null;
-      resolved.artRef = register({ type, title, year, thumb, art, guid });
+      const timing = timings.get(item.identity);
+      resolved.artRef = register({ type, title, year, thumb, art, guid },
+        timing && { seconds:timing.seconds, episodes:[...timing.episodes.values()] });
     }
     image.resolved = resolved;
     return resolved;
@@ -243,12 +263,111 @@ function progress(row) {
 }
 function namedMedia(row) {
   const item = media(row);
-  return typeof item?.title === 'string' && item.title.trim() && secs(row) > 0 ? item : null;
+  return typeof item?.title === 'string' && item.title.trim() && Number.isFinite(secs(row)) && secs(row) > 0 ? item : null;
+}
+
+const clock = date => pad(date.getHours()) + ':' + pad(date.getMinutes());
+function playCard(row, poster) {
+  const item = media(row);
+  const numbers = item.kind === 'shows' && episodeNumbers(row);
+  const code = numbers ? 'S' + pad(numbers.season) + 'E' + pad(numbers.episode) : '';
+  return {title:item.title, code, seconds:secs(row), ...poster(item)};
+}
+
+// The caller supplies the same merged, deduplicated and scoped dataset as a
+// recap. Match calendar dates in the server timezone, never subtract 365 days.
+// February 29 has no anniversary in a non-leap year.
+export function buildOnThisDay(allRows, userId, now = new Date(), register) {
+  const picks = new Map(), matching = [];
+  for (const row of allRows) {
+    if (String(row.user_id) !== String(userId)) continue;
+    const date = when(row), ago = now.getFullYear() - date.getFullYear();
+    if (ago < 1 || ago > 3 || date.getMonth() !== now.getMonth() || date.getDate() !== now.getDate() ||
+        !namedMedia(row)) continue;
+    matching.push(row);
+    const previous = picks.get(ago);
+    if (!previous || secs(row) > secs(previous) || (secs(row) === secs(previous) && date < when(previous)))
+      picks.set(ago, row);
+  }
+  const {poster} = mediaLibrary(matching, register);
+  return [...picks].sort(([a],[b]) => a - b).map(([yearsAgo, row]) => {
+    const date = when(row);
+    return {year:date.getFullYear(), yearsAgo, day:dayKey(date), at:date.getTime()/1000, ...playCard(row, poster)};
+  });
+}
+
+// Join adjacent video intervals across midnight. A short break keeps the
+// session alive but adds no watch time. Count concurrent playback only once.
+function longestSession(sorted, poster) {
+  const gapMinutes = 15;
+  let current, best;
+  for (const row of sorted) {
+    if (row.media_type !== 'movie' && row.media_type !== 'episode') continue;
+    const start = when(row).getTime() / 1000, end = start + secs(row);
+    if (end <= start || !Number.isFinite(new Date(end * 1000).getTime())) continue;
+    if (!current || start > current.end + gapMinutes * 60)
+      current = {start, end:start, seconds:0, plays:0, rows:[]};
+    current.seconds += Math.max(0, end - Math.max(start, current.end));
+    current.end = Math.max(end, current.end);
+    current.plays++;
+    if (current.rows.length < 6 && namedMedia(row)) current.rows.push(row);
+    if (!best || current.seconds > best.seconds) best = current;
+  }
+  if (!best) return null;
+  const start = new Date(best.start * 1000), end = new Date(best.end * 1000);
+  return {
+    day:dayKey(start), endDay:dayKey(end), start:clock(start), end:clock(end),
+    seconds:best.seconds, plays:best.plays, gapMinutes,
+    titles:best.rows.map(row => ({at:clock(when(row)), ...playCard(row, poster)})),
+  };
+}
+
+// Choose one reproducible trait, with the supporting figure from this viewer's
+// own movie and TV history. Sparse histories get a summary rather than a label
+// based on a single late start or one unfinished movie.
+function viewingPersonality(f, days, habits, favourite) {
+  const {movieSeconds, weekendSeconds, streak, knownMovies, abandoned} = habits;
+  const trait = (id, name, description, reason) => ({id, name, description, reason});
+  const percent = seconds => Math.round(100 * seconds / f.seconds) + '%';
+  if (days < 3) return trait('casual', 'The Casual Viewer', 'A little screen time goes a long way.',
+    `You watched movies or TV on ${days === 1 ? 'one day' : 'two days'} this year.`);
+  if (f.repeatFinishes >= 3 && f.repeatFinishes >= f.identifiedFinishes / 4)
+    return trait('rewatcher', 'The Rewatcher', 'You know the ending and still come back for it.',
+      `${f.repeatFinishes} of your ${f.identifiedFinishes} identified movie and episode finishes were repeat viewings.`);
+  if (knownMovies >= 5 && abandoned >= 3 && abandoned >= .4 * knownMovies)
+    return trait('film-critic', 'The Film Critic', 'A film has to earn your attention.',
+      `You stopped before halfway on ${abandoned} of ${knownMovies} movie plays with recorded progress.`);
+  if (f.lateSeconds >= f.seconds / 3)
+    return trait('night-owl', 'The Night Owl', 'Your late show starts when the streets go quiet.',
+      `${percent(f.lateSeconds)} of your watch time fell between midnight and 5 am.`);
+  if (streak >= 21)
+    return trait('ritualist', 'The Daily Ritualist', 'There’s always room in your day for a screening.',
+      `You watched movies or TV for ${streak} days in a row.`);
+  if (favourite?.kind === 'shows' && favourite.plays >= 8 && favourite.seconds >= f.seconds / 2)
+    return trait('loyalist', 'The Loyalist', 'One series had a permanent place on your screen.',
+      `${favourite.title} accounted for ${percent(favourite.seconds)} of your watch time.`);
+  if (weekendSeconds >= .6 * f.seconds)
+    return trait('weekend', 'The Weekend Warrior', 'Saturday and Sunday are your prime time.',
+      `${percent(weekendSeconds)} of your watch time came from weekend plays.`);
+  if (f.knownProgress >= 10 && f.finishes === f.knownProgress)
+    return trait('completionist', 'The Completionist', 'You stay for the ending.',
+      `You reached the 90% mark on all ${f.knownProgress} plays with recorded progress.`);
+  if (movieSeconds >= .7 * f.seconds)
+    return trait('cinephile', 'The Cinephile', 'You gravitate towards feature films.',
+      `Movies accounted for ${percent(movieSeconds)} of your watch time.`);
+  if (f.bingeSeconds >= .75 * f.seconds)
+    return trait('binge', 'The Binge Machine', 'You like settling in for a long watch.',
+      `${percent(f.bingeSeconds)} of your watch time came on days with at least three hours of viewing.`);
+  if (f.titles >= 12 && f.titles >= .7 * f.identifiedPlays)
+    return trait('explorer', 'The Explorer', 'You keep finding new worlds to visit.',
+      `Your ${f.identifiedPlays} identified plays covered ${f.titles} different movies and shows.`);
+  return trait('balanced', 'The All-Rounder', 'You set your own viewing rhythm.',
+    `You watched on ${days} days. Your longest streak lasted ${streak} ${streak === 1 ? 'day' : 'days'}.`);
 }
 
 // Use completions, not the number of presses of Play. A resumed film can
 // come back from the grave without counting as a second complete viewing.
-function highlights(sorted, poster) {
+function highlights(sorted, poster, favourites) {
   const calendar = Array.from({length:12}, () => []);
   const totals = new Map(), returning = new Map(), recovered = [];
   // Only movie and episode plays with a known, positive duration belong in
@@ -257,6 +376,8 @@ function highlights(sorted, poster) {
     identifiedFinishes:0, titles:0, identifiedPlays:0, finishes:0, knownProgress:0};
   const videoDays = new Map(), titles = new Set(), hours = new Set(), filmsToday = new Set();
   let today, tripleBill = false, loop = false, encore = false;
+  const habits = {movieSeconds:0, weekendSeconds:0, streak:0, knownMovies:0, abandoned:0};
+  let run = 0;
   let nightSeconds = 0, directPlays = 0;
   for (const row of sorted) {
     const date = when(row), late = afterMidnight(row), seconds = secs(row);
@@ -267,9 +388,13 @@ function highlights(sorted, poster) {
     if ((!episode && row.media_type !== 'movie') || !Number.isFinite(seconds) || seconds <= 0) continue;
     const day = dayKey(date), percent = progress(row);
     if (day !== today) {
+      run = today && dayNum(day) === dayNum(today) + 1 ? run + 1 : 1;
+      habits.streak = Math.max(run, habits.streak);
       today = day;
       filmsToday.clear();
     }
+    if (!episode) habits.movieSeconds += seconds;
+    if (date.getDay() === 0 || date.getDay() === 6) habits.weekendSeconds += seconds;
     videoDays.set(day,(videoDays.get(day)||0)+seconds);
     hours.add(date.getHours());
     fingerprint.seconds += seconds;
@@ -280,12 +405,16 @@ function highlights(sorted, poster) {
       fingerprint.identifiedPlays++;
     }
     if (!Number.isFinite(percent)) continue;
+    if (!episode) {
+      habits.knownMovies++;
+      if (percent < 50) habits.abandoned++;
+    }
     fingerprint.knownProgress++;
     if (percent >= 90) fingerprint.finishes++;
     if (!item?.key) continue;
-    const { parent_media_index: season, media_index: number } = row;
-    if (episode && (season == null || number == null || !/^\d+$/.test(season) || !/^\d+$/.test(number))) continue;
-    const code = episode ? `S${pad(Number(season))}E${pad(Number(number))}` : '';
+    const numbers = episode && episodeNumbers(row);
+    if (episode && !numbers) continue;
+    const code = numbers ? 'S' + pad(numbers.season) + 'E' + pad(numbers.episode) : '';
     const key = JSON.stringify([item.identity, code]);
     const record = totals.get(key) || { item, code, completions:0, finishDays:0 };
     totals.set(key, record);
@@ -328,7 +457,14 @@ function highlights(sorted, poster) {
   if (hours.size === 24) secrets.push({id:9, name:'Around the Clock', rule:'Start a movie or episode in every hour of the day over the course of the year.'});
   return {
     nightSeconds, directPlays,
-    ...(fingerprint.seconds ? {fingerprint} : {}),
+    ...(fingerprint.seconds ? {
+      fingerprint,
+      marathon:longestSession(sorted, poster),
+      personality:viewingPersonality(fingerprint, videoDays.size, habits, favourites[0]),
+      titles:favourites.map(item => ({
+        ...card(item), type:item.kind === 'shows' ? 'tv' : 'movie', seconds:item.seconds, plays:item.plays,
+      })),
+    } : {}),
     ...(secrets.length ? {secrets} : {}),
     calendar: calendar.map(rows => {
       const best = top(rows, namedMedia, 1)[0];
@@ -375,7 +511,8 @@ export function buildWrapped(allRows, userId, year, users = [], register, twinAl
   const bingeRows = mine.filter(r => dayKey(when(r)) === bingeDay);
   const episodes = mine.filter(r => r.media_type === 'episode');
   const movies = mine.filter(r => r.media_type === 'movie');
-  const { poster, withPoster, backdropFor } = mediaLibrary(mine, register);
+  const favourites = top(mine, namedMedia, 20);
+  const { poster, withPoster, backdropFor } = mediaLibrary(mine, register, favourites);
   const topShows = top(episodes, grand), topMovies = top(movies, movie);
   // A stable sort keeps movies first on a tie. Preserve the single-image field for older clients.
   const backdrops = [backdropFor(topMovies[0]), backdropFor(topShows[0])]
@@ -404,7 +541,7 @@ export function buildWrapped(allRows, userId, year, users = [], register, twinAl
       titles: bingeTop.map(item => ({ title: item.title, seconds: item.seconds, ...poster(item) })),
     },
     platforms: top(mine, r => ({ key: r.platform, title: r.platform }), 3),
-    highlights: highlights(sorted, poster),
+    highlights: highlights(sorted, poster, favourites),
     abandoned: movies.filter(r => progress(r) < 50).length,
     transcodes: mine.filter(isTranscode).length,
     twin: twinAllowed(String(userId)) ? tasteTwin(rows.filter(r=>twinAllowed(String(r.user_id))), userId,

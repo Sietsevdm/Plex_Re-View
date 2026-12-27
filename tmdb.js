@@ -1,9 +1,31 @@
+import { setTimeout as wait } from 'node:timers/promises';
+
 // Look up a movie or series once for all artwork. Only the server sees credentials.
 const normalized = title => String(title || '').normalize('NFKD').toLowerCase()
   .replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const image = (path, size) => typeof path === 'string' && /^\/[a-z\d_-]+\.(?:jpe?g|png|webp)$/i.test(path)
   ? `https://image.tmdb.org/t/p/w${size}${path}` : null;
 const unique = items => items?.length === 1 ? items[0] : null;
+const list = rows => Array.isArray(rows) ? rows : [];
+
+// Keep only the public fields we display. Never infer a cast member's
+// gender from their name, character or billing, or a director from a creator.
+function people(rows, directing = false) {
+  const result = [];
+  for (const row of list(rows)) {
+    if (!Number.isSafeInteger(row?.id) || row.id <= 0 || typeof row.name !== 'string' ||
+        !row.name.trim() || row.name.length > 150) continue;
+    if (directing ? row.job !== 'Director' : ![1, 2].includes(row.gender)) continue;
+    result.push({ id:row.id, name:row.name.trim(), gender:row.gender, photo:image(row.profile_path, 185) });
+  }
+  return result;
+}
+
+function countries(data) {
+  const codes = rows => [...new Set(rows.filter(code => typeof code === 'string' && /^[A-Z]{2}$/.test(code)))];
+  const origin = codes(list(data?.origin_country));
+  return origin.length ? origin : codes(list(data?.production_countries).map(c => c?.iso_3166_1));
+}
 
 // Keep at most two alternatives, even for galleries with hundreds of images.
 function galleryURLs(list, size, exclude) {
@@ -51,7 +73,8 @@ export function createTmdb({ token, apiKey } = {}) {
   token = token?.trim().replace(/^Bearer\s+/i, '');
   apiKey = apiKey?.trim();
   const cache = new Map();
-  let retryAt = 0;
+  const details = new Map();
+  let retryAt = 0, nextCreditAt = 0;
 
   async function get(path, params, signal) {
     const url = new URL('https://api.themoviedb.org/3/' + path);
@@ -104,6 +127,7 @@ export function createTmdb({ token, apiKey } = {}) {
     if (!item) return null;
     if (/^\d+$/.test(item.id)) entry.id = item.id;
     if (Array.isArray(item.genres)) entry.genres = item.genres;
+    entry.countries = countries(item);
     entry.reason = 'no-image';
     const thumb = image(item?.poster_path, 500), art = image(item?.backdrop_path, 1280);
     return thumb || art ? { thumb, art } : null;
@@ -175,5 +199,58 @@ export function createTmdb({ token, apiKey } = {}) {
       });
     return entry.genreRequest;
   }
-  return { lookup: item => match(item).promise, select, genres, clear: () => cache.clear() };
+  // Movie billing and season casts are separate. A TV series' latest credits
+  // may refer to a completely different cast from the season actually watched.
+  // Only public catalog data is shared between viewers, never watch time.
+  function credits(path, deadline, season) {
+    const hit = details.get(path);
+    const now = Date.now();
+    if (hit?.until > now) return hit.promise;
+    // Reserve room for artwork. Pace uncached credits globally, without
+    // queuing posters, gallery requests or hits behind a long season scan.
+    const start = Math.max(now, nextCreditAt);
+    if (retryAt > now || start >= deadline || start - now > 1500) return null;
+    nextCreditAt = start + 125;
+    if (details.size >= 256) details.delete(details.keys().next().value);
+    const entry = { until:Infinity };
+    async function load() {
+      if (start > now) await wait(start - now);
+      if (retryAt > Date.now() || Date.now() >= deadline) return null;
+      const data = await get(path, { append_to_response:'credits' }, AbortSignal.timeout(3500));
+      if (!data || (season != null && data.season_number !== season)) return null;
+      const cast = people(data.credits?.cast);
+      if (season == null) return { cast, countries:countries(data), genres:data.genres,
+        directors:people(data.credits?.crew, true) };
+      return { cast, episodes:new Map(list(data.episodes)
+        .filter(e => Number.isSafeInteger(e?.episode_number) && e.season_number === season)
+        .map(e => [e.episode_number, { directors:people(e.crew, true), guests:people(e.guest_stars) }])) };
+    }
+    entry.promise = load().catch(() => null).then(result => {
+      entry.until = Date.now() + (result ? 86400000 : 60000);
+      return result;
+    });
+    details.set(path, entry);
+    return entry.promise;
+  }
+
+  async function spotlight(item, seasons, deadline) {
+    const entry = match(item);
+    await entry.promise;
+    if (!entry.id) return { reason:entry.reason };
+    const path = item.type + '/' + entry.id;
+    const movie = item.type === 'movie';
+    const detail = movie || !entry.countries.length ? await credits(path, deadline) : null;
+    if (Array.isArray(detail?.genres)) entry.genres = detail.genres;
+    const origin = entry.countries.length ? entry.countries : detail?.countries || [];
+    if (movie) return { countries:origin, cast:detail?.cast, directors:detail?.directors };
+    const series = new Map();
+    for (const number of seasons) {
+      if (Date.now() >= deadline) break;
+      const info = await credits(path + '/season/' + number, deadline, number);
+      if (info) series.set(number, info);
+    }
+    return { countries:origin, series };
+  }
+  return { lookup: item => match(item).promise, select, genres, spotlight,
+    clear() { cache.clear(); details.clear(); } };
 }

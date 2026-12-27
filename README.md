@@ -9,7 +9,7 @@ One personal recap across Plex and Silo.
 
 [Screenshots](#screenshots) · [Interactive preview](#try-the-design) · [Portainer](#-deploy-with-portainer) · [Docker Compose](#or-with-plain-docker-compose)
 
-<a href="docs/screenshots/review-intro.jpg"><img src="docs/screenshots/review-intro.jpg" alt="Dune Part Two in the homepage spotlight above viewing totals and four chapter highlights" width="900"></a>
+<a href="docs/screenshots/review-intro.jpg"><img src="docs/screenshots/review-intro.jpg" alt="Dune Part Two in the amber homepage spotlight with the full recap, 60s cut and four chapter highlights" width="900"></a>
 
 </div>
 
@@ -20,6 +20,21 @@ You can [enable TMDB for everyone](#artwork-for-everyone) with one server creden
 ## Screenshots
 
 These screenshots use fictional history from the [two-server demo](#try-the-design) and [Plex preview](dev/cinema/README.md). Select any image to open it at full size.
+
+The homepage switches from your top movie to your top series. The backdrop sets the accent colour, and the framing adjusts to keep the subject below the navigation bar.
+
+[![Severance in the TV spotlight with mint accents picked from the backdrop](docs/screenshots/tv-spotlight.jpg)](docs/screenshots/tv-spotlight.jpg)
+
+| The Director’s Chair | Around the World |
+|:---:|:---:|
+| [![Denis Villeneuve leads the directors with 122 hours across Dune Part Two and Arrival](docs/screenshots/directors-chair.jpg)](docs/screenshots/directors-chair.jpg) | [![Map of eight countries of origin with the United States selected and its titles listed](docs/screenshots/around-the-world.jpg)](docs/screenshots/around-the-world.jpg) |
+| **The Midnight Marathon** | **Your viewing personality** |
+| [![A six-hour, 36-minute session spanning midnight with The Matrix, Parasite and Interstellar](docs/screenshots/midnight-marathon.jpg)](docs/screenshots/midnight-marathon.jpg) | [![The Binge Machine earned by spending 81% of watch time on days with at least three hours of viewing](docs/screenshots/viewing-personality.jpg)](docs/screenshots/viewing-personality.jpg) |
+| **The Director’s Cut** | **On this day** |
+| [![The 60-second cut showing the top movie with 48 seconds remaining](docs/screenshots/directors-cut.jpg)](docs/screenshots/directors-cut.jpg) | [![The top five shows and three films watched on 18 December in previous years](docs/screenshots/on-this-day.jpg)](docs/screenshots/on-this-day.jpg) |
+
+<details>
+<summary><strong>Closing credits, comparisons, Watchpath and account health</strong></summary>
 
 [![The closing credits with posters and viewing hours for the five most watched TV shows](docs/screenshots/closing-credits.jpg)](docs/screenshots/closing-credits.jpg)
 
@@ -34,6 +49,8 @@ These screenshots use fictional history from the [two-server demo](#try-the-desi
 | Explore with Watchpath | The platform switch |
 |:---:|:---:|
 | [![Watchpath guides with unconfirmed progress expanded and suggestions for what to watch next](docs/screenshots/watchpath.jpg)](docs/screenshots/watchpath.jpg) | [![Monthly watch time split between 168 hours on Plex and 92 hours on Silo](docs/screenshots/platform-switch.jpg)](docs/screenshots/platform-switch.jpg) |
+
+</details>
 
 <details>
 <summary><strong>More chapters and share cards</strong></summary>
@@ -68,7 +85,7 @@ The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally bef
 
 | Chapter map | Poster quick view |
 |:---:|:---:|
-| [![A map of 27 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
+| [![A map of 28 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
@@ -93,6 +110,8 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 | Home | Top show | First and last plays |
 |:---:|:---:|:---:|
 | [![Mobile homepage with Dune Part Two, yearly totals and chapter highlights](docs/screenshots/mobile-home.jpg)](docs/screenshots/mobile-home.jpg) | [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) |
+| **Top actresses** | **Countries of origin** | **Longest session** |
+| [![The Director’s Chair with the Actresses tab selected and Zendaya in first place](docs/screenshots/mobile-chair.jpg)](docs/screenshots/mobile-chair.jpg) | [![Mobile world map with a country selector and matching movies and shows](docs/screenshots/mobile-world.jpg)](docs/screenshots/mobile-world.jpg) | [![Three marathon posters with timestamps and the first movie selected](docs/screenshots/mobile-marathon.jpg)](docs/screenshots/mobile-marathon.jpg) |
 | **Viewing fingerprint** | **Closing credits** | **Share card** |
 | [![The mobile viewing fingerprint with all five percentages explained](docs/screenshots/mobile-fingerprint.jpg)](docs/screenshots/mobile-fingerprint.jpg) | [![Mobile credits showing the top five series with playback controls](docs/screenshots/mobile-credits.jpg)](docs/screenshots/mobile-credits.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
 
@@ -138,6 +157,8 @@ node dev/cinema/preview.js
 
 Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Switch between the movie and TV backdrops, then scroll down to see the glass navigation darken over the artwork. Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
 
+Choose **60s cut** to play highlights or open one of the first four **Chapter highlights**. The standalone preview includes sample cast, director and country data. It shows a title poster when no portrait is available. The two-server demo skips TMDB lookups and those two chapters.
+
 To try the animations, open the [server](http://127.0.0.1:41827/#transcode-preview) or [graveyard](http://127.0.0.1:41827/#graveyard-preview) preview. Select a thumbnail, then switch between **Server** and **Graveyard** to compare the same level in both chapters.
 
 On [Data](http://127.0.0.1:41827/#data), select [2025](http://127.0.0.1:41827/#data/2025) to see the monthly breakdown and how the fun facts and server records change. Choose **All time** to compare years again.
@@ -145,9 +166,11 @@ On [Data](http://127.0.0.1:41827/#data), select [2025](http://127.0.0.1:41827/#d
 ## ✨ Features
 
 ### Your Re-View
-Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapters and the space bar to pause. Choose **Chapters → Scroll through** to read at your own pace. The player works on phones and desktops and respects your device’s reduced motion setting.
+Choose **Play Re-View** for the full recap or **60s cut** for The Director’s Cut. The short version shares one minute across up to ten highlights, then stops at the summary. Use the arrow keys to change chapters and the space bar to pause. Choose **Chapters → Scroll through** to read at your own pace. The player works on phones and desktops and respects your device’s reduced motion setting.
 
 - **Homepage spotlight** alternates every eight seconds between your most watched movie and TV show, starting with the one you watched longest. Use the arrows or indicators to pick a title, press play to resume rotation or select the title for details.
+- **On this day** shows your longest play on today’s date one, two and three years ago. It follows the server filter and the server’s calendar, independently of the recap year. Dates without a recorded play are skipped.
+- **Adaptive artwork** picks accent colours from the backdrop and adjusts the crop to keep the subject clear of the menu. The browser analyses the image locally using face detection where available and image detail elsewhere. Chapter changes add a gentle dissolve, projector flicker and light leak when motion is enabled.
 - **Chapter highlights** open a favourite moment directly. Choose **All chapters** to switch between a connected map and a list. Both track the chapters you visit for each viewer and year until you reload or sign out.
 - **Chapter backdrops** alternate between your five most watched movies and five most watched shows. Replaying a chapter, opening it in scroll view or sharing it keeps the same pick. Title-specific chapters and illustrated scenes keep their own artwork.
 - **Total watch time** in hours and days, plus a breakdown of episodes, shows and movies
@@ -157,6 +180,9 @@ Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapter
 - **Top show and top movie** with posters, plus your top 5 of each. The coloured line below each title shows its share of your TV or movie watch time. Select **…** for the exact watch time, percentage and play count.
 - **Daily rhythm** covers your peak hour, favourite day and busiest month.
 - **Biggest binge day** with up to three posters ranked by watch time. Select a poster to see how long you watched that movie or series on the day.
+- **The Midnight Marathon** finds your longest session at any hour, even across midnight. Breaks up to 15 minutes keep a session together. Breaks add no viewing time and overlapping plays count only once. Select a poster on the timeline for play details.
+- **The Director’s Chair** ranks directors, actors and actresses by watch time. Select a person to see the titles behind their ranking. TV directing credits use specific episodes. Cast rankings use movie or season credits.
+- **Around the World** lets you explore where your favourites came from. Select a country on the map or in the list. A co-production contributes its watch time to each country of origin. Both this chapter and The Director’s Chair use TMDB for up to 20 top titles and up to four seasons per series. Each shows how much information was available.
 - **Longest streak** of consecutive viewing days
 - **First and most recent play** of the year with their movie or series posters
 - **Trusty sidekick** reveals the device you used most.
@@ -164,7 +190,7 @@ Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapter
 - **The graveyard** counts movie plays that stopped before 50% completion in the selected year. The scene changes from a sunlit clearing (0) to a solitary grave (1–4), a moonlit cemetery (5–14), crowded rows of candles (15–29) and a cinema in a thunderstorm (30+). TV-only recaps skip this chapter.
 - **Server leaderboard rank** and your share of everything watched
 - **Taste twin** finds the viewer with the most similar taste and shows up to three shared favourites.
-- **Viewer personality** gives you a title like Night Owl or Binge Machine.
+- **Your viewing personality** gives you a title like The Night Owl or The Binge Machine and shows the viewing habits that earned it.
 
 ### Looking back
 Chapters reflect the year and server you select. Some appear only when your history includes a matching play. For these chapters a finished movie or episode needs at least 90% recorded progress.
@@ -439,7 +465,7 @@ Re-View listens on port `8080` over plain HTTP. To reach it from outside your ho
 ```
 Browser ──► Re-View (Node, one container) ──┬──► Tautulli API  (Plex history, users, artwork)
    │                                       ├──► Silo v2 API   (optional history, profiles, traffic, sign-in)
-   │                                       ├──► TMDB          (optional artwork)
+   │                                       ├──► TMDB          (optional artwork, credits and origins)
    │                                       └──► Plex server   (optional stats and direct artwork)
    └── signs in at plex.tv or approves Re-View on the configured Silo server
 ```
@@ -463,7 +489,7 @@ Good to know:
 ### Privacy and security
 - Plex sign-in requires an account in Tautulli. Optional [Silo sign-in](#silo-sign-in) verifies the account and household profile on your Silo server. Only a signed-in Plex owner or a Plex username listed in `ADMIN_USERS` can access Admin.
 - Linking requires signing in to both services. The Silo profile picker only shows profiles from the household that approved sign-in. Admin access grants no additional linking permissions.
-- Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
+- Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. The Director’s Chair and Around the World also request movie and season details, including cast, crew and countries of origin. The server fetches images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
 - Signed-in viewers can see shared rankings and server records. [Account settings](#account-settings) control your public name, anonymity and participation in Taste Twin. The transcode ranking includes viewers with at least five plays.
 - Data shows server-wide traffic. Plex records can include local viewing. The longest session can show a public name, title, duration and start time unless the viewer appears anonymously.
 - Session cookies are signed and HTTP-only. Plex and Silo sign-ins both last up to 30 days. Linked libraries share the browser session’s original expiry, even if you reconnect later. Session records and approved library credentials are encrypted on disk. Viewing history stays in memory. Re-View saves verified links, linking prompt history and account settings separately.

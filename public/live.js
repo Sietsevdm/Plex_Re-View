@@ -86,14 +86,16 @@ const live = (() => {
     }
   }
 
-  async function load(page, year, server, compareToken) {
+  async function load(page, year, server, compareToken, viewerToken) {
     const params = new URLSearchParams();
     if (year != null) params.set('year', year);
     if (server) params.set('server', server);
     if (page === 'data') return api(params.size ? 'data?' + params : 'data');
     if (page === 'leaderboard' || page === 'admin') return api(`${page}?${params}`);
     if (page !== 'home') throw new Error('Unknown Re-View page.');
-    return api('wrapped?' + params, 'GET', null, null, compareToken ? { 'X-Review-Compare': compareToken } : null);
+    const headers=compareToken ? { 'X-Review-Compare': compareToken } :
+      viewerToken ? { 'X-Review-Viewer':viewerToken } : null;
+    return api('wrapped?' + params, 'GET', null, null, headers);
   }
 
   return {
@@ -107,6 +109,9 @@ const live = (() => {
     saveSettings: data => api('settings', 'POST', data),
     health: (healthToken, refresh = false) => api('health', 'POST', {healthToken, refresh}),
     genres: refs => api('genres', 'POST', {refs}),
+    spotlight: refs => api('spotlight', 'POST', {refs}),
+    onThisDay: (scope, viewerToken) => api('on-this-day'+(scope?'?scope='+encodeURIComponent(scope):''),
+      'GET', null, null, { 'X-Review-Viewer':viewerToken }),
     watchpath: (year, guideToken, refresh = false) => api('watchpath', 'POST', {year, guideToken, refresh}),
     pollSilo: (signal, flowId) => api('auth/silo/poll', 'POST', approval(flowId), signal),
     selectSilo: (profile, signal, flowId) => api('auth/silo/select', 'POST', { ...profile, ...approval(flowId) }, signal),

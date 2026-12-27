@@ -351,7 +351,7 @@ test('only visible titles are registered, including bookends and shared titles o
   const seen = [];
   const register = ({ title }) => { seen.push(title); return title; };
   const w = buildWrapped(both, 1, 2025, [], register);
-  assert.equal(seen.length, 8);
+  assert.equal(seen.length, 23); // Top 20 for the map and credits, both bookends and the shared movie.
   assert.equal(w.first.artRef, 'Movie 0');
   assert.equal(w.last.artRef, 'Movie 29');
   assert.deepEqual(w.twin.sharedRefs, ['Movie 22']);

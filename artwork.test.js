@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import http from 'node:http';
 import test from 'node:test';
 import { createArtwork } from './artwork.js';
+import { profileStore } from './sources.js';
 
 const users = [{ user_id: 1, username: 'Admin', is_admin: 1 }, { user_id: 2, username: 'Viewer' }];
 const start = Date.parse('2025-03-01T12:00Z') / 1000;
@@ -26,12 +27,17 @@ const results = {
 };
 
 // Exercise the real request handler without opening ports or using local credentials.
-async function app(t, { history = rows, respond } = {}) {
+async function app(t, { history = rows, respond, linked = false } = {}) {
   const env = process.env;
   const dir = mkdtempSync(join(tmpdir(), 're-view-artwork-'));
   t.after(() => rmSync(dir, {recursive:true, force:true}));
   process.env = { RE_VIEW_DATA_DIR: dir, SESSION_SECRET: 'test-secret', TAUTULLI_URL: 'https://tautulli.test',
     TAUTULLI_API_KEY: 'test-key', TMDB_READ_TOKEN: 'test-token' };
+  if (linked) {
+    process.env.SILO_URL = 'https://silo.test';
+    process.env.SILO_API_KEY = 'test-monitor';
+    profileStore(dir, process.env.TAUTULLI_URL, process.env.SILO_URL).link('2', 'silo:9:alex');
+  }
   t.after(() => { process.env = env; });
   let handler;
   t.mock.method(http, 'createServer', fn => { handler = fn; return { listen() {} }; });
@@ -63,15 +69,16 @@ async function app(t, { history = rows, respond } = {}) {
     return new Response(null, { status: 404 });
   });
   await import('./server.js?test=' + encodeURIComponent(t.name));
-  async function get(url, user = 2, status = 200, method = 'GET', body) {
+  async function get(url, user = 2, status = 200, method = 'GET', body, headers = {}) {
     const value = user + '.' + (Date.now() + 60000);
     const cookie = user ? 'rv=' + value + '.' + createHmac('sha256', 'test-secret').update('rv' + value).digest('base64url') : '';
     const res = {
+      setHeader(key, value) { this[key] = value; },
       writeHead(code, headers) { this.status = code; this.headers = new Headers(headers); },
       end(body) { this.body = body; },
     };
     const req = body ? [Buffer.from(JSON.stringify(body))] : [];
-    await handler(Object.assign(req,{ method, url, headers: { cookie, ...(body && {'content-type':'application/json'}) } }), res);
+    await handler(Object.assign(req,{ method, url, headers: { cookie, ...headers, ...(body && {'content-type':'application/json'}) } }), res);
     assert.equal(res.status, status, url);
     responses.set(url, res.headers);
     if (res.headers.get('content-type').includes('json')) {
@@ -86,6 +93,244 @@ async function app(t, { history = rows, respond } = {}) {
 
 const image = (ref, kind = 'thumb') => '/api/img?' + new URLSearchParams({ ref, kind });
 const recap = '/api/wrapped?year=2025';
+
+test('spotlight weights only verified title credits, protects headshots and shares lookups', async t => {
+  const history = rows.map(r => r.media_type === 'episode' ? {...r, parent_media_index:5, media_index:16} : r);
+  const director = { id:1, name:'Director', job:'Director', profile_path:'/d.jpg' };
+  const actor = { id:2, name:'Actor', gender:2, profile_path:'/../no.jpg' };
+  const actress = { id:3, name:'Actress', gender:1 };
+  const credits = { cast:[actor, actress, actor, {id:5,name:'Unknown gender',gender:0}],
+    crew:[director, {...actor,job:'Assistant Director'}, director] };
+  const { get, requests, responses } = await app(t, { history, respond:url=>{
+    if(url.pathname==='/3/movie/438631') return Response.json({credits,
+      production_countries:[{iso_3166_1:'US'},{iso_3166_1:'CA'},{iso_3166_1:'US'},null]});
+    if(url.pathname==='/3/tv/1396') return Response.json({
+      origin_country:['GB','fr',null], production_countries:[{iso_3166_1:'DE'}],
+      created_by:[director], credits,
+    });
+    if(url.pathname==='/3/tv/1396/season/5') return Response.json({
+      season_number:5, credits:{cast:[actor]}, episodes:[
+        {season_number:5,episode_number:15,crew:[director]},
+        {season_number:5,episode_number:16,crew:[{id:7,name:'Episode director',job:'Director'}],
+          guest_stars:[actor,actress]},
+      ],
+    });
+    if(url.pathname==='/t/p/w185/d.jpg') return new Response(poster);
+  }});
+  const d=await get(recap);
+  const refs=d.highlights.titles.slice(0,2).map(item=>item.artRef);
+  const post=(refs,user=2,status=200)=>get('/api/spotlight',user,status,'POST',{refs});
+  await post(refs,null,401);
+  await post(Array(21).fill(refs[0]),2,400);
+  await post(['Dune'],2,400);
+  await get('/api/spotlight',2,400,'POST',{refs,seconds:1000});
+  await get('/api/spotlight?server=silo',2,400,'POST',{refs});
+  const board=await get('/api/leaderboard?year=2025');
+  const before = requests.length;
+  assert.deepEqual(await post(refs,1),{enabled:true,titles:[null,null]});
+  assert.deepEqual(await post([board.movies[0].artRef]),{enabled:true,titles:[null]});
+  assert.equal(requests.length,before);
+  const [a,b]=await Promise.all([post(refs),post(refs)]);
+  assert.deepEqual(a,b);
+  const [show,movie]=a.titles;
+  assert.deepEqual(show.countries,['GB']);
+  assert.deepEqual(show.directors,[{id:7,name:'Episode director',seconds:9000}]);
+  assert.deepEqual(show.actors,[{id:2,name:'Actor',seconds:9000}]);
+  assert.deepEqual(show.actresses,[{id:3,name:'Actress',seconds:9000}]);
+  assert.deepEqual(movie.countries,['US','CA']);
+  assert.equal(movie.castSeconds,7200);
+  assert.equal(movie.directorSeconds,7200);
+  assert.equal(movie.directors.length,1);
+  assert.deepEqual(movie.actors,[{id:2,name:'Actor',seconds:7200}]);
+  const path=movie.directors[0].profilePath;
+  assert.match(path,/^\/api\/img\?ref=[\w-]{43}&kind=person$/);
+  assert.equal(requests.filter(r=>r.url.includes('append_to_response=credits')).length,3);
+  await get(path,null,401);
+  await get(path,1,404);
+  await get('/api/img?src=/library/metadata/20/thumb&kind=person',2,400);
+  assert.deepEqual(await get(path),poster);
+  assert.equal(responses.get(path).get('x-artwork-source'),'tmdb');
+  assert.equal(requests.at(-1).headers.get('authorization'),null);
+});
+
+test('spotlight respects per-year timing, bounds season reads, skips unknown episodes and handles partial failures', async t => {
+  const seasons=[];
+  t.mock.method(globalThis,'fetch',async target=>{
+    const url=new URL(target);
+    if(url.pathname==='/3/tv/50') return Response.json({id:50,origin_country:['CA']});
+    const n=Number(url.pathname.split('/').at(-1));
+    seasons.push(n);
+    if(n===4) return new Response(null,{status:503});
+    return Response.json({season_number:n,episodes:[{season_number:n,episode_number:1,
+      crew:[{id:10,name:'Lee',job:'Director'}]}]});
+  });
+  const sign=value=>createHmac('sha256','test').update(value).digest('hex');
+  const art=createArtwork({sign,token:'test'}), register=art.register('me');
+  const item={type:'tv',title:'Series',guid:'tmdb://50'};
+  const ref=register(item,{seconds:1600,episodes:[1,2,3,4,5].map(season=>({season,episode:1,seconds:season*100}))});
+  const other=register(item,{seconds:7,episodes:[{season:2,episode:1,seconds:7}]});
+  assert.notEqual(ref,other);
+  const [title,second,untimed]=await art.spotlight('me',[ref,other,register(item)]);
+  assert.equal(untimed,null);
+  assert.equal(second.directors[0].seconds,7);
+  assert.equal(title.directors[0].seconds,1000);
+  assert.equal(title.directorSeconds,1000);
+  assert.equal(title.castSeconds,0);
+  assert.deepEqual(seasons.sort(),[2,3,4,5]);
+  const disabled=createArtwork({sign});
+  const noToken=disabled.register('me')(item,{seconds:7,episodes:[]});
+  assert.deepEqual(await disabled.spotlight('me',[noToken]),[null]);
+  assert.equal(seasons.length,4);
+});
+
+test('spotlight ranks the entire cast before limiting the response, and ignores repeated title references', async t => {
+  const cast = ids => ids.map(id=>({id,name:'Person '+id,gender:1}));
+  const details = [cast([1,2,3,4,5,6,7]), cast([7]), cast([8])];
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async target=>{
+    const url = new URL(target);
+    calls.push(url.href);
+    const id = Number(url.pathname.split('/').at(-1));
+    if(url.searchParams.get('append_to_response')==='credits')
+      return Response.json({credits:{cast:details[id-1]}});
+    return Response.json({id,poster_path:'/movie.jpg'});
+  });
+  const art=createArtwork({sign:s=>s, token:'test'});
+  const refs=[100,10,5].map((seconds,i)=>art.register('me')(
+    {type:'movie',guid:'tmdb://'+(i+1)}, {seconds,episodes:[]}));
+  const titles=await art.spotlight('me',[...refs,refs[1]]);
+  assert.deepEqual(titles[0].actresses.map(p=>p.id),[7,1,2,3,4]);
+  assert.deepEqual(titles[1],titles[3]);
+  assert.deepEqual(titles[2].actresses,[]);
+  assert.equal(titles[2].coverage.actresses,true);
+  assert.equal(titles[2].coverage.actors,false);
+  assert.equal(calls.length,6);
+});
+
+test('slow metadata and a TMDB rate limit do not block an already matched poster', async t => {
+  let release, started;
+  const pending=new Promise(resolve=>{ release=resolve; });
+  const requested=new Promise(resolve=>{ started=resolve; });
+  const { get,requests }=await app(t,{respond:url=>{
+    if(url.pathname==='/3/movie/438631') { started(); return pending; }
+  }});
+  const d=await get(recap);
+  const ref=d.highlights.titles.find(item=>item.title==='Dune').artRef;
+  const metadata=get('/api/spotlight',2,200,'POST',{refs:[ref]});
+  await requested;
+  assert.deepEqual(await get(image(ref)),poster);
+  release(new Response(null,{status:429,headers:{'retry-after':'60'}}));
+  const result=await metadata;
+  assert.equal(result.titles[0].directorSeconds,0);
+  assert.deepEqual(await get(image(ref)),poster);
+  assert.equal(requests.filter(r=>new URL(r.url).pathname==='/3/search/movie').length,1);
+});
+
+test('unlink during a spotlight lookup prevents delivery and invalidates the combined references', async t => {
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  let release, started;
+  const pending=new Promise(resolve=>{ release=resolve; });
+  const requested=new Promise(resolve=>{ started=resolve; });
+  const {get}=await app(t,{linked:true,respond:url=>{
+    if(url.pathname==='/3/movie/438631') { started(); return pending; }
+  }});
+  const {linkToken}=await get('/api/me');
+  const {highlights}=await get(recap+'&server=plex');
+  const refs=[highlights.titles.find(item=>item.title==='Dune').artRef];
+  const request=get('/api/spotlight',2,409,'POST',{refs});
+  await requested;
+  await get('/api/link/unlink',2,200,'POST',{linkToken});
+  release(Response.json({credits:{cast:[{id:5,name:'Actor',gender:2}]}}));
+  await request;
+  assert.deepEqual(await get('/api/spotlight',2,200,'POST',{refs}),{enabled:true,titles:[null]});
+});
+
+test('on this day shares private history reads, filters unrelated profiles and retains partial results', async t => {
+  const now=new Date();
+  t.mock.method(Date,'now',()=>now.getTime());
+  const day=new Date(now.getFullYear()-1,now.getMonth(),now.getDate(),12);
+  if(day.getMonth()!==now.getMonth()) return t.skip('No matching anniversary on leap day');
+  let plexReads=0,siloReads=0;
+  const {get}=await app(t,{linked:true,respond:url=>{
+    if (url.searchParams.get('cmd')==='get_history') {
+      plexReads++;
+      assert.equal(url.searchParams.get('user_id'),'2');
+      const sample={started:day.getTime()/1000,media_type:'movie',title:'Own film',duration:3600,user_id:2};
+      return Response.json({response:{result:'success',data:{recordsFiltered:2,data:[
+        sample,{...sample,user_id:1,duration:9000,title:'Other viewer'}]}}});
+    }
+    if (url.hostname==='silo.test' && url.pathname.endsWith('/playback-history')) {
+      siloReads++;
+      assert.equal(url.searchParams.get('user_id'),'9');
+      assert.equal(url.searchParams.get('profile_id'),'alex');
+      const sample={user_id:9,profile_id:'alex',session_id:'1',media_type:'movie',media_title:'Second film',
+        started_at:day.toISOString(),ended_at:new Date(day.getTime()+7200e3).toISOString(),played_seconds:7200};
+      return Response.json({items:[sample,{...sample,profile_id:'sam',media_title:'Other profile',played_seconds:9000}],
+        page:{has_more:true}}); // no next cursor, keep only the trusted partial result
+    }
+  }});
+  const route='/api/on-this-day';
+  await get(route,null,401);
+  await get(route+'?user=2',1,403);
+  await get(route+'?scope=all&server=plex',2,400);
+  await get(route+'?scope=no',2,400);
+  const headers={'x-review-viewer':(await get('/api/me')).healthToken};
+  const read=url=>get(url,2,200,'GET',null,headers);
+  await get(route,2,409);
+  await get(route,1,409,'GET',null,headers);
+  await get(recap,1,409,'GET',null,headers);
+  assert.equal(plexReads,0);
+  const plex=await read(route+'?scope=plex');
+  assert.equal(plex.items[0].title,'Own film');
+  assert.equal(plex.partial,false);
+  assert.equal(siloReads,0);
+  const combined=await read(route);
+  assert.equal(combined.partial,true);
+  assert.deepEqual(combined.items.map(i=>i.title),['Second film']);
+  const silo=await read(route+'?server=silo');
+  assert.deepEqual(silo,combined);
+  assert.equal(plexReads,1);
+  assert.equal(siloReads,1);
+});
+
+test('signing out while the homepage loads also invalidates pending account and recap reads', async t => {
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const account=Promise.withResolvers(), history=Promise.withResolvers(), resume=Promise.withResolvers();
+  const {get}=await app(t,{respond:url=>{
+    const cmd=url.searchParams.get('cmd');
+    if(cmd!=='get_server_friendly_name' && cmd!=='get_history') return;
+    const lookup=cmd==='get_history'?history:account;
+    lookup.resolve();
+    return resume.promise.then(()=>Response.json({response:{result:'success',
+      data:lookup===history?{data:rows}:'Cinema'}}));
+  }});
+  const me=get('/api/me',2,401), recapRequest=get(recap,2,401);
+  await Promise.all([account.promise,history.promise]);
+  await get('/api/logout',2,200,'POST',{});
+  resume.resolve();
+  await Promise.all([me,recapRequest]);
+});
+
+test('on this day never delivers an in-flight reply to a signed-out browser', async t => {
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  let release, started;
+  const pending=new Promise(resolve=>{ release=resolve; });
+  const requested=new Promise(resolve=>{ started=resolve; });
+  const {get}=await app(t,{respond:url=>{
+    if(url.searchParams.get('cmd')==='get_history') { started(); return pending; }
+  }});
+  await get('/api/on-this-day?scope=silo',2,400);
+  const headers={'x-review-viewer':(await get('/api/me')).healthToken};
+  const request=get('/api/on-this-day?scope=all',2,401,'GET',null,headers);
+  await requested;
+  await get('/api/logout',2,200,'POST',{});
+  release(Response.json({response:{result:'success',data:{recordsFiltered:0,data:[]}}}));
+  await request;
+  await get('/api/on-this-day',2,401);
+});
 
 test('credits resolve only the signed-in viewer’s recap references and cache verified TMDB details', async t => {
   let lookups=0;
