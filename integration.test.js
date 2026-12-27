@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { createHmac } from 'node:crypto';
 
 const siloId = 'silo:37:default';
 const link = { link: true };
@@ -21,7 +22,7 @@ async function updateSettings(viewer, changes) {
   return viewer(settings, { settingsToken: account.settingsToken, ...account.settings, ...changes });
 }
 
-async function setup(t, { offline = false, login = true } = {}) {
+async function setup(t, { offline = false, login = true, guide = false } = {}) {
   const plexUsers = [{ user_id: 1, username: 'Owner', is_admin: 1 }, { user_id: 2, username: 'Same' }];
   const upstream = {
     plex: 2, silo: '37', pending: false, profiles: [{ id: 'default', name: 'Same', has_pin: false }],
@@ -35,10 +36,25 @@ async function setup(t, { offline = false, login = true } = {}) {
   process.env = { RE_VIEW_DATA_DIR: dir, SESSION_SECRET: 'test-secret', TAUTULLI_URL: 'http://tautulli.test',
     TAUTULLI_API_KEY: 'test-key', SILO_URL: 'https://silo.test', SILO_API_KEY: 'private-test-token',
     SILO_LOGIN: String(login) };
+  if (guide) {
+    process.env.WATCHPATH_URL = 'https://guide.test/';
+    process.env.WATCHPATH_SYNC_SECRET = 'private-test-synchronisation-secret';
+    upstream.requests = [];
+  }
   let handle;
   t.mock.method(http, 'createServer', fn => { handle = fn; return { listen() {} }; });
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const { hostname, pathname, searchParams: q } = new URL(input);
+    if (hostname === 'guide.test') {
+      if (pathname === '/catalog.json') return Response.json([
+        {id:'flow',name:'Flow',nodes:[{key:'a',title:'Flow',type:'movie',tmdb:823219},{key:'b',title:'Next',type:'movie'}]},
+        {id:'classic',name:'Classic',nodes:[{key:'one',title:'Classic',type:'movie'},{key:'two',title:'Return',type:'movie'}]},
+      ]);
+      if (pathname !== '/integrations/re-view/progress') throw Error('Wrong progress endpoint');
+      upstream.requests.push({body:JSON.parse(options.body), headers:options.headers});
+      if (upstream.waitForSync) await upstream.waitForSync();
+      return Response.json(upstream.sync || {version:1, providers:[],syncedAt:0,franchises:[]});
+    }
     if (hostname === 'plex.tv') {
       if (pathname === '/api/v2/pins') return Response.json({ id: ++nextPin, code: 'approve' });
       if (/^\/api\/v2\/pins\/\d+$/.test(pathname))
@@ -655,4 +671,68 @@ test('a removed Plex account leaves the Silo viewer with only their own history 
   await user('/api/img?kind=thumb&ref=' + combined.movies.top[0].artRef, null, 404);
   await user(unlink, await user.proof());
   assert.equal((await user(me)).linked, false);
+});
+
+const guidePath = '/api/watchpath';
+const proofFor = id => createHmac('sha256','private-test-synchronisation-secret').update('re-view:v1:'+id).digest('hex');
+const guideRequest = async (viewer, scope='all') =>
+  ({year:2024, guideToken:(await viewer(story+'&server='+scope)).guideToken});
+
+test('franchise progress is opt-in, private and separate from the yearly response', async t => {
+  const {client,upstream}=await setup(t,{guide:true});
+  const a=client(), b=client();
+  await a(guidePath,{},401);
+  await a.plex();
+  await b.silo();
+  const request = await guideRequest(a);
+  assert.ok(request.guideToken);
+  assert.equal(upstream.requests.length,0);
+  await a(guidePath,{...request,user:1},400);
+  await a(guidePath,{...request,year:2023},409);
+  await b(guidePath,request,409);
+  await a(guidePath,request,403,{'sec-fetch-site':'cross-site'});
+  assert.equal(upstream.requests.length,0);
+  const local = await a(guidePath,request);
+  assert.equal(local.sync.status,'consent');
+  assert.equal(local.unfinished[0].finished,0);
+  assert.deepEqual(upstream.requests[0].body,{plex:proofFor('2')});
+  assert.equal(upstream.requests[0].headers.Authorization,'Bearer private-test-synchronisation-secret');
+  assert.equal((await b(guidePath,await guideRequest(b))).unfinished[0].finished,1);
+  assert.deepEqual(upstream.requests[1].body,{silo:proofFor(siloId)});
+
+  await a(poll,await a.start(linkSilo));
+  await a(guidePath,request,409);
+  upstream.sync={version:1,providers:['plex','silo'],syncedAt:Date.now(),franchises:[
+    {id:'flow',available:['a','b'],watched:['a','b'],started:true,episodes:{}},
+    {id:'classic',available:['one','two'],watched:['one'],started:true,episodes:{}},
+  ]};
+  for (const [user,scope] of [[a,'plex'],[b,'silo'],[a,'all']]) {
+    const result=await user(guidePath,await guideRequest(user,scope));
+    assert.deepEqual(upstream.requests.at(-1).body,{plex:proofFor('2'),silo:proofFor(siloId)});
+    assert.equal(result.sync.status,'synced');
+    assert.deepEqual(result.unfinished.map(item=>item.gap),['Return']);
+    assert.deepEqual(result.suggestions,[]);
+    assert.doesNotMatch(JSON.stringify(result),/silo:37|[a-f0-9]{64}/);
+  }
+  upstream.sync=null;
+  const revoked=await a(guidePath,await guideRequest(a,'plex'));
+  assert.equal(revoked.sync.status,'consent');
+  assert.equal(revoked.unfinished[0].finished,1);
+  assert.ok(revoked.suggestions.some(p=>p.id==='classic'));
+});
+
+test('unlink during a Watchpath refresh discards in-flight progress', async t => {
+  const {client,upstream}=await setup(t,{guide:true});
+  const viewer=client();
+  await viewer.plex();
+  await viewer(poll,await viewer.start(linkSilo));
+  const pending=Promise.withResolvers(), received=Promise.withResolvers();
+  upstream.waitForSync=()=>{received.resolve();return pending.promise};
+  const response=viewer(guidePath,await guideRequest(viewer),409);
+  await received.promise;
+  await viewer(unlink,await viewer.proof());
+  pending.resolve();
+  await response;
+  await viewer(guidePath,await guideRequest(viewer));
+  assert.deepEqual(upstream.requests.at(-1).body,{plex:proofFor('2')});
 });

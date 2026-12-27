@@ -7,6 +7,7 @@ import { createSiloLogin } from './silo-login.js';
 import { combine, defaultSettings, profileStore, settingsStore } from './sources.js';
 import { createArtwork } from './artwork.js';
 import { createWatchpath } from './watchpath.js';
+import { lifetimeHistory } from './lifetime.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -133,8 +134,8 @@ const artwork = createArtwork({
 // Report each problem once per refresh. Never log the title, viewer, URL or credential.
 const artworkWarnings = new Set();
 
-async function tautulli(cmd, params) {
-  const j = await (await fetch(tautulliUrl(cmd, params))).json();
+async function tautulli(cmd, params, signal) {
+  const j = await (await fetch(tautulliUrl(cmd, params), { signal })).json();
   if (j.response?.result !== 'success') throw new Error(`Tautulli ${cmd} failed: ${j.response?.message}`);
   return j.response.data;
 }
@@ -150,8 +151,11 @@ function cached(key, ms, fn) {
   const hit = cache.get(key);
   if (hit && hit.until > Date.now()) return hit.p;
   const p = fn();
-  cache.set(key, { until: Date.now() + ms, p });
-  p.catch(() => cache.delete(key));
+  const entry = { until: Date.now() + ms, p };
+  cache.set(key, entry);
+  const drop = () => { if (cache.get(key) === entry) cache.delete(key); };
+  if (key.startsWith('watchpath:')) setTimeout(drop, ms).unref();
+  p.catch(drop);
   return p;
 }
 
@@ -617,20 +621,19 @@ const routes = {
 
   'GET /api/wrapped': async (req, res, url) => {
     const snapshot = pairingRevision;
-    const { viewer, self, pairs, revision, artworkOwner } = await identity(req);
+    const { viewer, self, pair, pairs, revision, artworkOwner } = await identity(req);
     // A personal recap is never an admin operation. Old clients may still
     // supply a user parameter, but it can only refer to the current viewer.
     if (url.searchParams.getAll('user').some(id => id !== self)) throw httpErr(403, 'Recaps are private.');
     const target = self;
     const year = parseYear(url);
     const scope = scopeOf(url);
-    const [view, prior, catalog] = await Promise.all([
+    const [view, prior] = await Promise.all([
       dataset(year, scope, pairs),
       dataset(year - 1, scope, pairs).catch(e => {
         if (scope === 'plex') throw e;
         return null;
       }),
-      watchpath.catalog(),
     ]);
     // History requests can outlive an unlink in another tab. Never send
     // the old combined history after the viewer has separated the accounts.
@@ -652,19 +655,42 @@ const routes = {
     const lastRows = !prior || prior.warning || view.warning ? [] :
       prior.rows.filter(r => !samePeriod || (r.started || r.date) < cutoff);
     const last = buildWrapped(lastRows, target, year - 1);
-    const franchises = catalog && watchpath.summary(catalog, view.rows, target, year, artwork.register(artworkOwner));
     const twins = twinView(view.users, sharedSettings(pairs, snapshot));
     const recap = buildWrapped(view.rows, target, year, twins.users, artwork.register(artworkOwner), twins.allowed);
     if (recap.twin) recap.twin.name = sharedName(recap.twin.name);
     return {
       ...(silo && { split: emptySplit(), profiles }),
       ...recap,
-      ...(franchises && { watchpath: franchises }),
+      ...(watchpath.url && { watchpath: { url:watchpath.url, loading:true },
+        guideToken:sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),year])) }),
       warning: view.warning || (prior?.warning || !prior ? 'Last year’s comparison is unavailable.' : undefined),
       elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
       previous: last.plays ? { year: year - 1, samePeriod, until, totalSeconds: last.totalSeconds, plays: last.plays, topShow: last.shows.top[0]?.title, topMovie: last.movies.top[0]?.title } : null,
     };
+  },
+
+  // Loading all years and contacting Watchpath must not delay the recap.
+  // Re-resolve the owner on every request. Never accept a viewer ID, profile
+  // selection or provider URL from the browser.
+  'POST /api/watchpath': async (req, res, url) => {
+    if (!watchpath.url) throw httpErr(404, 'Watchpath is disabled.');
+    const { viewer, self, pair, revision, artworkOwner } = await identity(req);
+    const {year,guideToken} = await accountAction(req, url, ['year','guideToken']);
+    if (!Number.isInteger(year) || guideToken !== sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),year])))
+      throw httpErr(409, 'Your recap changed. Please refresh.');
+    const plexId = viewer.provider === 'plex' ? viewer.id : pair?.[0] === self ? self : undefined;
+    const siloId = viewer.provider === 'silo' ? viewer.id : pair?.[1];
+    if (plexId && !await findUser(plexId)) throw httpErr(401, 'Please sign in again.');
+    const [catalog, sync, history] = await Promise.all([
+      watchpath.catalog(), watchpath.progress({plexId, siloId}),
+      lifetimeHistory({tautulli, silo, plexId, siloId, cached}),
+    ]);
+    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+      throw httpErr(409, 'Your account link changed. Refresh your recap.');
+    const ids = [plexId, siloId].filter(Boolean);
+    const guide = watchpath.summary(catalog, history.rows, ids, year, artwork.register(artworkOwner), sync, history.partial);
+    return guide || { url:watchpath.url, year, unfinished:[], suggestions:[] };
   },
 
   'GET /api/leaderboard': async (req, res, url) => {

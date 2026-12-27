@@ -117,12 +117,12 @@ export function siloBase(url) {
 export function createSilo({ url, apiKey, fetchImpl = fetch }) {
   if (!clean(apiKey)) throw new Error('Missing SILO_API_KEY');
   const prefix = siloBase(url) + '/api/v2/admin/';
-  async function get(path, params) {
+  async function get(path, params, signal = AbortSignal.timeout(30000)) {
     let r;
     try {
       r = await fetchImpl(prefix + path + '?' + new URLSearchParams(params), {
         headers: { Accept: 'application/json', Authorization: 'Bearer ' + apiKey.trim() },
-        redirect: 'error', signal: AbortSignal.timeout(30000),
+        redirect: 'error', signal,
       });
     } catch { throw new Error('Could not reach Silo'); }
     if (!r.ok) {
@@ -155,25 +155,53 @@ export function createSilo({ url, apiKey, fetchImpl = fetch }) {
 
   async function history(year) {
     const from = new Date(year, 0, 1), to = new Date(year + 1, 0, 1);
-    const params = { limit: 200, started_after: from.toISOString(), started_before: to.toISOString() };
+    const params = { started_after: from.toISOString(), started_before: to.toISOString() };
+    const { rows } = await playback(params, { from, to });
+    return rows;
+  }
+
+  // The profile ID alone isn't unique. Send both constraints on every page
+  // and verify both again before accepting a session, even on older servers.
+  async function profileHistory(id, signal) {
+    const match = /^silo:(\d+):(.+)$/.exec(id);
+    if (!match) throw invalid();
+    const user_id = match[1], profile_id = decodeURIComponent(match[2]);
+    if (profile_id === '.' || profile_id === '..' || siloProfileId(user_id, profile_id) !== id) throw invalid();
+    return playback({ user_id, profile_id }, { signal });
+  }
+
+  async function playback(filters, { from = -Infinity, to = Infinity, signal }) {
+    const params = { limit: 200, ...filters };
     const sessions = new Map(), cursors = new Set();
-    do {
-      const result = await get('playback-history', params);
-      if (!Array.isArray(result?.items) || typeof result.page?.has_more !== 'boolean') throw invalid();
-      for (const row of result.items) {
-        if (!clean(row?.session_id)) throw invalid();
-        const start = Date.parse(row.started_at), end = Date.parse(row.ended_at);
-        if (!Number.isFinite(start) || !Number.isFinite(end)) throw invalid();
-        if (start < from || start >= to || !['movie', 'episode'].includes(row.media_type)) continue;
-        sessions.set(row.session_id, session(row, start / 1000, end / 1000));
-      }
-      if (!result.page.has_more) break;
-      const cursor = result.page.next_cursor;
-      if (!clean(cursor) || cursors.has(cursor) || !result.items.length) throw invalid();
-      cursors.add(cursor);
-      params.cursor = cursor;
-    } while (true);
-    return groupSessions([...sessions.values()]);
+    let partial = false;
+    try {
+      do {
+        signal?.throwIfAborted();
+        const result = await get('playback-history', params, signal);
+        if (!Array.isArray(result?.items) || typeof result.page?.has_more !== 'boolean') throw invalid();
+        if (filters.user_id && result.items.length > params.limit) throw invalid();
+        for (const row of result.items) {
+          if (filters.user_id && (String(row?.user_id) !== filters.user_id || row?.profile_id !== filters.profile_id)) continue;
+          if (!clean(row?.session_id)) throw invalid();
+          const start = Date.parse(row.started_at), end = Date.parse(row.ended_at);
+          if (!Number.isFinite(start) || !Number.isFinite(end)) throw invalid();
+          if (start < from || start >= to || !['movie', 'episode'].includes(row.media_type)) continue;
+          sessions.set(row.session_id, session(row, start / 1000, end / 1000));
+        }
+        if (!result.page.has_more) break;
+        const cursor = result.page.next_cursor;
+        if (!clean(cursor) || cursors.has(cursor) || !result.items.length) throw invalid();
+        cursors.add(cursor);
+        if (filters.user_id && cursors.size >= 250) throw invalid();
+        params.cursor = cursor;
+      } while (true);
+    } catch (error) {
+      // Only Watchpath can show partial progress. The yearly recap still
+      // requires a complete response for the server totals and rankings.
+      if (!filters.user_id) throw error;
+      partial = true;
+    }
+    return { rows: groupSessions([...sessions.values()]), partial };
   }
 
   // Silo archives UTC days. Prefer estimated playback egress (including proxy
@@ -195,5 +223,5 @@ export function createSilo({ url, apiKey, fetchImpl = fetch }) {
     }
     return { year, bytes, months, playbackOnly };
   }
-  return { users, history, bandwidth };
+  return { users, history, profileHistory, bandwidth };
 }

@@ -808,6 +808,63 @@ function recap(count) {
   return {...buildWrapped(rows,1,2026,[],register),user:{name:'Viewer'},elapsedDays:90};
 }
 
+const scenePhoto=html=>html.match(/<div class="photo"><img [^>]*>/)?.[0];
+const photoSource=html=>scenePhoto(html)?.match(/src="([^"]+)"/)?.[1];
+
+test('recap backgrounds alternate both top fives in chapter order across jumps and scrolling',async()=>{
+  const rows=Array.from({length:12},(_,i)=>({
+    user_id:1,started:new Date(2026,2,i+1,19).getTime()/1000,duration:7200-i*200,platform:'TV',
+    ...(i%2===0?{media_type:'episode',grandparent_title:'Show '+i,title:'Pilot'}:{media_type:'movie',title:'Film '+i}),
+  }));
+  const data={...buildWrapped(rows,1,2026,[],({title})=>title.split(' ')[1]),user:{name:'Viewer'},elapsedDays:90,
+    previous:{year:2025,totalSeconds:7200}};
+  const {html,click}=await page('',data);
+  const src=n=>'/api/img?ref='+n+'&#38;kind=art';
+  assert.equal(buttons(html(),'backdrop').length,2);
+  await click('play');
+  const labels=buttons(html(),'goto').map(b=>b.match(/aria-label="([^"]+)"/)[1]);
+  const streak=labels.indexOf('Longest streak');
+  assert.equal(photoSource(html()),src(0));
+  await click('goto',String(streak));
+  const chosen=photoSource(html());
+  assert.ok(chosen&&chosen!==src(0));
+  assert.match(scenePhoto(html()),/fetchpriority="high"/);
+  await click('prev');
+  await click('next');
+  assert.equal(photoSource(html()),chosen);
+  await click('scroll');
+  const scenes=html().split(/<section class="screen" data-scene="\d+">/).slice(1);
+  assert.equal(photoSource(scenes[streak]),chosen);
+  const generic=scenes.filter(scenePhoto);
+  assert.deepEqual(generic.map(photoSource),[0,1,2,3,4,5,6,7,8,9,0].map(src));
+  for(const entry of generic){
+    const tag=scenePhoto(entry);
+    assert.match(tag,/loading="lazy"/);
+    assert.ok(tag.includes('data-poster="'+photoSource(entry).replace('kind=art','kind=thumb')+'"'));
+  }
+  for(const label of ['Top show','Top movie','Biggest binge','Bookends','Transcode shame','The graveyard','The Night Owl']){
+    const entry=scenes[labels.indexOf(label)];
+    assert.ok(entry,label);
+    assert.equal(scenePhoto(entry),undefined,label);
+  }
+});
+
+test('single-library recaps skip missing or duplicate images and can fall back to a poster',async()=>{
+  const data=recap(1);
+  data.shows.top.push(
+    {...data.shows.top[0],title:'Duplicate'},
+    {title:'No art',seconds:1200,plays:1},
+    {title:'Poster only',seconds:600,plays:1,thumb:'/library/metadata/64/thumb'},
+  );
+  const {html,click}=await page('',data);
+  await click('play');
+  assert.match(scenePhoto(html()),/ref=ref-0&#38;kind=art/);
+  await click('next');
+  assert.match(scenePhoto(html()),/class="poster-wash" src="\/api\/img\?src=%2Flibrary%2Fmetadata%2F64%2Fthumb"/);
+  await click('scroll');
+  assert.doesNotMatch(html(),/src=""|undefined|NaN/);
+});
+
 test('movie-only highlights and spotlight work without artwork or a TMDB reference', async () => {
   const rows = [10,14].map(hour => ({
     user_id:1,started:new Date(2026,2,1,hour).getTime()/1000,duration:5400,
@@ -1013,6 +1070,18 @@ test('a late named PNG cannot replace a private export after changing privacy',a
   app.finishExport();
   const actual=await app.exported();
   assert.doesNotMatch(JSON.stringify(actual),privateInfo);
+});
+
+test('a shared chapter and its editor use the same backdrop selected for playback',async()=>{
+  const {html,click,exported}=await sharingPage();
+  await click('play');
+  const index=buttonValue(buttons(html(),'goto').find(b=>b.includes('aria-label="Daily rhythm"')));
+  await click('goto',index);
+  const src=photoSource(html());
+  assert.match(src,/ref=ref-2&#38;kind=art/);
+  await click('card',index);
+  assert.equal(photoSource(html()),src);
+  assert.ok((await exported()).images.includes(src.replace('&#38;','&')));
 });
 
 test('story and scroll share the selected chapter and return to the original view',async()=>{
