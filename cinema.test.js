@@ -859,6 +859,39 @@ function recap(count) {
 }
 
 const scenePhoto=html=>html.match(/<div class="photo"><img [^>]*>/)?.[0];
+test('a saved Watchpath shelf renders without a new check and keeps cards during a refresh', async()=>{
+  const calls=[], checks=[];
+  const guide={url:'https://guide.test/',year:2026,sources:{plex:'history'},
+    suggestions:[{id:'one',name:'A new adventure',first:'Part one',reason:'Your favourites'}]};
+  let updating=false;
+  const live={
+    connect:async()=>({name:'Sam',id:'1',server:'My server',years:[2026]}),
+    load:async()=>({...recap(2),guideToken:'proof',watchpath:{...guide,updating}}),
+    watchpath:async(...args)=>{
+      calls.push(args);
+      return new Promise(resolve=>checks.push(resolve));
+    },
+  };
+  const shelf={};
+  const open=()=>page('',null,{},null,null,{browser:{live},render(){},lookup:s=>s==='.watchpath'?shelf:null});
+  const fresh=await open();
+  assert.match(fresh.html(),/A new adventure/);
+  assert.doesNotMatch(fresh.html(),/Checking lifetime progress|Updating progress/);
+  assert.deepEqual(calls,[]);
+  const manual=fresh.click('refresh-guide');
+  assert.match(shelf.outerHTML,/Updating progress…[\s\S]*A new adventure/);
+  assert.deepEqual(calls,[[2026,'proof',true]]);
+  checks.shift()(guide);
+  await manual;
+  updating=true;
+  const stale=await open();
+  assert.match(stale.html(),/Updating progress…[\s\S]*A new adventure/);
+  assert.deepEqual(calls[1],[2026,'proof',false]);
+  checks.shift()({...guide,suggestions:[]});
+  await setImmediate();
+  assert.doesNotMatch(shelf.outerHTML,/A new adventure|Updating progress/);
+});
+
 test('opening a personal archive year also makes older recaps selectable in Then vs now', async()=>{
   const calls=[];
   const live={
@@ -1438,6 +1471,26 @@ function studioSample() {
   window.ReViewStudioSample(sample,studio);
   return {sample,studio};
 }
+
+test('illustrated chapter highlights keep their personal captions and artwork in both pickers',async()=>{
+  const {sample}=studioSample();
+  const window={};
+  runInNewContext(readFileSync(new URL('./dev/cinema/eras-sample.js',import.meta.url),'utf8'),{window});
+  window.ReViewErasSample(sample);
+  const {html,click}=await page('',null,{},sample);
+  const check=(cmd)=>{
+    for(const [chapter,caption] of [['evolution',/January · /],['personality',/The Binge Machine/]]){
+      const card=buttons(html(),cmd).find(b=>b.includes('Your viewing '+chapter));
+      assert.ok(card?.includes(`src="assets/viewing-${chapter}.jpg"`),chapter+' '+cmd);
+      assert.match(card,caption);
+    }
+  };
+  check('moment');
+  await click('browse');
+  check('goto');
+  await click('layout','list');
+  check('goto');
+});
 
 test('the 60s cut includes all four studio chapters and preserves the current chapter in the full picker', async () => {
   const {sample}=studioSample();

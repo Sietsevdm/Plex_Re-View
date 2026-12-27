@@ -156,8 +156,8 @@ export function siloAccess(url, { account, profile, proof, access, refresh }) {
 
 // Access belongs to this particular authenticated browser session. A stored
 // account link alone never grants library access. A cache entry contains only
-// matches from one verified identity, never the combined franchise results.
-export function librarySessions({store, restore} = {}) {
+// title and progress data from one verified identity.
+export function librarySessions({store, restore, invalidate} = {}) {
   const sessions = new Map();
   const keyOf = cookie => store && cookie ? store.key(cookie) : cookie;
   function remove(key, id) {
@@ -166,6 +166,7 @@ export function librarySessions({store, restore} = {}) {
     for (const [owner, grant] of session) {
       if (id && id !== owner) continue;
       session.delete(owner);
+      invalidate?.(key);
       grant.stop.abort();
       void grant.reader.close?.();
       store?.forget(key, owner);
@@ -173,6 +174,7 @@ export function librarySessions({store, restore} = {}) {
     if (!session.size) sessions.delete(key);
   }
   function install(key, {id, until, secondary, checkedAt, credentials}, reader) {
+    invalidate?.(key);
     if (!sessions.has(key)) sessions.set(key, new Map());
     const provider = id.startsWith('silo:') ? 'silo' : 'plex';
     const grant = {id, provider, reader, secondary, until, checkedAt, credentials, stop:new AbortController()};
@@ -213,7 +215,7 @@ export function librarySessions({store, restore} = {}) {
       };
       const result = await readLibrary(grant.provider, get, row => seasonsFor(catalog, row), signal);
       if (denied.signal.aborted) return fail(401);
-      if (result.partial && !result.rows.length) return fail();
+      if (result.partial && !result.rows.length && !result.seen?.length) return fail();
       return { ...result, id:grant.id };
     } catch (error) {
       if (error.issue) return { id:grant.id, issue:error.issue };
@@ -239,11 +241,13 @@ export function librarySessions({store, restore} = {}) {
       const key = keyOf(cookie);
       const session = sessions.get(key);
       const grants = catalog?.index ? ids.map(id => session?.get(id)).filter(g => g && g.until > Date.now()) : [];
-      const results = await Promise.all(grants.map(async grant => {
+      const reads = grants.map(grant => {
         if (grant.pending) return grant.pending;
         if (!refresh && grant.cache?.catalog === catalog && grant.cache.until > Date.now())
           return grant.cache.result;
         delete grant.cache;
+        invalidate?.(key);
+        grant.scan = Symbol();
         grant.pending = scan(grant, catalog).then(result => {
           // A failed refresh must not replace the last successful check or
           // extend its age. This timestamp belongs to this session grant.
@@ -251,6 +255,9 @@ export function librarySessions({store, restore} = {}) {
             grant.checkedAt = Date.now();
             grant.cache = { result, catalog, until:Date.now() + 300000 };
             if (grant.credentials) store?.save(key, grant);
+          } else if (!grant.stop.signal.aborted && !result.issue) {
+            // Share useful partial matches briefly, without marking the check successful.
+            grant.cache = { result, catalog, until:Date.now() + 60000 };
           } else if (!grant.stop.signal.aborted && ['signin','server'].includes(result.issue)) {
             store?.forget(key, grant.id);
           }
@@ -258,11 +265,16 @@ export function librarySessions({store, restore} = {}) {
           return result;
         }).finally(() => { delete grant.pending; });
         return grant.pending;
-      }));
+      });
+      const scans = grants.map(g => g.scan);
+      const results = await Promise.all(reads);
       // Check again just before serving the response. History can finish
-      // after a fast (or cached) library scan and a simultaneous logout.
+      // after a fast (or cached) library scan, logout or newer refresh.
       return {
-        current:() => grants.every(g => !g.stop.signal.aborted && g.until > Date.now()),
+        current:() => grants.every((g,i) => !g.stop.signal.aborted && g.until > Date.now() && g.scan === scans[i]),
+        // A partial scan has a shorter lifetime than a complete one. Use the
+        // actual cache deadlines even when the two scans finished minutes apart.
+        refreshAt:Math.min(...grants.map(g => g.cache?.until ?? 0)),
         results, libraries:results.filter(r => !r.issue),
       };
     },

@@ -32,12 +32,9 @@
   & .playback :is(.between,.transport,.segments){position:relative}
   & .transport [data-left],& .time-play time{font-variant-numeric:tabular-nums}
   & .cuts .short-cut{gap:7px}
-  & .still-art .map-preview,& .still-art .persona-preview{display:grid;place-items:center;inset:0;position:absolute;overflow:hidden}
+  & .still-art .map-preview{display:grid;place-items:center;inset:0;position:absolute;overflow:hidden}
   & .map-preview{--gold:#94eed1;background:radial-gradient(ellipse at 38% 38%,#235166,#0d253a)}
   & .map-preview .world-map{width:93%;fill:#81b1c8;stroke:#264a5a;stroke-width:1.75}
-  & .persona-preview{background:radial-gradient(ellipse at 50% 70%,#965921,#241729 85%);color:#fff3bc}
-  & .persona-preview svg{width:44%;height:68%;stroke-width:1.2;filter:drop-shadow(0 0 15px #f4a44b)}
-  & .persona-preview:after{content:"";position:absolute;height:87%;aspect-ratio:1;border-radius:50%;border:1px solid #ffd58770;outline:1px dashed #ffd58755;outline-offset:4px}
   & .anniversary{padding-block:26px;border-top:1px solid var(--line);margin-top:30px}
   & .anniversary-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:16px;margin-top:18px}
   & .anniversary article{display:flex;align-items:center;gap:15px;min-width:0;background:linear-gradient(112deg,#ffffff0a,transparent);border-radius:8px}
@@ -132,14 +129,16 @@
     & .time-play time{font-size:12px}
   }
 }
+@container cinema (max-width:650px){
+  #rv-cinema .hero .cuts .action{font-size:12px;padding-inline:9px;gap:4px}
+  #rv-cinema .hero .cuts .action svg{width:15px}
+}
 @container cinema (max-width:570px){
   #rv-cinema{
     & .screen-persona{grid-template-columns:minmax(0,1fr)}
     & .festival{width:185px;grid-row:1;font-size:11px}
     & .cast-choice:nth-child(n+4) :is(.portrait,.cover){display:none}
     & .cast-choice:nth-child(n+4) b{font-size:11px}
-    & .hero .cuts .action{font-size:12px;padding-inline:9px;gap:4px}
-    & .hero .cuts .action svg{width:15px}
     & .hero .cuts .action[data-cmd=card]{font-size:0;gap:0;width:44px}
     & .time-film:has(.time-play:nth-child(5)){grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 0}
     & .time-film:has(.time-play:nth-child(5)) .cover{max-width:78px}

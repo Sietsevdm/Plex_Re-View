@@ -37,8 +37,12 @@ const sessions = createSessionStore({
   directory:dataDirectory, secret:process.env.SESSION_SECRET, tautulliURL:TAUTULLI_URL,
   plexURL:PLEX_URL, siloURL:siloLogin ? siloURL : null, links, libraries:!!watchpath.url,
 });
+// Only retain rendered guide data in memory. A new library grant or scan
+// invalidates every year in that browser without touching another session.
+const guideSnapshots = new Map();
 const libraries = librarySessions({
   store:sessions,
+  invalidate:key => guideSnapshots.delete(key),
   restore:({id, credentials}) => id.startsWith('silo:')
     ? siloAccess(siloURL, credentials) : restorePlexAccess(PLEX_URL, PLEX_HEADERS, credentials),
 });
@@ -79,6 +83,8 @@ const files = new Map([
   ['/assets/dunes.jpg', 'image/jpeg'],
   ['/assets/year-in-film-2026.jpg', 'image/jpeg'],
   ['/assets/night-owl.jpg', 'image/jpeg'],
+  ['/assets/viewing-evolution.jpg', 'image/jpeg'],
+  ['/assets/viewing-personality.jpg', 'image/jpeg'],
   ['/assets/back-from-grave.jpg', 'image/jpeg'],
   ['/assets/comfort-show.jpg', 'image/jpeg'],
   ['/assets/rewatch-king.jpg', 'image/jpeg'],
@@ -137,7 +143,7 @@ function endSession(req) {
   const cookie = getCookie(req, 'rv', true);
   if (!cookie) return;
   try { sessions.logout(cookie); }
-  finally { libraries.drop(cookie); }
+  finally { libraries.drop(cookie); guideSnapshots.delete(sessions.key(cookie)); }
 }
 function beginSession(req, res, viewer) {
   endSession(req);
@@ -668,6 +674,38 @@ async function checkPlex(req, res, url) {
 // Health and the franchise shelf check the same identities and data. A
 // settings refresh also retries the public catalog and both history sources.
 const healthToken = (req, viewer, pair) => sign('health:' + linkToken(req, viewer, pair));
+const guideProof = (req, viewer, pair, self, year) =>
+  sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),self,year]));
+
+// Keep the last presentation, not playback rows or credentials. A normal
+// reload can paint it with the recap. Older cards stay visible while the
+// browser rechecks progress against both libraries in the background.
+function savedGuide(req, token, artworkOwner) {
+  const saved = guideSnapshots.get(sessions.key(getCookie(req,'rv',true)))?.get(token);
+  if (!saved || saved.until <= Date.now()) return {url:watchpath.url, loading:true};
+  // The bounded artwork index may evict a reference before its card ages out.
+  const {unfinished = [], unconfirmed = []} = saved.guide;
+  const expired = card => card.poster?.artRef && !artwork.lookup(artworkOwner,card.poster.artRef);
+  if (unfinished.some(expired) || unconfirmed.some(expired)) return {url:watchpath.url, loading:true};
+  return saved.refreshAt <= Date.now() ? {...saved.guide, updating:true} : saved.guide;
+}
+function rememberGuide(req, token, guide, refreshAt) {
+  const states = Object.values(guide.sources);
+  if (guide.unavailable || guide.partial || states.some(s => !['library','history','partial'].includes(s))) return;
+  const key = sessions.key(getCookie(req,'rv',true));
+  const entries = guideSnapshots.get(key) || new Map();
+  entries.delete(token);
+  entries.set(token, {guide, refreshAt, until:Date.now() + 30 * 60000});
+  if (entries.size > 5) entries.delete(entries.keys().next().value);
+  guideSnapshots.set(key,entries);
+  if (guideSnapshots.size > 512) guideSnapshots.delete(guideSnapshots.keys().next().value);
+}
+setInterval(() => {
+  for (const [key, entries] of guideSnapshots) {
+    for (const [token, saved] of entries) if (saved.until <= Date.now()) entries.delete(token);
+    if (!entries.size) guideSnapshots.delete(key);
+  }
+}, 60000).unref();
 // The same session/link proof binds all personal history reads to the active viewer.
 function checkViewer(req, viewer, pair) {
   if (req.headers['x-review-viewer'] !== healthToken(req, viewer, pair))
@@ -714,16 +752,22 @@ async function viewerHistory(req, owner, scope) {
   return history;
 }
 
-async function progressFor(req, { viewer, self, pair, revision }, refresh, health = false) {
+function progressIds({ viewer, self, pair }) {
   const plexId = viewer.provider === 'plex' ? viewer.id : pair?.[0] === self ? self : undefined;
   const siloId = viewer.provider === 'silo' ? viewer.id : pair?.[1];
-  if (plexId && !await findUser(plexId)) throw httpErr(401, 'Please sign in again.');
   const ids = [plexId, siloId].filter(Boolean);
+  return { plexId, siloId, ids };
+}
+async function progressFor(req, owner, refresh, health = false) {
+  const { viewer, revision } = owner;
+  const { plexId, siloId, ids } = progressIds(owner);
+  if (plexId && !await findUser(plexId)) throw httpErr(401, 'Please sign in again.');
   const cookie = getCookie(req, 'rv', true);
+  if (refresh) guideSnapshots.delete(sessions.key(cookie));
   const catalogRequest = watchpath.catalog(health && refresh);
   const [catalog, access, history] = await Promise.all([
     catalogRequest, catalogRequest.then(data => libraries.read(cookie, ids, data, refresh)),
-    lifetimeHistory({tautulli, silo, plexId, siloId, cached, details:health, refresh:health && refresh}),
+    lifetimeHistory({tautulli, silo, plexId, siloId, cached, details:true, refresh}),
   ]);
   if (!access.current() || revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
     throw httpErr(409, 'Your account link changed. Refresh your recap.');
@@ -739,7 +783,8 @@ async function progressFor(req, { viewer, self, pair, revision }, refresh, healt
       checkedAt:entry?.checkedAt, ...history.sources[source],
     } : status;
   }
-  return { catalog, ids, history, libraries:access.libraries, sources };
+  const refreshAt = Math.min(access.refreshAt, ...Object.values(history.sources).map(h=>(h.historyAt ?? 0) + 5 * 60000));
+  return { catalog, ids, history, libraries:access.libraries, sources, refreshAt };
 }
 
 // Accept only opaque references already issued by this server and recheck
@@ -856,11 +901,11 @@ const routes = {
     const twins = twinView(view.users, sharedSettings(pairs, snapshot));
     const recap = buildWrapped(view.rows, target, year, twins.users, artwork.register(artworkOwner), twins.allowed);
     if (recap.twin) recap.twin.name = sharedName(recap.twin.name);
+    const guideToken = watchpath.url && guideProof(req,viewer,pair,self,year);
     return {
       ...(silo && { split: emptySplit(), profiles }),
       ...recap,
-      ...(watchpath.url && { watchpath: { url:watchpath.url, loading:true },
-        guideToken:sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),year])) }),
+      ...(guideToken && { watchpath:savedGuide(req,guideToken,artworkOwner), guideToken }),
       warning: view.warning || (!comparing && (prior?.warning || !prior) ? 'Last year’s comparison is unavailable.' : undefined),
       elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
@@ -929,13 +974,15 @@ const routes = {
     const { viewer, pair, artworkOwner } = owner;
     const {year,guideToken,refresh = false} = await accountAction(req, url, ['year','guideToken','refresh']);
     if (typeof refresh !== 'boolean') throw httpErr(400, 'Invalid refresh option.');
-    if (!Number.isInteger(year) || guideToken !== sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),year])))
+    if (!Number.isInteger(year) || guideToken !== guideProof(req,viewer,pair,owner.self,year))
       throw httpErr(409, 'Your recap changed. Please refresh.');
-    const { catalog, ids, history, libraries:library, sources } = await progressFor(req, owner, refresh);
+    const { catalog, ids, history, libraries:library, sources, refreshAt } = await progressFor(req, owner, refresh);
     const guide = watchpath.summary(catalog, history.rows, ids, year, artwork.register(artworkOwner), library, history.partial);
     const complete = library.filter(l => !l.partial);
-    return { ...(guide || { url:watchpath.url, year, unfinished:[], suggestions:[] }), sources,
+    const result = { ...(guide || { url:watchpath.url, year, unfinished:[], suggestions:[] }), sources,
       provider:viewer.provider, checkedAt:complete.length ? Math.min(...complete.map(l => l.checkedAt)) : undefined };
+    rememberGuide(req,guideToken,result,refreshAt);
+    return result;
   },
 
   'GET /api/leaderboard': async (req, res, url) => {
@@ -980,6 +1027,7 @@ const routes = {
   'POST /api/admin/refresh': async req => {
     await requireAdmin(req);
     cache.clear();
+    guideSnapshots.clear();
     artwork.clear();
     artworkWarnings.clear();
     return { ok: true };
@@ -992,10 +1040,23 @@ const routes = {
   'GET /api/recommendations': async (req, res, url) => {
     const owner=await identity(req);
     const scope=historyScope(url,true), year=parseYear(url);
-    const history=await viewerHistory(req, owner, 'all');
-    const data=await recommend({rows:history.rows, partial:history.partial, year, scope,
+    checkViewer(req,owner.viewer,owner.pair);
+    // A library can know about a play that predates activity logging. Share
+    // the shelf's verified scans even with a single-server filter selected.
+    const cookie=getCookie(req,'rv',true);
+    const [history, access]=await Promise.all([
+      viewerHistory(req,owner,'all'),
+      artwork.enabled && watchpath.url
+        ? watchpath.catalog().then(catalog=>libraries.read(cookie,progressIds(owner).ids,catalog,false))
+        : null,
+    ]);
+    checkHistoryOwner(req,owner);
+    const library=access?.libraries||[];
+    const data=await recommend({rows:history.rows, seenRows:library.flatMap(l=>l.seen||[]),
+      partial:history.partial||library.some(l=>l.seenPartial), year, scope,
       register:artwork.register(owner.artworkOwner), related:artwork.enabled && artwork.recommendations});
     checkHistoryOwner(req, owner);
+    if (access && !access.current()) throw httpErr(409, 'Your library access changed. Refresh your recap.');
     return data;
   },
 

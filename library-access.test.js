@@ -77,6 +77,28 @@ test('Plex retries interrupted discovery, ignores other servers and keeps the ac
   assert.equal(attempts,2);
 });
 
+test('a late cached read cannot overwrite progress after a newer scan or revoked access',async()=>{
+  const store=librarySessions(), catalog={index:new Map()};
+  const key='session.'+(Date.now()+60000)+'.signature', ids=['silo:42:kids'];
+  let denied=false;
+  store.attach(key,ids[0],{open:async()=>{
+    if(denied) throw Object.assign(new Error(),{code:403});
+    return async()=>({items:[]});
+  }});
+  const read=refresh=>store.read(key,ids,catalog,refresh);
+  const first=await read(false), cached=await read(false);
+  const [fresh,shared]=await Promise.all([read(true),read(false)]);
+  assert.equal(first.current(),false);
+  assert.equal(cached.current(),false);
+  assert.equal(fresh.current(),true);
+  assert.equal(shared.current(),true);
+  denied=true;
+  const revoked=await read(true);
+  assert.equal(revoked.results[0].issue,'signin');
+  assert.equal(fresh.current(),false);
+  assert.equal(shared.current(),false);
+});
+
 test('a session cannot reuse grants through expiry, unlink or logout, including cached and late responses',async t=>{
   let at=100, scans=0;
   t.mock.method(Date,'now',()=>at);

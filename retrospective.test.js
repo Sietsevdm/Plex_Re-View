@@ -219,7 +219,7 @@ test('a large run of Tautulli misses cannot grow the search cache unbounded', as
 test('matched TMDB title details are shared with genre credits, and verified picks are cached and sanitized', async t => {
   const calls = [];
   const item = {type:'tv', title:'Original'};
-  const pick = {id:24, name:' Another series ', first_air_date:'2022-10-25', media_type:'tv', adult:false, unused:'private'};
+  const pick = {id:24, name:' Another series ', original_name:' Autre série ', first_air_date:'2022-10-25', media_type:'tv', adult:false, unused:'private'};
   t.mock.method(globalThis,'fetch',async input => {
     const url = new URL(input);
     calls.push(url.pathname);
@@ -231,7 +231,7 @@ test('matched TMDB title details are shared with genre credits, and verified pic
   const tmdb = createTmdb({token:'test-token'});
   assert.deepEqual(await tmdb.genres(item),[{name:'Music'}]);
   assert.equal((await tmdb.metadata(item,{series:true})).year,1985);
-  const expected = [{title:'Another series',type:'tv',year:2022,guid:'tmdb://24'}];
+  const expected = [{title:'Another series',originalTitle:'Autre série',type:'tv',year:2022,guid:'tmdb://24'}];
   assert.deepEqual(await tmdb.recommendations(item),expected);
   assert.deepEqual(await tmdb.recommendations(item),expected);
   assert.deepEqual(await tmdb.recommendations(item,Date.now()-1),[]);

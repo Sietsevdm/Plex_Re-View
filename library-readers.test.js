@@ -8,6 +8,83 @@ const seasons = row => row.media_type === 'movie' ? [0] : [1, 0];
 const plexPage = (items, extra = {}) => ({ MediaContainer:{ Metadata:items, size:items.length, ...extra } });
 const sections = { MediaContainer:{ Directory:[{type:'movie',key:'1'}, {type:'artist',key:'2'}, {type:'show',key:'3'}] } };
 
+test('Plex listing evidence excludes non-franchise shows and movies without requesting their episodes', async () => {
+  const calls = [];
+  const show = {ratingKey:'42',title:'Started series',year:2013,viewedLeafCount:1,
+    Guid:[{id:'tmdb://42?lang=en&token=private'},{id:'https://private.test'}],lastViewedAt:12345,thumb:'private'};
+  const result = await readLibrary('plex', async path => {
+    calls.push(path);
+    if (path === '/library/sections') return sections;
+    if (path.startsWith('/library/sections/1/')) return plexPage([
+      {ratingKey:'7',title:'Finished film',viewCount:2},
+      {ratingKey:'8',title:'Paused film',viewOffset:'20'},
+      {ratingKey:'9',title:'Unstarted film',viewOffset:0,viewCount:0},
+    ]);
+    if (path.startsWith('/library/sections/3/')) return plexPage([
+      show, show, {ratingKey:'43',title:'Watched TV',viewCount:1},
+      {ratingKey:'44',title:'Paused TV',viewOffset:300},
+      {ratingKey:'45',title:'No activity',leafCount:35,viewedLeafCount:'0'},
+      {ratingKey:'46',title:'Unknown',viewCount:'false',viewOffset:-1},
+    ]);
+    throw new Error('No episode reads');
+  }, () => []);
+  assert.equal(calls.length,3);
+  assert.equal(result.partial,false);
+  assert.deepEqual(result.rows,[]);
+  assert.deepEqual(result.seen.map(r=>r.title || r.grandparent_title).sort(),
+    ['Finished film','Paused TV','Paused film','Started series','Watched TV']);
+  assert.deepEqual(result.seen.find(r=>r.grandparent_title==='Started series'),{
+    media_type:'episode',grandparent_title:'Started series',grandparent_year:2013,grandparent_guids:['tmdb://42'],
+  });
+  assert.doesNotMatch(JSON.stringify(result),/private|ratingKey|lastViewedAt|viewOffset|viewCount/);
+});
+
+test('Silo reads only positive state in each scoped listing and never transfers it to another profile', async () => {
+  const calls = [];
+  const fetchProfile = watched => readLibrary('silo', async path => {
+    calls.push(path);
+    if (path.startsWith('/catalog?type=series')) return {items:[
+      {...series,content_id:'series-tmdb-99',user_state:{played:watched,profile_name:'private'}},
+      {...series,title:'In progress',user_data:{is_in_progress:watched}},
+      {...series,title:'Unknown',user_state:{played:'false'},episode_count:12},
+      {...series,title:'No flags'},
+    ]};
+    if (path.startsWith('/catalog?type=movie')) return {items:[
+      {...movie,user_state:{played:watched}},
+      {...movie,title:'Paused',user_state:{played:false,position_seconds:watched?10:0}},
+      {...movie,title:'No state',user_state:undefined,position_seconds:watched?1:0},
+      {...movie,title:'Empty',user_state:null},
+    ]};
+    throw new Error('Unexpected request');
+  }, () => []);
+  const first = await fetchProfile(true);
+  assert.equal(first.partial,false);
+  assert.deepEqual(first.rows,[]);
+  assert.deepEqual(first.seen.map(r=>r.title || r.grandparent_title).sort(),
+    ['Example','In progress','No state','Paused','Test series']);
+  assert.deepEqual(first.seen.find(r=>r.grandparent_title===series.title).grandparent_guids,
+    ['imdb://tt123','tmdb://99']);
+  assert.doesNotMatch(JSON.stringify(first),/private|profile|user_state|position_seconds|played/);
+  assert.deepEqual(await fetchProfile(false),{rows:[],partial:false});
+  assert.equal(calls.length,4);
+});
+
+test('seen title limits do not truncate franchise reads or change their status', async () => {
+  const result = await readLibrary('plex', async path => {
+    if (path === '/library/sections') return {MediaContainer:{Directory:[{type:'movie',key:1}]}};
+    const start = Number(new URL(path,'https://test.invalid').searchParams.get('X-Plex-Container-Start'));
+    const totalSize = 25001;
+    const items = Array.from({length:Math.min(200,totalSize-start)}, (_,i)=>({
+      ratingKey:i+start,title:'Film '+(i+start),viewCount:1,
+    }));
+    return plexPage(items,{totalSize,offset:start});
+  }, row => row.title==='Film 25000' ? [0] : []);
+  assert.equal(result.partial,false);
+  assert.equal(result.seenPartial,true);
+  assert.equal(result.seen.length,25000);
+  assert.deepEqual(result.rows.map(row=>row.title),['Film 25000']);
+});
+
 test('Plex pages through only video sections, matches series once and merges overlapping episode ranges', async () => {
   const calls = [];
   const show = { ratingKey:17, title:'Test series', year:2017, guid:'plex://show/test', Guid:[{id:'imdb://tt123'}] };
@@ -39,6 +116,7 @@ test('Plex pages through only video sections, matches series once and merges ove
     [1,1,false,false],[1,2,true,true],[0,7,true,false],
   ]);
   assert.deepEqual(episodes[0].grandparent_guids,['plex://show/test','imdb://tt123']);
+  assert.deepEqual(result.seen.filter(row=>row.media_type==='episode').map(r=>r.grandparent_title),['Test series']);
   assert.ok(episodes.every(row => row.seasonComplete));
   assert.doesNotMatch(JSON.stringify(result), /private/);
 });
@@ -77,6 +155,7 @@ test('Silo reads only matching seasons, preserves watched and in-progress status
   ]);
   const episodes = result.rows.filter(row => row.media_type === 'episode');
   assert.deepEqual(episodes[0].grandparent_guids,['imdb://tt123']);
+  assert.deepEqual(result.seen.filter(row=>row.media_type==='episode').map(r=>r.grandparent_title),['Test series']);
   assert.ok(episodes.every(row => row.seasonComplete));
   assert.deepEqual(episodes.map(row => [row.parent_media_index,row.media_index,row.started,row.played]), [
     [1,1,true,true],[1,2,true,true],[1,3,true,false],[0,4,false,false],
@@ -112,8 +191,16 @@ test('Silo switches once to mixed pages for rejected or ignored scopes, never fo
     }, seasons);
     assert.equal(result.partial,code === 403);
     assert.equal(result.rows.length,code === 403 ? 0 : 1);
+    assert.deepEqual(result.seen?.map(r=>r.title),code === 403 ? undefined : ['Example']);
     assert.equal(calls.filter(p => p.includes('type=video')).length,code === 403 ? 0 : 1);
   }
+});
+
+test('a known external series ID still excludes a title when the catalog omits its display name', async () => {
+  const result = await readLibrary('silo', async path => path.includes('type=series')
+    ? {items:[{type:'series',content_id:'series-tmdb-13',user_state:{played:true}}]} : {items:[]}, () => []);
+  assert.deepEqual(result.seen[0].grandparent_guids,['tmdb://13']);
+  assert.equal(result.seen[0].grandparent_title,'');
 });
 
 test('an incomplete Silo season does not invalidate a fully read season of the same show', async () => {

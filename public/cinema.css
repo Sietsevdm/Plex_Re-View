@@ -2,7 +2,8 @@
 @font-face{font-family:"RV Inter";font-weight:100 900;src:url("assets/inter-latin-wght-normal.woff2") format("woff2");font-display:swap}
 #rv-cinema{
   color-scheme:dark;
-  --gold:#ffb31a;
+  --brand-gold:#ffb31a;
+  --gold:var(--brand-gold);
   --ink:#090a0d;
   --paper:#faf9f6;
   --soft:#b6bcc6;
@@ -130,7 +131,7 @@
   & main>.hero:first-child>.photo,& .signin+.hero>.photo{top:calc(-1 * var(--mast-height))}
   & main>.hero:first-child>.shade,& .signin+.hero>.shade{
     top:calc(-1 * var(--mast-height));
-    mask-image:linear-gradient(#0005,#0009 var(--mast-height),#000 calc(var(--mast-height) + 60px))
+    mask-image:linear-gradient(#0005,#0009 var(--mast-height),#000 calc(var(--mast-height) + var(--shade-ramp,60px)))
   }
   & .photo{background:radial-gradient(ellipse at 80% 45%,#634224,transparent 68%)}
   & .photo img{object-position:72% 45%}
@@ -701,21 +702,31 @@
 /* Watchpath-inspired screening room */
 #rv-cinema{
   & .mast .brand{gap:7px}
-  & .hero:not(.login){min-height:clamp(340px,39cqw,532px);padding-block:clamp(35px,4.2cqw,60px) clamp(32px,3.8cqw,58px);gap:20px;align-items:center}
+  & .hero:not(.login){display:block;min-height:0;padding-block:0;--shade-ramp:32px}
+  & .hero-heading{
+    display:flex;gap:20px;align-items:center;
+    min-height:clamp(340px,min(46cqw,max(532px,60svh)),760px);
+    padding-block:clamp(35px,4.2cqw,60px) clamp(32px,3.8cqw,58px)
+  }
   /* Keep the upper part of wide backdrops visible below the glass masthead. */
   & .hero:not(.login) .photo img{object-position:72% 10%}
   & .hero:not(.login) .photo .focus-right{object-position:84% 10%}
   & .hero:not(.login) .shade{
-    background:linear-gradient(90deg,#08090dd9,#08090db3 28%,#08090d16 60%,transparent 74%),
+    background:linear-gradient(90deg,#08090dd9,#08090dc7 calc(var(--gutter) + clamp(300px,22cqw,340px)),
+      #08090d16 max(61%,580px),transparent max(74%,680px)),
       linear-gradient(180deg,#05091438,transparent 28%)
   }
-  /* Composite above the projected colour as well as both rotating images.
-     End on the exact page colour with a flat tail, even on a bright frame. */
-  & .hero:not(.login) > .shade::after{
-    content:"";position:absolute;inset:auto 0 0;height:41%;pointer-events:none;
-    background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--ink) 8%,transparent) 20%,
-      color-mix(in srgb,var(--ink) 34%,transparent) 43%,color-mix(in srgb,var(--ink) 73%,transparent) 67%,
-      color-mix(in srgb,var(--ink) 95%,transparent) 85%,var(--ink) 98%)
+  /* The fade follows the actual height of the totals and linked profiles,
+     including a wrapped or expanded breakdown. Keep Plex and Silo colours fixed. */
+  & .hero-summary{position:relative;--gold:var(--brand-gold);text-shadow:0 1px 5px #000b}
+  & .hero-summary::before{
+    --fade:clamp(120px,13cqw,220px);
+    content:"";position:absolute;inset:calc(-1 * var(--fade)) calc(-1 * var(--gutter)) 0;
+    z-index:-1;pointer-events:none;
+    background:linear-gradient(to bottom,transparent,
+      color-mix(in srgb,var(--ink) 19%,transparent) calc(var(--fade) * .45),
+      color-mix(in srgb,var(--ink) 71%,transparent) var(--fade),
+      color-mix(in srgb,var(--ink) 84%,transparent) calc(100% - 46px),var(--ink) calc(100% - 6px))
   }
   & .hero:not(.login) .intro{max-width:65%;min-width:0}
   & .hero:not(.login) .kicker{max-width:100%;font-size:clamp(10px,1.2cqw,13px);letter-spacing:.17em}
@@ -741,6 +752,7 @@
   & .title-art .byline svg:last-child{width:15px;margin-left:-4px}
   & .title-art:hover b{color:var(--gold)}
   & .hero .intro .action{min-height:45px;padding:12px 19px}
+  & .hero:not(.login) .intro .action:not(.primary):hover{background:#282b32ed;border-color:#fff8}
   & .hero .reel{display:flex;align-items:center;margin-left:auto;align-self:flex-end;margin-bottom:3px;gap:8px}
   & .hero .reel .round{background:#07090db0;border:1px solid #ffffff59;margin:0;width:38px;height:38px;backdrop-filter:blur(8px)}
   & .hero .reel .round:hover{border-color:white;background:#20212bbb;transform:translateY(-2px)}
@@ -752,9 +764,9 @@
   & .hero .reel .shot[aria-pressed=true]::after{background:var(--gold);opacity:1}
   & .hero .reel .shot:hover::after{opacity:1}
   & .hero .reel .shot:nth-child(2){margin-right:9px}
-  & .hero+.pad>.stats{padding-block:clamp(14px,2.1cqw,32px) clamp(23px,2.9cqw,38px)}
-  & .hero+.pad>.stats .stat b{font-size:clamp(23px,3.2cqw,42px)}
-  & .hero+.pad>.stats .stat small{color:#babec8;margin-top:2px}
+  & .hero-summary>.stats{padding-block:clamp(14px,2.1cqw,32px) clamp(23px,2.9cqw,38px)}
+  & .hero-summary>.stats .stat b{font-size:clamp(23px,3.2cqw,42px)}
+  & .hero-summary>.stats .stat small{color:#d8dbe2;margin-top:2px}
   & .moments,& .shelf{padding-top:clamp(25px,3.3cqw,45px)}
   & :is(.moments,.shelf,.lower,.path-title,.route) h2{
     font:400 clamp(22px,2.75cqw,34px)/1.2 var(--display);letter-spacing:.023em;text-transform:uppercase;
@@ -769,7 +781,8 @@
   & .still{align-self:start;border-radius:var(--round);position:relative}
   & .still-art{display:flex;position:relative;overflow:hidden;isolation:isolate;border-radius:var(--round);aspect-ratio:1.82;background:#171922;box-shadow:0 3px 14px #0004;transition:box-shadow .3s ease}
   & .still-art img{object-fit:cover;object-position:71% 45%;display:block;min-width:0;transition:transform .65s cubic-bezier(.22,.7,.25,1)}
-  & .still-art:not(.montage) img{transform:scale(1.16);transform-origin:90% 50%}
+  & .still-art:not(.montage,.chapter-still) img{transform:scale(1.16);transform-origin:90% 50%}
+  & .still-art.chapter-still img{object-position:center}
   & .still-art.montage>span:not(:last-child){position:relative;display:block;flex:none;inset:auto;border-radius:0;width:calc(106% / var(--slices) + 3%);height:100%;margin-left:-3%;transform:skewX(-9deg);overflow:hidden;border:0;border-left:2px solid #13151c;z-index:0}
   & :is(.step-art,.still-art,.montage>span:not(:last-child)):has(>img)>svg{display:none}
   & .still-art>svg,& .still-art.montage>span:not(:last-child)>svg{position:absolute;inset:0;margin:auto;width:28%;height:38%;color:var(--jacket)}
@@ -852,7 +865,8 @@
 #rv-cinema.gold-light :is(.jacket,.still){--jacket:var(--gold)!important}
 #rv-cinema.no-rail .moments{display:none}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
-  #rv-cinema:not(.rv-still) .still:hover .still-art:not(.montage) img{transform:scale(1.23)}
+  #rv-cinema:not(.rv-still) .still:hover .still-art:not(.montage,.chapter-still) img{transform:scale(1.23)}
+  #rv-cinema:not(.rv-still) .still:hover .chapter-still img{transform:scale(1.05)}
 }
 @container cinema (max-width:880px){
   #rv-cinema{
@@ -882,10 +896,19 @@
 }
 @container cinema (max-width:570px){
   #rv-cinema{
-    & .hero:not(.login){flex-direction:column;align-items:flex-start;min-height:374px;justify-content:flex-end;gap:19px;padding-block:65px 16px}
-    & .hero:not(.login) .intro{max-width:100%;width:100%}
-    & .hero:not(.login) .shade{background:linear-gradient(90deg,#070911bd,#090a0d48 65%,transparent)}
-    & .hero:not(.login) > .shade::after{height:68%}
+    & .hero-heading{
+      min-height:clamp(374px,50svh,450px);
+      flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:19px;
+      padding-block:65px 16px
+    }
+    & .hero:not(.login) .intro{max-width:100%;width:100%;position:relative;isolation:isolate}
+    & .hero:not(.login) .shade{background:linear-gradient(90deg,#07091180,#090a0d22 74%,transparent)}
+    /* A short screen can place the caption anywhere over a bright frame.
+       Shade the copy itself so the artwork above it stays clear. */
+    & .hero:not(.login) .intro::before{
+      content:"";position:absolute;inset:-85px calc(-1 * var(--gutter)) -56px;z-index:-1;pointer-events:none;
+      background:linear-gradient(transparent,#08090dc7 24%,#08090daa 65%,transparent)
+    }
     & .hero:not(.login) .photo img{object-position:73% 45%}
     & .hero .reel{align-self:stretch;margin:0;gap:9px}
     & .hero .reel .shot{display:grid}
@@ -902,8 +925,8 @@
     & .title-art .byline{gap:5px;font-size:clamp(11px,3.15cqw,13px);margin-top:10px}
     & .title-art .byline span:before{padding-right:5px}
     & .title-art .byline svg{width:15px;height:15px}
-    & .hero+.pad>.stats{padding-block:17px 22px}
-    & .hero+.pad>.stats .stat b{font-size:clamp(19px,5cqw,23px)}
+    & .hero-summary>.stats{padding-block:17px 22px}
+    & .hero-summary>.stats .stat b{font-size:clamp(19px,5cqw,23px)}
     & .moments .textlink{gap:4px;font-size:12px}
     & .moments .textlink svg{width:14px}
     & .moments .between{gap:6px}

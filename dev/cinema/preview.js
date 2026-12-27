@@ -7,6 +7,7 @@ const allowed = /^\/(index\.html|(cinema|collection|compare|credits|projector|st
 const chapterArt = new Set([
   '/assets/year-in-film-2026.jpg',
   '/assets/night-owl.jpg', '/assets/back-from-grave.jpg',
+  '/assets/viewing-evolution.jpg', '/assets/viewing-personality.jpg',
   '/assets/comfort-show.jpg', '/assets/rewatch-king.jpg',
   '/assets/graveyard-empty.jpg', '/assets/graveyard-lone.jpg', '/assets/graveyard.jpg',
   '/assets/graveyard-crowded.jpg', '/assets/graveyard-overflow.jpg',

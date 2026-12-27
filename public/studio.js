@@ -138,7 +138,7 @@ window.ReViewStudio = ({esc,icon,button,tabs,kicker,big,many,cover,historyButton
     const symbol=({'night-owl':'clock',rewatcher:'refresh',ritualist:'calendar',loyalist:'star',weekend:'calendar',
       binge:'flame',cinephile:'movies',explorer:'map',completionist:'check','film-critic':'star',casual:'play',balanced:'layers'})[p.id]||'trophy';
     return {label:'Your viewing personality',glyph:'star',detail:p.name,description:p.reason,
-      preview:()=>`<i class="persona-preview">${icon(symbol)}</i>`,
+      thumbnail:'assets/viewing-personality.jpg',
       html:`<div class="screen-persona">
         <div>${kicker('Your viewing personality')}${big('The<br><span class="gold">'+esc(p.name.replace(/^The /,''))+'</span>')}
         <p>${esc(p.description)}</p><span class="aside">${esc(p.reason)}</span></div>

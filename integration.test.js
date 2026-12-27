@@ -21,7 +21,7 @@ async function updateSettings(viewer, changes) {
   return viewer(settings, { settingsToken: account.settingsToken, ...account.settings, ...changes });
 }
 
-async function setup(t, { offline = false, login = true, guide = false } = {}) {
+async function setup(t, { offline = false, login = true, guide = false, tmdb = false } = {}) {
   const plexUsers = [{ user_id: 1, username: 'Owner', is_admin: 1 }, { user_id: 2, username: 'Same' }];
   const upstream = {
     plex: 2, silo: '37', pending: false, profiles: [{ id: 'default', name: 'Same', has_pin: false }],
@@ -44,10 +44,24 @@ async function setup(t, { offline = false, login = true, guide = false } = {}) {
     upstream.watchpath = [];
     upstream.requests = [];
   }
+  if (tmdb) {
+    process.env.TMDB_READ_TOKEN = 'private-test-tmdb';
+    upstream.tmdb = [];
+  }
   let handle;
   t.mock.method(http, 'createServer', fn => { handle = fn; return { listen() {} }; });
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const { hostname, pathname, searchParams: q } = new URL(input);
+    if (tmdb && hostname === 'api.themoviedb.org') {
+      upstream.tmdb.push(String(input));
+      assert.equal(options.headers.Authorization, 'Bearer private-test-tmdb');
+      if (pathname === '/3/tv/900') return Response.json({id:900,name:'Favourite'});
+      assert.equal(pathname, '/3/tv/900/recommendations');
+      const shows = ['Plex repeat', 'Silo repeat', 'First pick', 'Second pick', 'Third pick'];
+      return Response.json({results:shows.map((name,i) => ({
+        id:901+i, name, first_air_date:'2021-05-01', adult:false, media_type:'tv',
+      }))});
+    }
     if (hostname === 'guide.test') {
       upstream.watchpath.push({pathname,headers:options.headers,body:options.body});
       if (pathname === '/catalog.json') return Response.json([
@@ -66,7 +80,13 @@ async function setup(t, { offline = false, login = true, guide = false } = {}) {
       assert.equal(options.headers['X-Plex-Token'],'private-test-viewer');
       if (upstream.waitForScan) await upstream.waitForScan();
       if (upstream.plexDenied) return new Response('private-test-error',{status:401});
-      if (pathname === '/library/sections') return Response.json({MediaContainer:{Directory:[{type:'movie',key:'2'}]}});
+      if (pathname === '/library/sections') {
+        const Directory = [{type:'movie',key:'2'}];
+        if (upstream.shows) Directory.push({type:'show',key:'3'});
+        return Response.json({MediaContainer:{Directory}});
+      }
+      if (upstream.shows && pathname === '/library/sections/3/all')
+        return Response.json({MediaContainer:{size:upstream.shows.length,Metadata:upstream.shows}});
       assert.equal(pathname,'/library/sections/2/all');
       return Response.json({MediaContainer:{size:upstream.movies.length,Metadata:upstream.movies}});
     }
@@ -650,6 +670,31 @@ test('archive and title events use only the signed-in profiles, including older 
   assert.deepEqual((await silo(archive,null,200,await headers(silo))).years.map(y=>y.year),[2024,2023]);
 });
 
+test('After the credits fills Plex picks after excluding non-franchise shows seen on either linked library', async t => {
+  const {client,upstream} = await setup(t,{guide:true,tmdb:true});
+  const user = client();
+  await user.plex();
+  await user(poll,await user.start(linkSilo));
+  upstream.historyRows = [{user_id:2,media_type:'episode',grandparent_title:'Favourite',
+    grandparent_guid:'tmdb://900',started:new Date(2024,5,1,12)/1000,duration:1800}];
+  // Neither translated show is in the event history or Watchpath catalog.
+  upstream.shows = [
+    {ratingKey:'11',title:'private-test-plex-title',Guid:[{id:'tmdb://901'}],viewedLeafCount:1},
+    {ratingKey:'12',title:'First pick',Guid:[{id:'tmdb://903'}],viewedLeafCount:0},
+  ];
+  upstream.videos.push({type:'series',content_id:'series-tmdb-902',
+    title:'private-test-silo-title',user_state:{played:true}});
+  const headers = {'x-review-viewer':(await user(me)).healthToken};
+  const result = await user('/api/recommendations?year=2024&scope=plex',null,200,headers);
+  assert.deepEqual(result.picks.map(p=>p.title),['First pick','Second pick','Third pick']);
+  assert.deepEqual(result.revisits,[]);
+  assert.equal(result.partial,false);
+  assert.doesNotMatch(JSON.stringify(result),/guid|tmdb:|content_id|ratingKey|user_state|viewedLeafCount|silo:37/i);
+  assert.deepEqual(upstream.tmdb,[
+    'https://api.themoviedb.org/3/tv/900','https://api.themoviedb.org/3/tv/900/recommendations',
+  ]);
+});
+
 test('a provider outage returns only available history and marks the archive and title as partial', async t => {
   const {client} = await setup(t,{offline:true});
   const user = client();
@@ -816,6 +861,89 @@ test('a removed Plex account leaves the Silo viewer with only their own history 
 const guidePath = '/api/watchpath';
 const guideRequest = async (viewer, scope='all') =>
   ({year:2024, guideToken:(await viewer(story+'&server='+scope)).guideToken});
+
+test('reloading the recap restores only this session’s current Watchpath guide, with bounded background updates', async t => {
+  const {client,upstream,advance}=await setup(t,{guide:true});
+  const viewer=client(), other=client();
+  await viewer.plex();
+  await other.plex(2,{offer:false});
+  const first=await viewer(story);
+  assert.equal(first.watchpath.loading,true);
+  const request={year:2024,guideToken:first.guideToken};
+  const progress=await viewer(guidePath,request);
+  assert.equal(progress.unconfirmed.length,1);
+  const calls=upstream.requests.length;
+  assert.deepEqual((await viewer(story)).watchpath,progress);
+  assert.deepEqual((await viewer(story+'&server=plex')).watchpath,progress);
+  assert.equal((await viewer('/api/wrapped?year=2023')).watchpath.loading,true);
+  assert.equal((await other(story)).watchpath.loading,true);
+  assert.equal(upstream.requests.length,calls);
+  advance(5*60000+1);
+  assert.deepEqual((await viewer(story)).watchpath,{...progress,updating:true});
+  assert.equal(upstream.requests.length,calls);
+  const renewed=await viewer(guidePath,request);
+  assert.ok(renewed.checkedAt>progress.checkedAt);
+  assert.deepEqual((await viewer(story)).watchpath,renewed);
+  upstream.movies.push({title:'Next',ratingKey:'11',viewCount:1});
+  const changed=await viewer(guidePath,{...request,refresh:true});
+  assert.deepEqual(changed.unconfirmed,[]);
+  assert.deepEqual((await viewer(story)).watchpath,changed);
+  advance(30*60000+1);
+  assert.equal((await viewer(story)).watchpath.loading,true);
+});
+
+test('a partial library reuses its matches for one minute and never promotes them to a complete check',async t=>{
+  const {client,upstream,advance}=await setup(t,{guide:true});
+  const user=client();
+  await user.plex();
+  upstream.movies.push({title:'Classic',viewCount:1}); // missing the Plex key
+  const request=await guideRequest(user);
+  const partial=await user(guidePath,request);
+  assert.equal(partial.sources.plex,'partial');
+  assert.equal(partial.checkedAt,undefined);
+  const count=upstream.requests.length;
+  advance(59000);
+  assert.deepEqual((await user(story)).watchpath,partial);
+  assert.deepEqual(await user(guidePath,request),partial);
+  assert.equal(upstream.requests.length,count);
+  advance(2000);
+  assert.equal((await user(story)).watchpath.updating,true);
+  upstream.movies.at(-1).ratingKey='11';
+  const complete=await user(guidePath,request);
+  assert.equal(complete.sources.plex,'library');
+  assert.equal(complete.checkedAt,Date.now());
+  assert.deepEqual((await user(story)).watchpath,complete);
+});
+
+test('Watchpath snapshots are reset by a health refresh, linking, unlinking, sign-out or a denied reader',async t=>{
+  const {client,upstream}=await setup(t,{guide:true});
+  const user=client();
+  await user.plex();
+  const cold=async()=>assert.equal((await user(story)).watchpath.loading,true);
+  const warm=async()=>{
+    const data=await user(guidePath,await guideRequest(user));
+    assert.deepEqual((await user(story)).watchpath,data);
+  };
+  await warm();
+  await user('/api/health',{healthToken:(await user(me)).healthToken,refresh:true});
+  await cold();
+  await warm();
+  await user(poll,await user.start(linkSilo));
+  await cold();
+  await warm();
+  await user(unlink,await user.proof());
+  await cold();
+  await warm();
+  upstream.plexDenied=true;
+  const denied=await user(guidePath,{...await guideRequest(user),refresh:true});
+  assert.equal(denied.sources.plex,'signin');
+  await cold();
+  upstream.plexDenied=false;
+  await warm();
+  await user('/api/logout',{});
+  await user.plex(2,{offer:false});
+  await cold();
+});
 
 test('only the public catalog goes to Watchpath and verified viewer grants supply both libraries', async t => {
   const {client,upstream}=await setup(t,{guide:true});

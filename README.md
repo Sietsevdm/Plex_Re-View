@@ -21,9 +21,16 @@ You can [enable TMDB for everyone](#artwork-for-everyone) with one server creden
 
 These screenshots use fictional history from the [two-server demo](#try-the-design) and [Plex preview](dev/cinema/README.md). Select any image to open it at full size.
 
-The homepage alternates between your top movie and series. Re-View picks an accent colour from each backdrop and fades the artwork into the page above your yearly totals.
+The homepage alternates between your top movie and series. Each backdrop sets the accent colour and fades out below your yearly totals and linked profiles, just above the chapter highlights.
 
 [![Severance in the TV spotlight with mint accents picked from the backdrop](docs/screenshots/tv-spotlight.jpg)](docs/screenshots/tv-spotlight.jpg)
+
+<details>
+<summary>See all 12 chapter highlights</summary>
+
+[![Chapter highlights including a seasonal filmstrip for viewing evolution and a cinema in silhouette for viewing personality](docs/screenshots/chapter-highlights.jpg)](docs/screenshots/chapter-highlights.jpg)
+
+</details>
 
 | Your breakdown | Your top 5 |
 |:---:|:---:|
@@ -91,7 +98,9 @@ The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally bef
 |:---:|:---:|
 | [![Alex starts linking a Silo account while signed in with Plex](docs/screenshots/profile-links.jpg)](docs/screenshots/profile-links.jpg) | [![Alex’s linked accounts with options to view the recap or unlink](docs/screenshots/accounts-linked.jpg)](docs/screenshots/accounts-linked.jpg) |
 
-[![Alex’s 149 Plex hours and 97 Silo hours combine into one 246-hour recap](docs/screenshots/linked-history.jpg)](docs/screenshots/linked-history.jpg)
+| Both servers on the homepage | Linked profiles expanded |
+|:---:|:---:|
+| [![The movie backdrop fades below the Plex and Silo watch bar and above the chapter highlights](docs/screenshots/linked-banner.jpg)](docs/screenshots/linked-banner.jpg) | [![Alex’s 149 Plex hours and 97 Silo hours combine into one 246-hour recap](docs/screenshots/linked-history.jpg)](docs/screenshots/linked-history.jpg) |
 
 | Combined activity | Silo data by year |
 |:---:|:---:|
@@ -187,7 +196,7 @@ Choose **Play Re-View** for the full recap or **60s cut** for The Director’s C
 - **Cinema mode** hides the player controls after three seconds of inactivity during a recap or the closing credits. Move the pointer, tap the screen or use the keyboard to bring them back. Pausing keeps the controls visible.
 - **Re-View archive** opens from the account menu or the shortcuts below your top five. Each year with recorded plays gets a cover based on the title you watched longest. Select a cover to open that year and compare it with another.
 - **Viewing history** opens from a movie or series poster. If the poster selects a month or a play, use **Viewing history** in the selection details. This list includes all available years across your linked accounts, even when your recap shows a single server. Exact mirrored plays appear once. Select **Show older plays** to continue through the list.
-- **After the credits** is available on the homepage and at the end of the credits. With TMDB enabled, Re-View looks for similar titles using your top movie and show and filters out titles in your linked history. With Watchpath configured, you can jump to a verified next entry or start a recommended franchise. When new picks are unavailable you can revisit a favourite.
+- **After the credits** uses your top movie and show for the selected year to find similar titles on TMDB. Re-View skips titles in your playback history across all years and both linked servers, even with a server filter selected. With Watchpath configured, it also checks your connected Plex and Silo libraries for watched or started titles, including imports without a recorded play. If a library lacks a watched flag and the title has no recorded plays, it may still appear. Rewatches have their own **Worth another watch** label.
 
 - **Homepage spotlight** alternates every eight seconds between your most watched movie and TV show, starting with the one you watched longest. Use the arrows or indicators to pick a title, press play to resume rotation or select the title for details.
 - **On this day** shows your longest play on today’s date one, two and three years ago. It follows the server filter and the server’s calendar, independently of the recap year. Dates without a recorded play are skipped.
@@ -427,7 +436,9 @@ To separate your recaps, open the account menu, choose **Manage link → Unlink 
 - **Playback history** fills in titles or episodes missing from a library and sources you haven't authorized. A recorded play needs at least 90% progress. History alone must cover the catalog’s expected episode count. If all the gaps are missing records, the franchise appears under **Unconfirmed progress**. **Unfinished franchises** requires an available movie or episode that the libraries show as unwatched.
 - **Your next adventure** suggests up to three franchises, skipping ones you’ve started or finished. If playback history is incomplete, suggestions pause until it loads.
 
-Re-View only fetches the public `catalog.json` from Watchpath. No viewer information, tokens or progress are sent to Watchpath. Opening a guide passes the franchise ID. Library checks are read-only and run separately from the recap. The public catalog is cached for six hours. Matches for the signed-in session and lifetime history are cached in memory for five minutes. Each history lookup has a 15-second limit and a 50,000-record cap.
+Re-View only fetches the public `catalog.json` from Watchpath. No viewer information, tokens or progress are sent to Watchpath. Opening a guide passes the franchise ID. Library checks are read-only and run separately from the recap. The public catalog is cached for six hours. Each history lookup has a 15-second limit and a 50,000-record cap.
+
+Reloading **My Re-View** restores recent franchise cards for the same signed-in session and year. After five minutes, the next visit updates them in the background. Partial library checks retry after one minute. **Refresh progress** rechecks both playback history and connected libraries immediately. Cards stay in server memory for up to 30 minutes and clear on restart. Signing out, reconnecting or changing linked accounts prevents reuse of the previous cards.
 
 Re-View checks the Plex server identity before reusing a saved server token. Silo reads use the approved profile. Access belongs to the browser session that verified each account. Signing out removes both services’ access for that session. Unlinking removes access to the second service across browsers. If access expires or you switch devices, Re-View still combines linked playback histories. Choose **Reconnect Plex** to renew Plex access in place. If you signed in with Silo, use **Manage link** for Plex and sign in again if the primary Silo session has expired.
 
