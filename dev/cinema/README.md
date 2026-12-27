@@ -4,6 +4,8 @@ From the repository root, run `node dev/cinema/preview.js` and open [the preview
 
 ## Try the design
 
+Open the [guided preview](http://127.0.0.1:41827/#premiere) to browse the new chapters with fictional histories. Select **Living backdrops** to switch between rain and dust, or **Projector** to replay the loading animation. **Achievements** and **Your viewing personality** each have five examples. Choose **Quiz** to try all three questions together. On the regular homepage, **Play with quiz** spreads those questions through the full recap.
+
 - Choose **60s cut** to play highlights or **Play Re-View** for the full recap. Use the homepage arrows to compare backdrop framing and accent colours.
 - During playback, let the controls fade away for three seconds. Move the pointer or tap to reveal them.
 - Try [Time machine](http://127.0.0.1:41827/#time-machine), [The one that got away](http://127.0.0.1:41827/#the-one-that-got-away), [Your biggest discovery](http://127.0.0.1:41827/#your-biggest-discovery) and [Your viewing evolution](http://127.0.0.1:41827/#your-viewing-evolution). Select another month to compare favourites.

@@ -380,16 +380,76 @@ const chapterMotion = (() => {
     c.globalAlpha=1;
   }
 
-  // One clock for the visible illustrations. Stop when offscreen, paused or in a hidden tab.
+  // A fixed field of near and far particles. Each has its own phase and
+  // velocity so there is no repeating strip or movement of the photograph.
+  let particles;
+  function weather(c,t,{kind,width:w,height:h,x,y}){
+    particles??=Array.from({length:200},(_,i)=>Array.from({length:5},(_,j)=>seed(5*i+j)));
+    const rain=kind==='rain', snow=kind==='snow', sun=kind==='dust';
+    const tone=sun?'#ffd27d':rain?'#a1deff':snow?'#dceeff':'#ffeadd';
+    const lightX=x*w, lightY=y*h, span=Math.min(w,h);
+    const breeze=sin(.47*t);
+    glow(c,lightX,lightY,span*.48,span*.36,tone,.05+.08*pulse(.75*t));
+    if(sun){
+      // Faint shafts fan out below the sun and through the passing dust.
+      c.save();
+      c.translate(lightX,lightY);
+      c.rotate(.45+.028*breeze);
+      for(let i=0;i<3;i++){
+        c.rotate(.1+.02*i);
+        glow(c,0,.25*span,span*(.02+.016*i),.4*span,tone,.02+.037*pulse(t*.53+2*i));
+      }
+      c.restore();
+    }
+
+    const density=Math.min(1,Math.sqrt(w*h/1500000));
+    const count=Math.ceil((rain?200:snow?105:sun?170:85)*density);
+    for(let i=0;i<count;i++){
+      const [u,v,z,phase,pace]=particles[i];
+      const depth=z*z, wave=phase*turn;
+      if(rain){
+        const py=fraction(v+t*(255+depth*342+pace*85)/(h+36))*(h+36)-18;
+        const slope=.11+.04*pace;
+        const px=fraction(u+(5*breeze-slope*py)/w)*w;
+        const length=6+depth*12;
+        c.strokeStyle='#d5efff';
+        c.lineWidth=.65+.65*depth;
+        c.globalAlpha=(.13+.22*depth)*(.55+.45*pulse(wave+t*1.6));
+        c.beginPath();c.moveTo(px,py);c.lineTo(px-slope*length,py+length);c.stroke();
+        continue;
+      }
+      const speed=(snow?44:sun?17:9)*(.54+depth+.48*pace);
+      const life=fraction(v+t*speed/h);
+      const dy=(snow?life:1-life)*h;
+      const wind=(sun?1.42:.19)*t*speed+15*sin(wave+t*.61)+breeze*depth*17;
+      const px=fraction(u+wind/w)*w;
+      const py=dy+sin(wave+t*(.74+pace*.55))*(snow?4:11);
+      const flicker=pulse(t*(.67+pace)+wave);
+      const a=sin(life*PI)*(.38+.5*depth)*(.55+.45*flicker);
+      const r=(snow?1.15:.95)+depth*(snow?2.1:1.88);
+      if(depth>.72) glow(c,px,py,r*3.5,r*3.5,tone,.37*a);
+      glow(c,px,py,r*1.6,r*1.6,sun?'#ffedb9':'#f0f8ff',a);
+    }
+    c.globalAlpha=1;
+  }
+
+  // One clock for all visible layers. Stop when offscreen, paused or in a hidden tab.
   let observer, frame=0, last=0;
   const visible=new Map(), waiting=new Map();
+  const backdrops=new WeakMap(), onScreen=new Set();
+  function release(layer){
+    waiting.get(layer)?.();
+    onScreen.delete(layer);
+    visible.delete(layer);
+    layer.querySelector('canvas[data-atmosphere]')?.remove();
+  }
   function tick(now){
     frame=0;
     if(document.hidden) return;
     if(now-last>=1000/30-1){
       last=now;
       for(const [layer,draw] of visible){
-        if(!layer.isConnected) visible.delete(layer);
+        if(!layer.isConnected) release(layer);
         else draw(now/1000);
       }
     }
@@ -399,20 +459,36 @@ const chapterMotion = (() => {
     if(!frame&&visible.size&&!document.hidden) frame=requestAnimationFrame(tick);
   }
   document.addEventListener('visibilitychange',wake);
-  function mount(layer){
-    const paint={server,graveyard,owl,phoenix,lion,cat,film}[layer.dataset.motion];
+  // The projector can finish sampling either before or after intersection.
+  // Retain only the numeric lighting parameters while a slide is offscreen.
+  function backdrop(layer,lighting){
+    const prior=backdrops.get(layer);
+    if(prior===lighting || (prior&&lighting&&prior.kind===lighting.kind&&prior.x===lighting.x&&
+       prior.y===lighting.y&&prior.width===lighting.width&&prior.height===lighting.height)) return;
+    if(lighting) backdrops.set(layer,lighting);
+    else backdrops.delete(layer);
+    if(!onScreen.has(layer)) return;
+    visible.delete(layer);
+    layer.querySelector('canvas[data-atmosphere]')?.remove();
+    if(lighting) mount(layer,lighting);
+  }
+  function mount(layer,lighting){
+    const paint=lighting?weather:{server,graveyard,owl,phoenix,lion,cat,film}[layer.dataset.motion];
     if(!paint) return;
     const canvas=document.createElement('canvas');
-    const width=paint===film?1672:768, height=paint===film?941:512;
-    const scale=paint!==film&&layer.clientWidth>768?1.5:1;
-    canvas.width=width*scale;canvas.height=height*scale;
+    const width=lighting?lighting.width:paint===film?1672:768, height=lighting?lighting.height:paint===film?941:512;
+    // Bound the pixel cost even on high-DPI, ultrawide and tall scroll views.
+    const scale=lighting?Math.min(1,1440/width,1080/height,Math.sqrt(1000000/(width*height))):
+      paint!==film&&layer.clientWidth>768?1.5:1;
+    canvas.width=Math.max(1,Math.floor(width*scale));canvas.height=Math.max(1,Math.floor(height*scale));
+    if(lighting) canvas.setAttribute('data-weather',lighting.kind);
     canvas.setAttribute('data-atmosphere','');
     canvas.setAttribute('aria-hidden','true');
     const c=canvas.getContext('2d');
     if(!c) return;
     c.scale(scale,scale);
     if(paint===film) c.globalCompositeOperation='screen';
-    const tier=Number(layer.dataset.tier);
+    const tier=lighting||Number(layer.dataset.tier);
     layer.append(canvas);
     visible.set(layer,t=>{
       c.clearRect(0,0,width,height);
@@ -420,25 +496,33 @@ const chapterMotion = (() => {
     });
     wake();
   }
-  return (root,enabled)=>{
+  function sync(root,enabled){
     observer?.disconnect();
     observer=null;
     for(const cancel of waiting.values()) cancel();
-    visible.clear();
+    for(const layer of visible.keys()) release(layer);
+    onScreen.clear();
     cancelAnimationFrame(frame);
     frame=0;
     for(const canvas of root.querySelectorAll('canvas[data-atmosphere]')) canvas.remove();
-    if(!enabled) return;
-    const layers=root.querySelectorAll('.chapter-art[data-motion],.film-strip[data-motion="film"]');
+    if(!enabled || typeof IntersectionObserver!=='function') return;
+    const originals='.chapter-art[data-motion],.film-strip[data-motion="film"]';
+    const photos='main > .hero:not(.login) > .photo,.screen:is(.playback,[data-scene]) > :is(.photo,.wash)';
+    const reduced=typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const layers=root.querySelectorAll(reduced?originals:originals+','+photos);
     if(!layers.length) return;
     observer=new IntersectionObserver((entries,source)=>{
       if(source!==observer) return;
-      for(const {target,isIntersecting} of entries){
-        if(!isIntersecting||!target.isConnected){
-          waiting.get(target)?.();
-          visible.delete(target);
-          target.querySelector('canvas[data-atmosphere]')?.remove();
+      for(const {target,isIntersecting,intersectionRatio} of entries){
+        if(!isIntersecting||intersectionRatio<.01||!target.isConnected){
+          release(target);
         }else if(!visible.has(target)&&!waiting.has(target)){
+          if(!target.dataset.motion){
+            onScreen.add(target);
+            const lighting=backdrops.get(target);
+            if(lighting) mount(target,lighting);
+            continue;
+          }
           const img=target.querySelector('img');
           if(!img) continue;
           if(img.naturalWidth) mount(target);
@@ -455,7 +539,8 @@ const chapterMotion = (() => {
           }
         }
       }
-    });
+    },{threshold:.01});
     for(const layer of layers) observer.observe(layer);
-  };
+  }
+  return Object.assign(sync,{backdrop});
 })();

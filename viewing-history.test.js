@@ -148,7 +148,8 @@ test('credits rank the top 20 combined titles and privately aggregate known epis
   assert.equal(times.length,20);
   assert.equal(titles.length,20);
   assert.equal(titles[0].artRef,d.shows.top[0].artRef);
-  assert.deepEqual(titles[0],{title:'Series',type:'tv',seconds:171,plays:5,thumb:'/library/metadata/1000/thumb',artRef:'art-Series'});
+  assert.deepEqual(titles[0],{title:'Series',type:'tv',seconds:171,plays:5,thumb:'/library/metadata/1000/thumb',artRef:'art-Series',
+    day:'2025-01-07',order:0});
   assert.equal(titles[1].title,'Film 24');
   assert.equal(titles.at(-1).title,'Film 6');
   assert.deepEqual(new Map(times).get('Series'),{seconds:171,episodes:[

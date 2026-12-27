@@ -90,6 +90,7 @@ test('Playback History paginates by opaque cursor, honors local year starts and 
   assert.equal(rows[1].full_title, 'Example - S01E05');
   assert.equal(rows[1].grandparent_guid, 'tvdb://296762');
   assert.equal(rows[1].grandparent_rating_key, 'silo:series-tvdb-296762');
+  assert.equal('stopped' in rows[1], false);
   assert.equal(rows[1].transcode_decision, 'transcode');
   assert.equal(rows[2].guid, undefined);
   assert.equal(rows[2].rating_key, 'silo:9988');

@@ -5,7 +5,7 @@ import {setImmediate} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {buildWrapped} from './stats.js';
 
-const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','eras','library','cinema']
+const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','eras','quiz','warmup','rabbit','library','cinema']
   .map(name => readFileSync(new URL('./public/'+name+'.js', import.meta.url), 'utf8')).join('\n');
 
 // Exercise the real page router and renderer without an account or an external server.
@@ -859,6 +859,88 @@ function recap(count) {
 }
 
 const scenePhoto=html=>html.match(/<div class="photo"><img [^>]*>/)?.[0];
+test('quiz pauses before real chapters, scores a single guess and keeps normal playback independent',async()=>{
+  const {html,click}=await page('',recap(4));
+  assert.equal(buttons(html(),'quiz-start').length,1);
+  await click(undefined); // A regular form button has no player command.
+  await click('quiz-start');
+  const question=i=>{
+    assert.ok(html().includes('Question '+i+' of 3'));
+    assert.equal(buttons(html(),'quiz-answer').length,3);
+    assert.doesNotMatch(html(),/class="segments|data-cmd="card"|class="photo"/);
+  };
+  question(1);
+  await click('quiz-answer','0');
+  const feedback=html();
+  await click('quiz-answer','1');
+  assert.equal(html(),feedback);
+  await click('quiz-next');
+  assert.match(html(),/Total watch time/);
+  await click('next');
+  question(2);
+  await click('quiz-skip');
+  assert.match(html(),/Skipped/);
+  await click('quiz-next');
+  await click('prev');
+  assert.doesNotMatch(html(),/quiz-scene/);
+  const month=buttonValue(buttons(html(),'goto').find(b=>b.includes('Busiest month')));
+  await click('goto',month);
+  question(3);
+  await click('quiz-answer',buttonValue(buttons(html(),'quiz-answer').find(b=>b.includes('March'))));
+  assert.match(html(),/Your score.+[12] \/ 3/);
+  await click('quiz-replay');
+  question(1);
+  await click('back');
+  for(const mode of ['play','cut']){
+    await click(mode);
+    assert.doesNotMatch(html(),/quiz-scene/);
+    await click('back');
+  }
+});
+
+test('credits refresh the highlights even if no two titles share a credit',async()=>{
+  const d=recap(4);
+  let html='';
+  const shelf={contains:()=>false,set outerHTML(s){html=s}};
+  const live={
+    connect:async()=>({name:'Sam',id:'1',server:'Cinema',years:[2026],tmdbEnabled:true}),
+    load:async()=>d,
+    spotlight:async refs=>({titles:refs.map((_,i)=>({work:i,directors:[{id:i+1,name:'Director '+i,seconds:100}]}))})
+  };
+  await page('',null,{},null,null,{browser:{live},render(){},lookup:s=>s==='.moments'?shelf:null});
+  assert.match(html,/Director 0/);
+  assert.doesNotMatch(html,/The rabbit hole/);
+});
+
+test('projector yields to the recap and a late shared credit preserves previously installed chapters',async()=>{
+  const d=recap(4);
+  let release;
+  const frames=[],calls=[];
+  const live={
+    connect:async()=>({name:'Sam',id:'1',server:'Cinema',years:[2026],tmdbEnabled:true}),
+    load:async()=>d,
+    retrospective:async()=>({lateBloomer:{title:'Film & Co',type:'movie',year:1990,day:'2026-03-01'}}),
+    spotlight:async refs=>{
+      calls.push(refs);
+      return new Promise(resolve=>{release=resolve});
+    }
+  };
+  const view=await page('',null,{},null,null,{browser:{live},render:html=>frames.push(html),lookup(){}});
+  assert.ok(frames.some(s=>s.includes('warmup-machine')&&s.includes('Loading your 2026')));
+  assert.doesNotMatch(view.html(),/warmup-machine/);
+  await view.click('play');
+  const goto=title=>buttonValue(buttons(view.html(),'goto').find(b=>b.includes(title)));
+  await view.click('goto',goto('Server leaderboard'));
+  release({titles:calls[0].map((_,i)=>({work:i,actors:[{id:7,name:'Sam Sample',seconds:120}]}))});
+  await setImmediate();
+  await view.click('chapters');
+  assert.match(buttons(view.html(),'goto').find(b=>b.includes('Server leaderboard')),/aria-current="step"/);
+  assert.ok(goto('The late bloomer'));
+  await view.click('goto',goto('The rabbit hole'));
+  assert.match(view.html(),/Sam <span class="gold">Sample/);
+  assert.equal(calls.length,1);
+});
+
 test('a saved Watchpath shelf renders without a new check and keeps cards during a refresh', async()=>{
   const calls=[], checks=[];
   const guide={url:'https://guide.test/',year:2026,sources:{plex:'history'},
@@ -1481,7 +1563,8 @@ test('illustrated chapter highlights keep their personal captions and artwork in
   const check=(cmd)=>{
     for(const [chapter,caption] of [['evolution',/January · /],['personality',/The Binge Machine/]]){
       const card=buttons(html(),cmd).find(b=>b.includes('Your viewing '+chapter));
-      assert.ok(card?.includes(`src="assets/viewing-${chapter}.jpg"`),chapter+' '+cmd);
+      const art=chapter==='personality'?'portrait-marathon':'viewing-evolution';
+      assert.ok(card?.includes(`src="assets/${art}.jpg"`),chapter+' '+cmd);
       assert.match(card,caption);
     }
   };

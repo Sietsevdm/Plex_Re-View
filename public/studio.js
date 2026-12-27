@@ -135,18 +135,17 @@ window.ReViewStudio = ({esc,icon,button,tabs,kicker,big,many,cover,historyButton
     </div>`;
   }
   function persona(p,year){
-    const symbol=({'night-owl':'clock',rewatcher:'refresh',ritualist:'calendar',loyalist:'star',weekend:'calendar',
-      binge:'flame',cinephile:'movies',explorer:'map',completionist:'check','film-critic':'star',casual:'play',balanced:'layers'})[p.id]||'trophy';
-    return {label:'Your viewing personality',glyph:'star',detail:p.name,description:p.reason,
-      thumbnail:'assets/viewing-personality.jpg',
+    const thumbnail=p.id==='night-owl'?'assets/portrait-night.jpg':
+      p.id==='explorer'?'assets/portrait-explorer.jpg':
+      ['rewatcher','ritualist','loyalist'].includes(p.id)?'assets/portrait-rewind.jpg':
+      ['binge','completionist','weekend'].includes(p.id)?'assets/portrait-marathon.jpg':
+      'assets/viewing-personality.jpg';
+    return {label:'Your viewing personality',glyph:'star',detail:p.name,description:p.reason,thumbnail,
       html:`<div class="screen-persona">
-        <div>${kicker('Your viewing personality')}${big('The<br><span class="gold">'+esc(p.name.replace(/^The /,''))+'</span>')}
+        <div><div class="persona-year">${kicker('Your viewing personality')}<span>${esc(year)}</span></div>
+        ${big('The<br><span class="gold">'+esc(p.name.replace(/^The /,''))+'</span>')}
         <p>${esc(p.description)}</p><span class="aside">${esc(p.reason)}</span></div>
-        <div class="festival" aria-hidden="true"><div>${icon(symbol)}</div><b>RE-VIEW</b><strong>${esc(year)}</strong>
-          <svg viewBox="0 0 240 240" fill="currentColor">${[1,-1].map(side=>`<g transform="translate(120 120) scale(${side} 1)">
-            <path d="M5 108C-78 93 -111 12 -52 -77" fill="none" stroke="currentColor" stroke-width="2"/>
-            ${Array.from({length:13},(_,i)=>`<g transform="rotate(${i*10-72}) translate(-81 6)"><path d="M0 0 Q-24 -15 -15 -30 Q-1 -16 0 0 M2 0 Q2 -18 17 -24 Q19 -7 2 0"/></g>`).join('')}
-          </g>`).join('')}</svg></div>
+        <img class="persona-art" src="${thumbnail}" alt="" loading="lazy">
       </div>`};
   }
   function anniversary(data){

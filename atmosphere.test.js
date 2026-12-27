@@ -6,19 +6,21 @@ import {runInNewContext} from 'node:vm';
 function canvas() {
   const gradient = () => ({addColorStop() {}});
   const ctx = {
-    draws:0, clears:0, positions:[], motes:[],
+    draws:0, clears:0, positions:[], motes:[], marks:[],
     createLinearGradient:gradient, createRadialGradient:gradient,
     createImageData:(w,h) => ({data:new Uint8ClampedArray(w*h*4)}),
-    clearRect(...bounds) { this.clears++; this.bounds=bounds; this.positions=[]; this.motes=[]; },
+    clearRect(...bounds) { this.clears++; this.bounds=bounds; this.positions=[]; this.motes=[]; this.marks=[]; },
     translate(x,y) { this.positions.push([x,y]); },
     arc(x,y,r) { this.motes.push([x,y,r]); },
     drawImage(sprite,...coords) {
       assert.ok(sprite.width && sprite.height && coords.every(Number.isFinite));
+      this.marks.push(coords);
       this.draws++;
     },
+    moveTo(x,y) {this.marks.push([x,y]);},
   };
   for (const name of ['save','restore','rotate','scale','beginPath','closePath',
-    'moveTo','lineTo','bezierCurveTo','quadraticCurveTo','clip','stroke','fill','fillRect','putImageData']) {
+    'lineTo','bezierCurveTo','quadraticCurveTo','clip','stroke','fill','fillRect','putImageData']) {
     ctx[name] = () => {};
   }
   return {ctx, getContext:() => ctx, setAttribute(k,v) {this[k]=v;}};
@@ -155,4 +157,82 @@ test('a late sign-in image cannot restart paused or offscreen effects or replace
   assert.ok(layer.overlay);
   mount(root,false);
   assert.equal(layer.overlay,undefined);
+});
+
+test('only visible signed-in backgrounds animate, with distinct moving particles and no stale slides',()=>{
+  const layers=Array.from({length:35},()=>({
+    dataset:{},isConnected:true,
+    querySelector(){return this.canvas;},
+    append(el){assert.ok(!this.canvas);this.canvas=el;el.remove=()=>{delete this.canvas;};},
+  }));
+  const [hero,story]=layers;
+  const root={querySelectorAll(selector){
+    if(selector==='canvas[data-atmosphere]') return layers.map(layer=>layer.canvas).filter(Boolean);
+    if(!selector.includes('.photo')) return [];
+    assert.match(selector,/\.hero:not\(\.login\)/);
+    assert.match(selector,/\.playback/);
+    assert.match(selector,/\[data-scene\]/);
+    return layers;
+  }};
+  let observer,clock,reduced=false;
+  class IntersectionObserver {
+    constructor(callback){this.callback=callback;observer=this;}
+    observe(){}
+    disconnect(){}
+    show(target,ratio=1){this.callback([{target,isIntersecting:true,intersectionRatio:ratio}],this);}
+  }
+  const mount=runInNewContext(readFileSync(new URL('./public/atmosphere.js',import.meta.url),'utf8')+'\nchapterMotion',{
+    document:{createElement:canvas,addEventListener(){}},IntersectionObserver,
+    matchMedia:()=>({matches:reduced}),
+    requestAnimationFrame(fn){assert.ok(!clock);clock=fn;return 1;},cancelAnimationFrame(){clock=null;},
+  });
+  let time=1000;
+  function tick(){const step=clock;clock=null;step(time+=50);}
+  const light={width:3840,height:2160,x:.6,y:.2,kind:'dust'};
+  mount(root,true);
+  for(const layer of layers) mount.backdrop(layer,light);
+  assert.ok(!clock);
+  observer.show(hero);
+  observer.show(story,0);
+  assert.equal(layers.filter(l=>l.canvas).length,1);
+  for(const kind of ['dust','rain','snow','ambient']){
+    mount.backdrop(hero,{...light,kind});
+    const canvas=hero.canvas;
+    assert.equal(canvas['data-weather'],kind);
+    assert.equal(canvas['aria-hidden'],'true');
+    assert.ok(canvas.width*canvas.height<=1000000);
+    mount.backdrop(hero,{...light,kind});
+    assert.equal(hero.canvas,canvas);
+    tick();
+    const old=canvas.ctx.marks;
+    tick();
+    const steps=canvas.ctx.marks.map(([x,y],i)=>[x-old[i][0],y-old[i][1]]);
+    assert.ok(steps.flat().every(Number.isFinite));
+    assert.ok(new Set(steps.map(([dx,dy])=>dx+dy)).size>40);
+  }
+  observer.show(story);
+  mount.backdrop(hero,undefined);
+  assert.equal(hero.canvas,undefined);
+  assert.ok(story.canvas);
+  observer.show(story,0);
+  tick();
+  assert.ok(!clock);
+  observer.show(hero);
+  assert.ok(!hero.canvas);
+  mount.backdrop(hero,light);
+  assert.ok(hero.canvas);
+  const stale=observer;
+  mount(root,false);
+  stale.show(hero);
+  assert.ok(!clock&&!hero.canvas);
+  reduced=true;
+  mount(root,true);
+  assert.equal(observer,stale);
+  reduced=false;
+  mount(root,true);
+  observer.show(hero);
+  assert.ok(hero.canvas);
+  hero.isConnected=false;
+  tick();
+  assert.ok(!clock&&!hero.canvas);
 });

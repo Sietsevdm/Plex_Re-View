@@ -269,14 +269,33 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     // credits can outrank the leads of any single title. Stable ties follow
     // the requested title order and TMDB billing, never network completion.
     const titles = [...new Set(refs)].map(ref => result.get(ref)).filter(Boolean);
+    // Two libraries can use different references for the same production.
+    // Give each work a batch-local number without exposing provider IDs.
+    const works = new Map();
+    for (const title of titles) {
+      if (!works.has(title.work)) works.set(title.work, works.size);
+      title.work = works.get(title.work);
+    }
     for (const role of ['directors','actors','actresses']) {
-      const sums = new Map();
+      const sums = new Map(), first = new Map(), recurring = new Set();
       for (const title of titles) {
         title.coverage[role] = title[role].size > 0;
-        for (const [id, person] of title[role]) sums.set(id, (sums.get(id) || 0) + person.seconds);
+        for (const [id, person] of title[role]) {
+          sums.set(id, (sums.get(id) || 0) + person.seconds);
+          if (!first.has(id)) first.set(id, title.work);
+          else if (first.get(id) !== title.work) recurring.add(id);
+        }
       }
-      const top = [...sums.keys()].sort((a,b) => sums.get(b) - sums.get(a)).slice(0,5);
+      const ranked = [...sums.keys()].sort((a,b) => sums.get(b) - sums.get(a));
+      const top = ranked.slice(0,5);
+      // Shorter shared credits can link two films even when the most watched
+      // series fills every spot in the rankings. No extra headshots needed.
+      const shared = ranked.slice(5).filter(id => recurring.has(id)).slice(0,5);
       for (const title of titles) {
+        for (const id of shared) {
+          const person = title[role].get(id);
+          if (person) (title.shared ??= []).push({id, name:person.name, role:role === 'directors' ? 'director' : 'actor'});
+        }
         title[role] = top.map(id => title[role].get(id)).filter(Boolean)
           .map(({id, name, seconds, photo}) => ({ id, name, seconds, profilePath:portrait(viewer, photo) }));
       }
@@ -322,5 +341,6 @@ function weightedCredits(info, timing) {
     castSeconds = add(info.cast, timing.seconds);
     directorSeconds = add(info.directors, timing.seconds, true);
   }
-  return { countries:info.countries, castSeconds, directorSeconds, coverage:{}, ...roles };
+  return { work:info.work, ...(info.collection ? {collection:info.collection} : {}),
+    countries:info.countries, castSeconds, directorSeconds, coverage:{}, ...roles };
 }

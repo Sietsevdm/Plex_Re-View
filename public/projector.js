@@ -32,6 +32,9 @@ window.ReViewProjector = (() => {
     const pixels=c.getImageData(0,0,w,h).data;
     const hues=new Float32Array(24), light=new Float32Array(w*h);
     const cols=12, rows=8, grid=new Float32Array(cols*rows);
+    // Infer the mood and centre of light from the same tiny sample used for
+    // framing. High values carry more weight than the surrounding sky.
+    let count=0, warmth=0, brightness=0, pale=0, energy=0, cx=0, cy=0;
     for (let p=0; p<light.length; p++) {
       const i=4*p, r=pixels[i], g=pixels[i+1], b=pixels[i+2];
       if (pixels[i+3]<160) continue;
@@ -42,6 +45,12 @@ window.ReViewProjector = (() => {
       }
       const x=p%w, y=Math.floor(p/w), l=.299*r+.587*g+.114*b;
       light[p]=l;
+      count++;
+      warmth+=r-b;
+      brightness+=l;
+      if (l>164 && chroma<70) pale++;
+      const power=Math.max(0,l-90)**3;
+      energy+=power; cx+=(x+.5)*power; cy+=(y+.5)*power;
       if (!x || !y) continue;
       // Local contrast is the primary signal. Give warm, skin-like patches
       // a small boost across a range of luminances, never a hard requirement.
@@ -67,7 +76,11 @@ window.ReViewProjector = (() => {
         peak=score;
       }
     }
-    return {colours,focus};
+    const kind=warmth>count*16?'dust':
+      pale>count*.17 && brightness>count*116?'snow':
+      warmth<-count*9 && brightness<count*116?'rain':'ambient';
+    const weather=count?{kind,x:energy?cx/(w*energy):.72,y:energy?cy/(h*energy):.26}:null;
+    return {colours,focus,weather};
   }
 
   // Where supported, let the local detector refine the first-pass crop.
@@ -125,6 +138,24 @@ window.ReViewProjector = (() => {
     img.style.setProperty('--projector-origin',x+'% '+y+'%');
     img.style.setProperty('--projector-gap',gap+'px');
     img.setAttribute('data-framed','');
+    return {x:x/100,y:y/100,gap};
+  }
+
+  // Follow the existing object-fit crop without moving or redrawing the
+  // artwork itself. A poster used as a wash gets only soft ambient light.
+  function lighting(img,weather,crop,canFrame) {
+    if (!weather) return;
+    const width=img.clientWidth, height=img.clientHeight;
+    if (!width || !height) return;
+    if (!canFrame) return {kind:'ambient',x:.72,y:.26,width,height};
+    if (!crop) {
+      const [x,y]=getComputedStyle(img).objectPosition.split(' ').map(parseFloat);
+      crop={x:x/100,y:y/100,gap:0};
+    }
+    const scale=Math.max(width/img.naturalWidth,(height-crop.gap)/img.naturalHeight);
+    const x=(weather.x-crop.x)*img.naturalWidth*scale+crop.x*width;
+    const y=(weather.y-crop.y)*img.naturalHeight*scale+crop.y*(height-crop.gap)+crop.gap;
+    return {kind:weather.kind,x:clamp(x/width),y:clamp(y/height),width,height};
   }
 
   function refresh(root) { views.get(root)?.schedule(); }
@@ -140,7 +171,8 @@ window.ReViewProjector = (() => {
       data=cache.get(src);
       if (!data) {
         try {
-          if (new URL(src,document.baseURI).origin===location.origin) data=analyse(img);
+          if (new URL(src,document.baseURI).origin===location.origin ||
+              /^data:image\/(?:jpe?g|png|webp|avif);base64,/i.test(src)) data=analyse(img);
         } catch { /* Canvas readback can be blocked even for local artwork. */ }
         data ||= {};
         if (cache.size>=40) cache.delete(cache.keys().next().value);
@@ -164,11 +196,16 @@ window.ReViewProjector = (() => {
       section.style.removeProperty('--projector-accent');
       section.style.removeProperty('--projector-wash');
     }
-    if (canFrame && (data?.focus||data?.faces)) frame(section,img,data,hero,credits);
+    let crop;
+    if (canFrame && (data?.focus||data?.faces)) crop=frame(section,img,data,hero,credits);
     else if (img) {
       img.removeAttribute('data-framed');
       img.style.removeProperty('--projector-origin');
       img.style.removeProperty('--projector-gap');
+    }
+    if (typeof chapterMotion==='function' && !credits) {
+      const layer=section.querySelector(':scope > :is(.photo,.wash)');
+      if (layer) chapterMotion.backdrop?.(layer,lighting(img,data?.weather,crop,canFrame));
     }
   }
 

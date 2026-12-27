@@ -404,6 +404,9 @@ function viewingPersonality(f, days, habits, favourite) {
 function highlights(sorted, poster, favourites) {
   const calendar = Array.from({length:12}, () => []);
   const totals = new Map(), returning = new Map(), recovered = [];
+  // Keep the first local play date for each shortlisted production. Playback
+  // order on the same day matters too, but the client needs no timestamps.
+  const shortlist = new Set(favourites.map(item => item.identity)), first = new Map();
   // Only movie and episode plays with a known, positive duration belong in
   // the fingerprint. Keep the denominators so unknown progress stays unknown.
   const fingerprint = {seconds:0, bingeSeconds:0, lateSeconds:0, repeatFinishes:0,
@@ -435,6 +438,8 @@ function highlights(sorted, poster, favourites) {
     fingerprint.lateSeconds += late;
     const item = namedMedia(row);
     if (item?.key) {
+      if (shortlist.has(item.identity) && !first.has(item.identity))
+        first.set(item.identity, {day, order:first.size});
       titles.add(item.identity);
       fingerprint.identifiedPlays++;
     }
@@ -496,7 +501,8 @@ function highlights(sorted, poster, favourites) {
       marathon:longestSession(sorted, poster),
       personality:viewingPersonality(fingerprint, videoDays.size, habits, favourites[0]),
       titles:favourites.map(item => ({
-        ...card(item), type:item.kind === 'shows' ? 'tv' : 'movie', seconds:item.seconds, plays:item.plays,
+        ...card(item), ...first.get(item.identity),
+        type:item.kind === 'shows' ? 'tv' : 'movie', seconds:item.seconds, plays:item.plays,
       })),
     } : {}),
     ...(secrets.length ? {secrets} : {}),

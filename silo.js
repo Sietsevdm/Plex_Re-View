@@ -74,7 +74,7 @@ function session(row, start, end) {
 // Match Silo Insights' viewing rules within each Re-View year. Resuming the
 // same item within 24h continues an incomplete play. A completed play ends
 // immediately, except for a five-minute Jellyfin playback-method handoff.
-function groupSessions(sessions) {
+function groupSessions(sessions, personal) {
   sessions.sort((a, b) => a.start - b.start || a.end - b.end || a.fields.session_id.localeCompare(b.fields.session_id));
   const current = new Map(), plays = [];
   for (const s of sessions) {
@@ -98,6 +98,9 @@ function groupSessions(sessions) {
   return plays.filter(p => p.boundary || p.seconds >= 30).map(p => ({
     ...p.first.fields,
     started: Math.floor(p.first.start),
+    // Keep the actual end across pauses and overnight resumes only for
+    // personal episode history. Never include it in server-wide results.
+    ...(personal && p.first.fields.media_type === 'episode' && p.end > p.first.start && { stopped: Math.floor(p.end) }),
     duration: Math.round(p.seconds), play_duration: Math.round(p.seconds),
     percent_complete: p.percent,
     platform: p.longest.fields.platform,
@@ -201,7 +204,7 @@ export function createSilo({ url, apiKey, fetchImpl = fetch }) {
       if (!filters.user_id) throw error;
       partial = true;
     }
-    return { rows: groupSessions([...sessions.values()]), partial };
+    return { rows: groupSessions([...sessions.values()], !!filters.user_id), partial };
   }
 
   // Silo archives UTC days. Prefer estimated playback egress (including proxy

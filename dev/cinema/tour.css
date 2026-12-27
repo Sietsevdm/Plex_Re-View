@@ -1,0 +1,23 @@
+#premiere-tour{
+  font:600 13px "RV Inter",sans-serif;box-sizing:border-box;color-scheme:dark;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 3%;
+  background:#101115;color:#eff0f4;border-bottom:1px solid #ffffff1a;
+  & span{color:#ffb31a;font:bold 10px "RV Inter",sans-serif;text-transform:uppercase;letter-spacing:.16em;margin-right:5px}
+  & select,& button{font:inherit;background:#1a1b20;color:inherit;border:1px solid #ffffff20;border-radius:8px;
+    height:36px;padding:0 10px;cursor:pointer}
+  & select:first-of-type{min-width:0;width:min(252px,calc(100% - 90px))}
+  & div{display:flex;gap:5px}
+  & button{display:grid;place-items:center;width:36px;padding:0}
+  & button:first-child svg{transform:rotate(180deg)}
+  & button:hover,& select:hover{border-color:#ffb31a80;color:#ffca66}
+  & select:last-child{margin-left:auto}
+}
+@media(max-width:680px){
+  #premiere-tour span{display:none}
+  #premiere-tour select:first-of-type{flex:1}
+}
+@media(max-width:530px){
+  #premiere-tour select:last-child{width:100%}
+}
+#premiere-tour + #rv-cinema > :is(.screen,.warmup){min-height:calc(100svh - 57px)}
+#premiere-tour + #rv-cinema{min-height:0}

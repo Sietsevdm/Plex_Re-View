@@ -27,6 +27,12 @@ function countries(data) {
   return origin.length ? origin : codes(list(data?.production_countries).map(c => c?.iso_3166_1));
 }
 
+function collection(value) {
+  if (Number.isSafeInteger(value?.id) && value.id > 0 && typeof value.name === 'string' &&
+      value.name.trim() && value.name.length <= 150)
+    return { id:value.id, name:value.name.trim() };
+}
+
 // Keep at most two alternatives, even for galleries with hundreds of images.
 function galleryURLs(list, size, exclude) {
   if (!Array.isArray(list)) return [];
@@ -312,6 +318,7 @@ export function createTmdb({ token, apiKey } = {}) {
       if (!data || (season != null && data.season_number !== season)) return null;
       const cast = people(data.credits?.cast);
       if (season == null) return { cast, countries:countries(data), genres:data.genres,
+        collection:collection(data.belongs_to_collection),
         directors:people(data.credits?.crew, true) };
       return { cast, episodes:new Map(list(data.episodes)
         .filter(e => Number.isSafeInteger(e?.episode_number) && e.season_number === season)
@@ -334,14 +341,15 @@ export function createTmdb({ token, apiKey } = {}) {
     const detail = movie || !entry.countries.length ? await credits(path, deadline) : null;
     if (Array.isArray(detail?.genres)) entry.genres = detail.genres;
     const origin = entry.countries.length ? entry.countries : detail?.countries || [];
-    if (movie) return { countries:origin, cast:detail?.cast, directors:detail?.directors };
+    if (movie) return { work:path, countries:origin, cast:detail?.cast, directors:detail?.directors,
+      collection:detail?.collection };
     const series = new Map();
     for (const number of seasons) {
       if (Date.now() >= deadline) break;
       const info = await credits(path + '/season/' + number, deadline, number);
       if (info) series.set(number, info);
     }
-    return { countries:origin, series };
+    return { work:path, countries:origin, series };
   }
   return { lookup: item => match(item).promise, select, genres, metadata, recommendations, spotlight,
     clear() { cache.clear(); details.clear(); } };
