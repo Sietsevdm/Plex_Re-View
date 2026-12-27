@@ -95,38 +95,100 @@ test('permission errors retain the server status and message', async () => {
   await assert.rejects(live.load('admin', 2025), { status: 403, message: 'Access denied' });
 });
 
-test('server filters stay in the query, profile mutations use JSON and links always span both servers', async () => {
-  const change={plexId:'5',siloId:'silo:2:home',link:true};
-  const {live,calls}=browser((path,options)=>{
+test('Plex linking binds the callback to its originating tab and always reloads the signed-in Silo viewer', async () => {
+  const viewer={id:'2',provider:'silo',isAdmin:false,linked:true};
+  const linkToken='own-session';
+  const bodies=[];
+  const replies=[{clientId:'client',code:'temporary',flowId:'plex-flow'}, {pending:true}, {ok:true,linked:true}, viewer];
+  const {live,storage,location,calls}=browser((path,options)=>{
     if(options.method==='POST'){
       assert.equal(options.headers['Content-Type'],'application/json');
-      assert.deepEqual(JSON.parse(options.body),change);
+      bodies.push(JSON.parse(options.body));
     }
-    return Response.json({ok:true});
+    return Response.json(replies.shift());
   });
-  await live.load('user',2026,change.siloId,'silo');
-  await live.load('data',null,undefined,'plex');
-  await live.load('links',2025,'5','all');
-  await live.setLink(2025,change);
-  assert.deepEqual(calls,[
-    'GET /api/wrapped?year=2026&server=silo&user=silo%3A2%3Ahome', 'GET /api/data?server=plex',
-    'GET /api/admin/links?year=2025', 'POST /api/admin/links?year=2025',
-  ]);
+  await live.linkPlex(linkToken);
+  const redirect=new URL(location.href);
+  assert.equal(new URLSearchParams(redirect.hash.slice(2)).get('context[device][product]'),'Re-View (link to Silo)');
+  assert.doesNotMatch(location.href,/own-session|plex-flow/);
+  assert.equal(storage.get('rvLogin'),'link:plex-flow');
+  location.hash='';
+  assert.deepEqual({...await live.connect()},{...viewer,linkComplete:true});
+  assert.equal(storage.size,0);
+  assert.deepEqual(calls,['POST /api/link/plex/start','POST /api/auth/check','POST /api/auth/check','GET /api/me']);
+  assert.deepEqual(bodies,[{linkToken},{link:true,flowId:'plex-flow'},{link:true,flowId:'plex-flow'}]);
 });
 
-test('only the individual viewer route sends a user parameter', async () => {
+test('returning from a failed or abandoned Plex link never starts a regular Plex sign-in', async () => {
+  const viewer={id:'silo:22:house',provider:'silo',linked:false};
+  for(const hash of ['','#accounts']){
+    const {live,storage,location,calls}=browser(path=>path==='/api/me'?Response.json(viewer):
+      Response.json({error:'Link expired.'},{status:410}));
+    storage.set('rvLogin','link:old-flow');
+    location.hash=hash;
+    const profile=await live.connect();
+    assert.equal(profile.provider,'silo');
+    assert.equal(profile.linked,false);
+    assert.equal(storage.size,0);
+    if(hash){
+      assert.deepEqual(calls,['GET /api/me']);
+    }else{
+      assert.deepEqual(calls,['POST /api/auth/check','GET /api/me']);
+      assert.equal(profile.linkError,'Link expired.');
+    }
+  }
+});
+
+test('a link callback cannot silently replace a lost Silo session with a Plex session', async () => {
+  const {live,calls,storage}=browser(()=>Response.json({error:'Sign in again.'},{status:401}));
+  storage.set('rvLogin','link:old-flow');
+  await assert.rejects(live.connect(),{status:401});
+  assert.equal(storage.size,0);
+  assert.deepEqual(calls,['POST /api/auth/check','GET /api/me']);
+});
+
+test('Plex linking requires an approval reference and never falls back to regular login',async()=>{
+  const {live,storage,location,calls}=browser(()=>Response.json({clientId:'client',code:'temporary'}));
+  await assert.rejects(live.linkPlex('own-session'),/Start a new Plex link request/);
+  assert.equal(location.href,undefined);
+  assert.equal(storage.size,0);
+  assert.deepEqual(calls,['POST /api/link/plex/start']);
+});
+
+test('Silo linking and unlinking send no directory or account IDs, only a session token and the verified household selection',async()=>{
+  const linkToken='own-session',flowId='silo-flow',data=[];
+  const {live,storage,calls}=browser((path,options)=>{
+    assert.equal(options.headers['Content-Type'],'application/json');
+    data.push(JSON.parse(options.body));
+    return Response.json({ok:true});
+  });
+  const {signal}=new AbortController();
+  await live.linkSilo(linkToken,signal);
+  await live.pollSilo(signal,flowId);
+  await live.selectSilo({id:'mine',pin:'0001'},signal,flowId);
+  await live.cancelSilo(flowId);
+  await live.unlink(linkToken);
+  assert.deepEqual(data,[{linkToken},{link:true,flowId},{id:'mine',pin:'0001',link:true,flowId},{link:true,flowId},{linkToken}]);
+  assert.deepEqual(calls,['POST /api/link/silo/start','POST /api/auth/silo/poll','POST /api/auth/silo/select',
+    'POST /api/auth/silo/cancel','POST /api/link/unlink']);
+  assert.equal(storage.size,0);
+});
+
+test('only the signed-in viewer can load a recap and server filters remain available', async () => {
   const { live, calls } = browser(() => Response.json({ ok: true }));
-  assert.deepEqual(await live.load('home', 2026, '7'), { ok: true });
-  await live.load('user', 2025, '7&year=2026');
+  assert.deepEqual(await live.load('home', 2026), { ok: true });
+  await live.load('home',2026,'silo');
   await live.load('leaderboard', 2025);
   await live.load('data', null);
-  await live.load('data', 2024, '7');
+  await live.load('data', 2024, 'plex');
   await live.load('admin', 2026);
+  await assert.rejects(live.load('user',2026),/Unknown Re-View page/);
+  await assert.rejects(live.load('links',2026),/Unknown Re-View page/);
   await live.refresh();
   await live.signOut();
   assert.deepEqual(calls, [
-    'GET /api/wrapped?year=2026', 'GET /api/wrapped?year=2025&user=7%26year%3D2026',
-    'GET /api/leaderboard?year=2025', 'GET /api/data', 'GET /api/data?year=2024', 'GET /api/admin?year=2026',
+    'GET /api/wrapped?year=2026', 'GET /api/wrapped?year=2026&server=silo',
+    'GET /api/leaderboard?year=2025', 'GET /api/data', 'GET /api/data?year=2024&server=plex', 'GET /api/admin?year=2026',
     'POST /api/admin/refresh', 'POST /api/logout',
   ]);
 });

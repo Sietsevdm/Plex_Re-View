@@ -13,7 +13,7 @@ One personal recap across Plex and Silo.
 
 </div>
 
-Sign in with Plex or [Silo](#silo-sign-in) to watch your year in chapters, compare favourites on the leaderboard and save a card to share. Re-View uses [Tautulli](https://tautulli.com/) for Plex history. [Connect Silo](#connect-silo) to combine a viewer’s activity across both servers, or keep using Plex alone. Re-View runs in one Docker container with no database or npm dependencies.
+Sign in with Plex or [Silo](#silo-sign-in) to watch your year in chapters, compare favourites on the leaderboard and save a card to share. If you use both, [link your accounts](#link-your-accounts) to combine your viewing history. Re-View uses [Tautulli](https://tautulli.com/) for Plex history and runs in one Docker container with no database or npm dependencies.
 
 You can [enable TMDB for everyone](#artwork-for-everyone) with one server credential. Plex supplies missing posters and backdrops and works on its own if you leave TMDB disabled.
 
@@ -25,10 +25,14 @@ These screenshots use fictional history from the [two-server demo](#try-the-desi
 |:---:|:---:|
 | [![Re-View sign-in with Plex and Silo buttons](docs/screenshots/sign-in.jpg)](docs/screenshots/sign-in.jpg) | [![Silo household with Alex and Sam’s PIN-protected profile](docs/screenshots/silo-profiles.jpg)](docs/screenshots/silo-profiles.jpg) |
 
-| Both profiles in one recap | Admin profile links |
+| Link your second account | Manage your link |
 |:---:|:---:|
-| [![Sietse’s 168 Plex hours and 92 Silo hours combine into 260 hours](docs/screenshots/linked-history.jpg)](docs/screenshots/linked-history.jpg) | [![An admin checks both of Noor’s profiles before linking them](docs/screenshots/profile-links.jpg)](docs/screenshots/profile-links.jpg) |
-| **Combined activity** | **Silo data by year** |
+| [![Alex starts linking a Silo account while signed in with Plex](docs/screenshots/profile-links.jpg)](docs/screenshots/profile-links.jpg) | [![Alex’s linked accounts with options to view the recap or unlink](docs/screenshots/accounts-linked.jpg)](docs/screenshots/accounts-linked.jpg) |
+
+[![Alex’s 149 Plex hours and 97 Silo hours combine into one 246-hour recap](docs/screenshots/linked-history.jpg)](docs/screenshots/linked-history.jpg)
+
+| Combined activity | Silo data by year |
+|:---:|:---:|
 | [![Viewing activity across both servers with separate traffic totals](docs/screenshots/servers.jpg)](docs/screenshots/servers.jpg) | [![Silo transfers by month, fun facts and viewing activity](docs/screenshots/silo-data.jpg)](docs/screenshots/silo-data.jpg) |
 
 | Chapter map | Poster quick view |
@@ -73,17 +77,21 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 <details>
 <summary><strong>Leaderboard and admin</strong></summary>
 
-[![Seven viewers after linking Noor’s profiles, ranked by hours watched on Plex and Silo](docs/screenshots/leaderboard.jpg)](docs/screenshots/leaderboard.jpg)
+[![Alex appears once on the combined leaderboard after linking Plex and Silo](docs/screenshots/leaderboard.jpg)](docs/screenshots/leaderboard.jpg)
 
-[![Admin overview with server totals, watch time by month, playback devices and viewer accounts](docs/screenshots/admin.jpg)](docs/screenshots/admin.jpg)
+[![Admin overview with server totals, watch time by month and playback devices](docs/screenshots/admin.jpg)](docs/screenshots/admin.jpg)
 
 </details>
 
 ## Try the design
 
-Run `npm run demo:dual` from the repository root with Node.js 22 or later. Open [Sietse’s admin view](http://127.0.0.1:42817/) or [Mila’s viewer account](http://127.0.0.1:42817/?user=2). The demo runs the real app against local sample servers on ports 42817 and 42818. Choose **Admin → Profile links** and select both of Noor’s profiles. Try **Link profiles**, check the leaderboard and use **Undo**. The demo discards changes on restart.
+Run `npm run demo:dual` from the repository root with Node.js 22 or later. The real app runs against local sample servers on ports 42817 and 42818. Both approval pages use fictional accounts. The demo discards changes on restart.
 
-To try Silo sign-in, open [the sign-in page](http://127.0.0.1:42818/) in a private window. Choose **Sign in with Silo → Open Silo → Approve**. Return to Re-View and choose **Alex** to see a recap or **Sam** to try a new profile with the demo PIN `1234`. The approval page runs locally.
+1. Open [Alex’s Plex recap](http://127.0.0.1:42817/?user=5). From the account menu at the top right, choose **Link Silo account → Sign in with Silo → Open Silo → Approve**.
+2. Return to Re-View and select **Alex**. The recap now includes 149 hours on Plex and 97 on Silo. Check the combined leaderboard, then choose **Manage link → Unlink accounts** from the account menu and confirm.
+3. To try the reverse, sign out and choose **Sign in with Silo**. Approve and choose **Alex**, then use **Link Plex account → Sign in with Plex → Approve**.
+
+To test a PIN-protected profile, open [Silo sign-in](http://127.0.0.1:42818/) in a private window and choose **Sam** with the demo PIN `1234`. Compare [Sietse’s admin account](http://127.0.0.1:42817/) with [Mila’s viewer account](http://127.0.0.1:42817/?user=2).
 
 For the standalone Plex design preview, run the following command. Both demos work without credentials.
 
@@ -132,7 +140,7 @@ In **Plex**, choose **All time** to compare remote streaming across years. Selec
 The same selection filters the server’s longest session, peak simultaneous streams, total plays and library additions. Plex and Tautulli can have different amounts of history, so some years may have only a few records. The Data year is independent of your personal Re-View year.
 
 ### Admin
-Check server totals, monthly watch time, devices and viewer accounts. Select **View** beside an active viewer to open their Re-View. With Silo connected, **Profile links** lets admins link and unlink profiles and **Server overview** shows statistics for the selected server or both.
+Check total plays, active viewer counts, monthly watch time and playback devices. With Silo connected, choose either server or both. Admins can refresh the data. They cannot open someone else’s recap or manage another viewer’s links.
 
 ## 📋 Requirements
 
@@ -172,6 +180,8 @@ If a required setting is missing, the deploy stops with a message like *"require
 
 ### Updating
 
+**Upgrading from manual linking?** Re-View ignores the old admin-created links and leaves the original files on disk. Enable [Silo sign-in](#silo-sign-in) and ask viewers to [link their own accounts](#link-your-accounts) once. Until then, each account shows its own history.
+
 If your stack uses the old `Plex_Re-View` repository, point it at `https://github.com/Sietsevdm/Re-View`. Keep the existing stack name and environment variables. The Compose service and container still use `plex-review` so reverse proxies can keep their existing target.
 
 Open the stack in Portainer and click **Pull and redeploy**. The image is rebuilt from the latest code on every deploy. If you'd like updates to happen automatically, turn on **GitOps updates** on the stack.
@@ -203,21 +213,20 @@ To update later, run `git pull && docker compose up -d --build`.
 | `ADMIN_USERS` | | Extra admins: Plex usernames (not emails), comma-separated. The server owner is always admin. |
 | `SILO_URL` | | Silo’s server URL as reachable from the container, including any reverse proxy prefix. |
 | `SILO_API_KEY` | | Silo administrator account API key with `admin:monitor:read`. Required together with `SILO_URL`. |
-| `SILO_LOGIN` | | Set to `true` to let Silo viewers sign in without Plex. Defaults to `false`. Requires both Silo settings above. |
+| `SILO_LOGIN` | | Set to `true` to allow Silo sign-in and let viewers link their own accounts. Defaults to `false`. Requires both Silo settings above. |
 | `SILO_PUBLIC_URL` | | Optional public HTTPS address of Silo for the approval link, e.g. `https://silo.example.com`. Include any base path. |
 
 ### Connect Silo
 
 1. On Silo, create an **administrator account API key** limited to `admin:monitor:read`. A profile key cannot read server-wide history. See the [Silo admin API](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#playback-history).
-2. Set `SILO_URL` (for example `http://silo:8090` on a shared Docker network) and `SILO_API_KEY` on the Re-View container. Use HTTPS across untrusted networks. Redeploy, then sign in with Plex as the server owner or an admin in `ADMIN_USERS`.
-3. Open **Admin → Profile links**. Select the Plex user and the Silo household profile for the **same person**. Check their usernames and hours, then choose **Link profiles**. The Plex user can now see that Silo profile’s history for every year. Each profile can belong to one pair. Re-View never links people based on matching names.
-4. Choose **All servers**, **Plex** or **Silo** beside the year. **Linked profiles** shows the breakdown on the homepage. Use **Undo** or **Unlink** to separate a pair. The source accounts and their histories stay untouched.
+2. Set `SILO_URL` to the address the container uses to reach Silo and `SILO_API_KEY` to the key. Use HTTPS for a remote server. In Portainer’s individual fields, enter each variable name without a trailing `=`.
+3. To allow viewers to sign in with Silo and link their accounts, [enable Silo sign-in](#silo-sign-in). For server statistics alone, leave `SILO_LOGIN=false` and redeploy.
 
 **What counts?** Re-View reads [finalized Silo sessions](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#playback-history) for movies and episodes. Imported watched flags alone add no hours. Resuming an unfinished item within 24 hours in the same year continues the play. Incomplete plays under 30 seconds are skipped. Older sessions without measured watch time use the smaller of elapsed time and final position. A later rewatch counts again. For linked profiles, matching plays with the exact same start second, item, episode numbers where applicable and watch duration count once in **All servers**. Each server’s own view retains its original plays.
 
-**Who can see it?** Unlinked Silo viewers appear separately in shared rankings and admin views. With Silo sign-in enabled, either side of a link can open the combined recap for every year. Check existing links before enabling it. Links use account and profile IDs, so renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links.
+**Shared rankings.** Unlinked viewers appear separately. A verified link combines both profiles into one spot on the **All servers** leaderboard. Only the owner can open the full recap.
 
-**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`. It holds profile ID pairs only. Back it up with your stack. The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume.
+**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`. Re-View stores links by account and profile IDs, so renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links. Back up the volume with your stack. The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume.
 
 **Bandwidth.** [Silo Insights](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#insights) estimates playback traffic for local and remote connections by UTC day. Proxy downloads may appear in playback traffic. Older versions can report a combined stream and download total, which Re-View labels separately. Plex reports remote streams only. No combined byte total is shown.
 
@@ -231,6 +240,19 @@ Viewers can use their Silo account without a Plex account or a profile link. The
 4. Return to Re-View. Choose a household profile if prompted. Re-View asks Silo to verify the PIN for a protected profile. A single unlocked profile opens automatically.
 
 Your account password stays in Silo. Re-View uses a temporary device session to check profiles, then requests logout for that device. The separate Re-View session ends when you sign out, after 12 hours or when Re-View restarts, whichever comes first.
+
+### Link your accounts
+
+1. Sign in to Re-View with your own Plex or Silo account.
+2. Open the **account menu** at the top right. Choose **Link Silo account** if you started with Plex, or **Link Plex account** if you started with Silo.
+3. Sign in to the other service. If Silo asks who’s watching, choose your own household profile and enter its PIN if required. Re-View links the two accounts automatically when verification succeeds.
+4. Choose **All servers** and open **Linked profiles** on the homepage to see the breakdown. Use **Plex** or **Silo** beside the year to see each server separately.
+
+Either sign-in now opens the same combined recap across all years. Each Plex account and Silo profile can belong to only one pair. Re-View never pairs people by name or email.
+
+**Sharing a Silo account?** Anyone signed in to that household can select an unlocked profile. Protect each private profile with its own Silo PIN before linking so other household members cannot open its combined recap.
+
+To separate your recaps, open the account menu, choose **Manage link → Unlink accounts** and confirm. Your original Plex and Silo histories stay intact.
 
 ### Artwork for everyone
 
@@ -303,7 +325,7 @@ Browser ──► Re-View (Node, one container) ──┬──► Tautulli API 
 - **`server.js`** is a small Node server with **zero npm dependencies**. It handles sessions and permissions, keeps API credentials server-side, proxies posters and backdrops and caches answers.
 - **`silo-login.js`** handles Silo device approval, household profile selection and PIN verification.
 - **`stats.js`**: turns raw watch history into the yearly stats. Covered by tests (`npm test`).
-- **`silo.js`** reads paginated Silo history, profiles and bandwidth. **`sources.js`** stores admin-approved links and combines playback using provider IDs or an unambiguous title match.
+- **`silo.js`** reads paginated Silo history, profiles and bandwidth. **`sources.js`** stores verified account links and matches media across servers using provider IDs or an unambiguous title.
 - **`artwork.js`** and **`tmdb.js`** look up artwork on demand, cache title matches across viewers and serve images through the signed-in session.
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.
 
@@ -316,6 +338,7 @@ Good to know:
 
 ### Privacy and security
 - Plex sign-in requires an account in Tautulli. Optional [Silo sign-in](#silo-sign-in) verifies the account and household profile on your Silo server. Only a signed-in Plex owner or a Plex username listed in `ADMIN_USERS` can access Admin.
+- Linking requires signing in to both services. The Silo profile picker only shows profiles from the household that approved sign-in. Admin access grants no additional linking permissions.
 - Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
 - Everyone signed in can see active viewers’ names, watch time and top titles on the leaderboard. The transcode ranking includes viewers with at least five plays.
 - Data shows server-wide traffic. Plex records can include local viewing. The longest session shows the viewer’s name, title, duration and start time when available.
@@ -327,7 +350,7 @@ Good to know:
 | What you see | What to do |
 |---|---|
 | Deploy fails: *"required variable … is missing a value"* | Add that variable under the stack's Environment variables. |
-| *"Sorry …, you're not on this server's guest list"* | That Plex account isn't a user in Tautulli. In Tautulli, open **Users** and refresh the user list, then sign in again. |
+| *"Sorry, you're not on this server's guest list"* | That Plex account isn't a user in Tautulli. In Tautulli, open **Users** and refresh the user list, then sign in again. |
 | *"Login expired, try again"* | The sign-in took longer than 15 minutes, or cookies are blocked. Click **Sign in with Plex** again. |
 | No **Admin** item in the menu | Sign in with Plex as the server owner or a user in `ADMIN_USERS`. Silo sessions always have viewer permissions. |
 | *"Something broke. Check the server logs."* | Open the container's logs in Portainer. Usually `TAUTULLI_URL` or `TAUTULLI_API_KEY` is wrong; test them with the link in [Finding your settings](#-finding-your-settings). |
@@ -342,8 +365,10 @@ Good to know:
 | No **Sign in with Silo** button | Check that `SILO_URL`, `SILO_API_KEY` and `SILO_LOGIN=true` are set on the running container. Sign out to see the button. |
 | **Open Silo** is missing or points to an internal address | Set `SILO_PUBLIC_URL` to your viewer-facing HTTPS Silo address and redeploy. Start a new sign-in. |
 | Silo is unavailable | Check that the container can reach `SILO_URL`, that the account key has `admin:monitor:read` and that the server supports v2 playback history and Insights. The combined view displays a warning when only Plex is available. |
-| Missing Silo profile | Check that the profile has recorded activity in Silo Insights, then use **Admin → Server overview → Refresh data**. |
-| Cannot save links | Check that the Node user can write to the data volume and the profiles are still available. |
+| Missing Silo profile | Check which household approved the code. Cancel and restart with the correct Silo account. A single unlocked profile opens automatically. |
+| No link option in the account menu | Enable `SILO_LOGIN=true` and redeploy. An existing pair shows **Manage link** instead. |
+| An account is already linked | Sign in to your existing pair and choose **Manage link → Unlink accounts** before linking again. |
+| Cannot save links | Check that the Node user can write to the `review-data` volume. |
 
 ## ❓ FAQ
 
@@ -351,7 +376,7 @@ Good to know:
 
 **Does it work for previous years?** Yes. Use the year picker on My Re-View, Leaderboard or Admin to select the current year or any of the four previous years.
 
-**Can users see each other’s stats?** All signed-in viewers can see the leaderboard and server records. Only the viewer and admins can open a full personal Re-View. Linked profiles share the same personal recap.
+**Can users see each other’s stats?** Signed-in viewers can see the shared leaderboard and server records. Your full recap is private to you. Once linked, both of your accounts open that recap.
 
 **Do I need Plex Pass?** The personal recap, leaderboard and Tautulli server records work without it. Plex bandwidth statistics require Plex Pass and the server owner’s token.
 

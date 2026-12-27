@@ -1,7 +1,7 @@
 // Local demo. Run node dev/dual.js and open http://127.0.0.1:42817/ for
-// instant Plex login or http://127.0.0.1:42818/ in a fresh browser for Silo.
+// instant admin login or http://127.0.0.1:42818/ to link Alex's accounts.
 // The login shortcut signs a demo-only cookie. Never deploy this file.
-import { createServer } from 'node:http';
+import http from 'node:http';
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -57,7 +57,10 @@ function tautulli(cmd, q) {
   }
 }
 
-// One fictional Silo household. Include the same two profiles in admin insights.
+// One fictional viewer with separate histories on the two servers.
+const alexPlex = users.find(u => u.user_id === 5);
+Object.assign(alexPlex, { friendly_name: 'Alex', username: 'alex' });
+for (const row of plex) if (row.user_id === alexPlex.user_id) row.friendly_name = alexPlex.friendly_name;
 const alex = accounts.find(a => a.user_id === 5);
 alex.profiles.push({ profile_id: 'sam', profile_name: 'Sam' });
 const user = { id: String(alex.user_id), username: alex.username, email: '', role: 'user',
@@ -77,6 +80,14 @@ const profiles = {
 };
 const devices = new Map(), sessions = new Map();
 const opaque = () => randomBytes(32).toString('base64url');
+function approvalPage(res, provider, content) {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(`
+    <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>${provider} demo</title>
+    <style>body{background:#101112;color:#fafafa;font:17px/1.5 system-ui;max-width:28rem;margin:12vh auto;padding:24px}
+    button{background:#52dcca;border:0;border-radius:9px;padding:12px 25px;font:bold 16px system-ui;cursor:pointer}</style>
+    <h1>${provider} · Local demo</h1>${content}`);
+}
+
 function activate(req, res, code) {
   const flow = [...devices.values()].find(d => d.code === code);
   if (!flow || flow.status !== 'pending' || Date.now() >= flow.until) {
@@ -84,11 +95,7 @@ function activate(req, res, code) {
   }
   flow.opened = true;
   if (req.method === 'POST') flow.status = 'approved';
-  return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(`
-    <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Silo demo</title>
-    <style>body{background:#101112;color:#fafafa;font:17px/1.5 system-ui;max-width:28rem;margin:12vh auto;padding:24px}
-    button{background:#52dcca;border:0;border-radius:9px;padding:12px 25px;font:bold 16px system-ui;cursor:pointer}</style>
-    <h1>Silo · Local demo</h1><p>This fictional account has two profiles. Alex has viewing history.
+  return approvalPage(res, 'Silo', `<p>This fictional account has two profiles. Alex has viewing history.
     Sam is a new viewer with demo PIN <b>1234</b>.</p>
     ${flow.status === 'approved' ? '<p>Approved. Return to Re-View and choose a profile.</p>' :
       `<p>Re-View code <b>${code.slice(0, 4)} ${code.slice(4)}</b></p><form method="post"><button>Approve</button></form>`}`);
@@ -205,11 +212,8 @@ function start() {
   const directory = mkdtempSync(join(tmpdir(), 're-view-dual-'));
   process.once('exit', () => rmSync(directory, { recursive: true, force: true }));
   const links = profileStore(directory, upstream, upstream);
-  const profiles = accounts.map(u => ({ user_id: `silo:${u.user_id}:default` }));
-  for (const plexId of ['1', '2', '3']) {
-    links.change({ plexId, siloId: `silo:${plexId}:default`, link: true }, users, profiles);
-  }
-  const mock = createServer(handle).listen(42817, host, () => {
+  for (const id of ['1', '2', '3']) links.link(id, `silo:${id}:default`);
+  const mock = http.createServer(handle).listen(42817, host, () => {
     // Whitelist the child environment. No existing app tokens or volumes are used.
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--app'], {
       windowsHide: true, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
@@ -230,17 +234,56 @@ function start() {
       process.exitCode = code || 0;
     });
     console.log(`Demo login: ${upstream}/ (Sietse, admin) or ${upstream}/?user=2 (Mila)`);
-    console.log(`Silo demo: ${app}/ in a fresh browser. Choose Alex or Sam (PIN 1234).`);
+    console.log(`Try linking: ${app}/ in a fresh browser. Both demo logins use Alex. Sam has demo PIN 1234.`);
+    console.log(`Instant Plex login as Alex: ${upstream}/?user=5`);
   });
 }
 
 if (process.argv[2] === '--app' && process.send) {
   // If the launcher disappears unexpectedly, its IPC pipe closes too.
   process.once('disconnect', () => process.exit());
-  // Even after logging out, a demo must never request a real Plex login PIN.
+  // Keep the mock Plex approval and its tokens inside this demo process.
+  // Only serve the local redirect in memory, never edit the production client.
+  const pins = new Map();
+  const script = await readFile(new URL('../public/live.js', import.meta.url), 'utf8');
+  const localScript = script.replace('https://app.plex.tv/auth#?', '/demo-plex?');
+  if (localScript === script || localScript.includes('plex.tv')) throw new Error('Check the local Plex demo redirect.');
+  const create = http.createServer;
+  http.createServer = serve => create((req, res) => {
+    const url = new URL(req.url, app);
+    if (url.pathname === '/live.js') {
+      return res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }).end(localScript);
+    }
+    if (url.pathname !== '/demo-plex') return serve(req, res);
+    const pin = [...pins.values()].find(p => p.code === url.searchParams.get('code'));
+    if (!pin || pin.authToken) return res.writeHead(410).end('Start another demo sign-in in Re-View.');
+    if (req.method === 'POST') {
+      pin.authToken = opaque();
+      return res.writeHead(303, { Location: app + '/' }).end();
+    }
+    return approvalPage(res, 'Plex', '<p>Sign in as Alex with a fictional Plex account.</p><form method="post"><button>Approve</button></form>');
+  });
   const localFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
-    if (new URL(url).origin !== upstream) throw new Error('Use the local demo login at ' + upstream);
+    const { origin, pathname } = new URL(url);
+    if (origin === 'https://plex.tv') {
+      if (pathname === '/api/v2/pins' && options.method === 'POST') {
+        const pin = { id: randomInt(10000000, 100000000), code: opaque() };
+        pins.set(pin.id, pin);
+        setTimeout(() => pins.delete(pin.id), 900000).unref();
+        return Response.json(pin);
+      }
+      if (pathname === '/api/v2/user') {
+        const token = options.headers['X-Plex-Token'];
+        const pin = token && [...pins.values()].find(p => p.authToken === token);
+        if (!pin) return new Response(null, { status: 401 });
+        pins.delete(pin.id);
+        return Response.json({ id: alexPlex.user_id, username: alexPlex.username });
+      }
+      const pin = pins.get(Number(/^\/api\/v2\/pins\/(\d+)$/.exec(pathname)?.[1]));
+      return pin ? Response.json(pin) : new Response(null, { status: 404 });
+    }
+    if (origin !== upstream) throw new Error('Use the local demo login at ' + upstream);
     return localFetch(url, { ...options, redirect: 'error' });
   };
   await import('../server.js');

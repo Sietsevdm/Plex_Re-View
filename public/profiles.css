@@ -2,15 +2,13 @@
   --silo:#52d9c1;
   & .source-warning{font-size:14px;color:var(--gold);background:#292016;padding-block:12px}
   & .score-name{overflow-wrap:anywhere}
-  & .pair-row .pair-names, & .pair-row .pair-names>span, & .pick-two>label{min-width:0}
   & .source-line b{overflow-wrap:anywhere}
-  & .links-page .pick-name select{max-width:100%}
   & .tools{gap:12px}
   & .source-picker{position:relative;display:flex;align-items:center}
-  & .source-picker select,& .pick-name select{appearance:none;line-height:1.5;border:1px solid #ffffff35;background:#080b10b3;padding:8px 29px 8px 30px;border-radius:8px;font-size:13px;font-weight:600}
-  & .source-picker option,& .pick-name option{background:var(--tile);color:var(--paper)}
-  & .source-picker select:hover,& .pick-name select:hover{border-color:#ffffff69}
-  & .source-picker svg,& .pick-name svg{width:14px;position:absolute;right:9px;pointer-events:none}
+  & .source-picker select{appearance:none;line-height:1.5;border:1px solid #ffffff35;background:#080b10b3;padding:8px 29px 8px 30px;border-radius:8px;font-size:13px;font-weight:600}
+  & .source-picker option{background:var(--tile);color:var(--paper)}
+  & .source-picker select:hover{border-color:#ffffff69}
+  & .source-picker svg{width:14px;position:absolute;right:9px;pointer-events:none}
   & .source-dot{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--gold)}
   & .source-dot.silo{background:var(--silo)}
   & .source-dot.all{box-shadow:6px 0 0 var(--silo)}
@@ -54,33 +52,8 @@
   & .score-row .metric{min-width:68px}
   & .score-row .label{display:inline-flex;align-items:center;gap:7px}
   & .linked-mark{display:inline-flex;font-size:11px;color:var(--soft)}
-  & .score-name:hover,& .pair-row .textlink:hover,& .split-toggle:hover{color:var(--gold)}
-  & .links-page .link-intro{max-width:74ch;margin:22px 0;text-wrap:pretty}
-  & .pair-builder{padding:clamp(15px,2.4cqw,28px);border:1px solid var(--line);border-radius:12px;background:linear-gradient(120deg,#ffb31a09,transparent 36%,transparent 72%,#52d9c108),var(--tile)}
-  & .pick-two{display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr);align-items:end;gap:14px}
-  & .pick-name{position:relative;display:flex;align-items:center;gap:8px;margin-top:8px}
-  & .pick-name .avatar{position:absolute;left:13px;width:28px;height:28px;font-size:13px;pointer-events:none}
-  & .pick-name select{font-size:15px;width:100%;padding:13px 36px 13px 52px}
-  & .pick-name select:first-child{padding-left:14px;color:var(--soft)}
-  & .pair-builder button:disabled{opacity:.42;cursor:default}
-  & .pick-name svg{right:15px;width:16px}
-  & .pair-chain{display:grid;place-items:center;height:51px;color:#b8c2ce}
-  & .pair-chain svg{width:22px;height:22px}
-  & .preview-pair,& .pair-confirm{margin-top:18px;padding-top:18px;display:flex;gap:12px;align-items:center;border-top:1px solid var(--line)}
-  & .preview-pair .source-legend{gap:12px;color:var(--soft)}
-  & .preview-total{color:#c6cad1;font-size:13px;margin-top:8px}
-  & .preview-total b{color:var(--paper);font-size:20px;letter-spacing:-.03em}
-  & .pair-confirm{background:color-mix(in srgb,var(--silo) 9%,var(--ink));border:1px solid color-mix(in srgb,var(--silo) 24%,transparent);border-radius:var(--round);padding:16px;margin-block:0 18px}
-  & .pair-confirm p{font-size:13px;margin-top:2px}
-  & .pair-confirm>svg{color:var(--silo)}
-  & .pair-row .pair-names{flex:1;display:grid;grid-template-columns:1fr 18px 1fr;align-items:center;gap:16px}
-  & .pair-row .pair-names>span{display:flex;flex-direction:column;gap:5px}
-  & .pair-row .pair-names>svg{width:17px;color:var(--soft)}
-  & .pair-amount{text-align:right}
-  & .pair-row .textlink{min-height:36px}
-  & .pair-row .source-name{font-size:12px}
-  & .pair-row .source-dot,& .score-row .source-dot{width:7px;height:7px}
-  & .admin-tab{background:transparent}
+  & .score-name:hover,& .split-toggle:hover{color:var(--gold)}
+  & .score-row .source-dot{width:7px;height:7px}
   & .hero:not(.login) .kicker{color:#ffbc37}
 }
 @container cinema (max-width:1080px){
@@ -105,7 +78,6 @@
 @container cinema (max-width:730px){
   #rv-cinema.multi-server{
     & .score-row .watch-band{flex-basis:24%}
-    & .pair-row .pair-names{gap:10px}
     & .score-row .metric{min-width:52px;font-size:15px}
     & .sources .split-toggle{font-size:12px}
   }
@@ -127,18 +99,6 @@
     & .score-who small{display:none}
     & .score-row .source-legend{gap:5px 10px}
     & .score-row .by-source,& .score-row .source-name{font-size:11px}
-    & .pick-two{grid-template-columns:1fr;gap:12px}
-    & .pick-name{margin-top:4px}
-    & .pair-chain{display:none}
-    & .preview-pair,& .pair-confirm{align-items:flex-start;flex-wrap:wrap}
-    & .preview-pair>.stretch{flex-basis:100%}
-    & .pair-confirm .stretch{flex-basis:80%}
-    & .preview-pair .action{width:100%;justify-content:center;margin-top:4px}
-    & .pair-row{flex-wrap:wrap}
-    & .pair-row .pair-names{flex-basis:65%}
-    & .pair-row .pair-amount{min-width:60px}
-    & .pair-row .textlink{margin-left:auto}
-    & .pair-names b{font-size:13px}
     & .tools{gap:7px}
     & .source-picker select,& .year select{height:36px;font-size:12px;padding:5px 22px 5px 25px}
     & .source-picker .source-dot{left:8px;width:7px;height:7px}
@@ -175,5 +135,5 @@
   #rv-cinema.multi-server .mast{padding-inline:10px}
 }
 @media (pointer:coarse){
-  #rv-cinema.multi-server :is(.source-picker,.year) select,#rv-cinema.multi-server .split-toggle,#rv-cinema.multi-server .pair-row button{min-height:44px}
+  #rv-cinema.multi-server :is(.source-picker,.year) select,#rv-cinema.multi-server .split-toggle{min-height:44px}
 }

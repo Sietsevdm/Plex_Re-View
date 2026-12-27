@@ -225,12 +225,13 @@ test('spotlight logos require a viewer reference and only serve verified TMDB im
   assert.ok(!requests.some(r => new URL(r.url).searchParams.get('cmd') === 'search'));
 });
 
-test('image references belong to the signed-in viewer, including when an admin previews another recap', async t => {
+test('recaps and artwork references belong to their signed-in owner, including for admins', async t => {
   const { get, requests } = await app(t);
   await get(recap + '&user=1', 2, 403);
   const viewer = await get(recap, 2);
-  const preview = await get(recap + '&user=2', 1);
-  const url = image(preview.first.artRef);
+  await get(recap + '&user=2', 1, 403);
+  const admin = await get(recap, 1);
+  const url = image(admin.first.artRef);
   const before = requests.length;
   await get(url, null, 401);
   await get(url, 2, 404);

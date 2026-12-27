@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildWrapped, buildLeaderboard } from './stats.js';
@@ -8,7 +8,7 @@ import { combine, profileStore } from './sources.js';
 
 const plex = [{ user_id: 1, friendly_name: 'Jo' }, { user_id: 2, friendly_name: 'Bob' }];
 const silo = [{ user_id: 'silo:3:default', friendly_name: 'Jo' }, { user_id: 'silo:4:default', friendly_name: 'Pat' }];
-const pair = { plexId: '1', siloId: 'silo:3:default', link: true };
+const pair = { plexId: '1', siloId: 'silo:3:default' };
 const links = new Map([[pair.plexId, pair.siloId]]);
 const start = new Date(2025, 1, 10, 12) / 1000;
 const film = { media_type: 'movie', title: 'Dune', year: 2021, rating_key: 10,
@@ -16,25 +16,84 @@ const film = { media_type: 'movie', title: 'Dune', year: 2021, rating_key: 10,
 const second = { ...film, user_id: pair.siloId, rating_key: 'silo:movie-tmdb-438631', year: undefined };
 const merged = (p, s, pairs = links, scope = 'all') => combine(p, s, plex, silo, pairs, scope);
 
-test('one-to-one links survive restarts, reject stale writes and are scoped to each server pair', t => {
+function temporaryDirectory(t) {
   const dir = mkdtempSync(join(tmpdir(), 're-view-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('verified links survive restarts, are one-to-one and reject stale unlink requests', t => {
+  const dir = temporaryDirectory(t);
   const store = profileStore(dir, 'http://plex', 'http://silo');
-  const save = change => store.change(change, plex, silo);
-  assert.throws(() => save({ ...pair, plexId: '99' }), { status: 404 });
-  assert.throws(() => save({ ...pair, link: 'false' }), { status: 400 });
-  save(pair);
-  assert.throws(() => save({ ...pair, plexId: '2' }), { status: 409 });
-  assert.throws(() => save({ ...pair, siloId: 'silo:4:default' }), { status: 409 });
-  assert.throws(() => save({ ...pair, plexId: '2', link: false }), { status: 409 });
+  store.link('1', pair.siloId);
+  store.link('1', pair.siloId);
+  store.read().clear();
+  assert.deepEqual(store.read(), links);
+  const conflict = { status: 409, message: 'An account is already linked. Unlink it before trying again.' };
+  assert.throws(() => store.link('2', pair.siloId), conflict);
+  assert.throws(() => store.link('1', 'silo:4:default'), conflict);
+  assert.throws(() => store.unlink('2', pair.siloId), { status: 409 });
   assert.deepEqual(profileStore(dir, 'http://plex/', 'http://silo/').read(), links);
   assert.equal(profileStore(dir, 'http://plex', 'http://other').read().size, 0);
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]))), [...links]);
-  save({ ...pair, link: false });
+  assert.equal(profileStore(dir, 'http://other', 'http://silo').read().size, 0);
+  store.unlink('1', pair.siloId);
+  store.link('1', 'silo:3:second');
+  assert.throws(() => store.unlink('1', pair.siloId), { status: 409 });
+  assert.equal(store.read().get('1'), 'silo:3:second');
+  store.unlink('1', 'silo:3:second');
   assert.equal(profileStore(dir, 'http://plex', 'http://silo').read().size, 0);
 });
 
-test('same names stay separate until the admin links them, and filters retain the Plex login ID', () => {
+test('upgrading ignores legacy manual links and preserves their files untouched', t => {
+  const dir = temporaryDirectory(t);
+  // Original filename for the exact upstream pair below.
+  const legacy = join(dir, 'profiles-cea146dc8d93b61e3b0bb3d6.json');
+  const manual = JSON.stringify([...links]);
+  writeFileSync(legacy, manual);
+  const store = profileStore(dir, 'http://plex', 'http://silo');
+  assert.equal(store.read().size, 0);
+  store.link('2', pair.siloId);
+  assert.deepEqual(profileStore(dir, 'http://plex', 'http://silo').read(), new Map([['2', pair.siloId]]));
+  assert.equal(readFileSync(legacy, 'utf8'), manual);
+});
+
+test('only normalized identities can be persisted, and malformed or conflicting files fail closed', t => {
+  const dir = temporaryDirectory(t);
+  const open = () => profileStore(dir, 'http://plex', 'http://silo');
+  const store = open();
+  for (const [p, s] of [[1, pair.siloId], ['Jo', pair.siloId], ['1', 'silo:3:'], ['1', 'silo:other:default'],
+    ['1', 'silo:3:..'], ['1', 'silo:3:private:child'], ['1', 'silo:3:bad%'], ['1', 'silo:3:%64efault']]) {
+    assert.throws(() => store.link(p, s), { status: 400 });
+    assert.throws(() => store.unlink(p, s), { status: 400 });
+  }
+  assert.deepEqual(readdirSync(dir), []);
+  store.link('1', 'silo:3:a%3Ab%2Fc');
+  assert.deepEqual(open().read(), store.read());
+  const file = join(dir, readdirSync(dir)[0]);
+  for (const verifiedPairs of [[...links, ['2', pair.siloId]], [...links, ['1', 'silo:4:default']],
+    [['1', pair.siloId, 'unexpected']], [['1', 'silo:3:']], null]) {
+    writeFileSync(file, JSON.stringify({ verifiedPairs }));
+    assert.throws(open, /Cannot read Re-View profile links/);
+  }
+  writeFileSync(file, JSON.stringify([...links]));
+  assert.throws(open, /Cannot read Re-View profile links/);
+});
+
+test('a failed replacement keeps the last good mapping in memory and removes temporary files', t => {
+  const dir = temporaryDirectory(t);
+  const store = profileStore(dir, 'http://plex', 'http://silo');
+  store.link('1', pair.siloId);
+  const [file] = readdirSync(dir);
+  // Force the atomic rename to fail even when the tests run as root.
+  rmSync(join(dir, file));
+  mkdirSync(join(dir, file));
+  assert.throws(() => store.unlink('1', pair.siloId), { status: 500 });
+  assert.throws(() => store.link('2', 'silo:4:default'), { status: 500 });
+  assert.deepEqual(store.read(), links);
+  assert.deepEqual(readdirSync(dir), [file]);
+});
+
+test('same names stay separate until both accounts are verified, and filters retain the Plex login ID', () => {
   const raw = [{ ...second, started: start + 86400 }];
   const before = merged([film], raw, new Map());
   assert.equal(buildLeaderboard(before.rows, 2025).viewers.length, 2);

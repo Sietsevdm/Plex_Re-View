@@ -77,7 +77,7 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
   }
   setInterval(cleanup, 60000).unref();
 
-  async function start(previous) {
+  async function start(previous, linkToken = null) {
     cleanup();
     starts = starts.filter(at => now() - at < 60000);
     if (attempts.size >= 128 || starts.length >= 30 || sessions.size >= 2048)
@@ -86,7 +86,7 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     cancel(previous);
     const secret = randomBytes(32);
     const result = await api('auth/device/start', {
-      device_name: 'Re-View', device_platform: 'web',
+      device_name: linkToken ? 'Re-View (link to Plex)' : 'Re-View', device_platform: 'web',
       binding: createHash('sha256').update(secret).digest('base64url'),
     });
     if (!result || typeof result.device_code !== 'string' || !result.device_code ||
@@ -95,7 +95,7 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     const key = id(), wait = interval(result.interval);
     const digits = result.user_code.replace('-', '');
     attempts.set(key, {
-      deviceCode: result.device_code, secret: secret.toString('base64url'),
+      deviceCode: result.device_code, secret: secret.toString('base64url'), linkToken,
       deadline: now() + 1800000, until: now() + Math.min(result.expires_in, 1800) * 1000,
       next: now() + wait * 1000,
     });
@@ -119,10 +119,13 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
 
   function finish(pair, profile) {
     if (!active(pair)) throw expired();
-    const session = 'silo-' + id();
     const profileId = siloProfileId(pair.account, profile.id);
     attempts.delete(pair.key);
     dispose(pair);
+    // A second sign-in proves profile ownership once. It must never
+    // replace the caller's Plex session or create a Silo login cookie.
+    if (pair.linkToken) return { verifiedProfile: profileId };
+    const session = 'silo-' + id();
     sessions.set(session, { id: profileId, name: profile.name, until: now() + sessionTTL * 1000 });
     return { status: 'ok', session, ttl: sessionTTL };
   }
@@ -173,9 +176,10 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     return finish(pair, current);
   }
 
-  async function step(key, choice) {
+  async function step(key, choice, linkToken = null) {
     const pair = attempts.get(key);
     if (!pair || pair.until <= now()) { cancel(key); throw expired(); }
+    if (pair.linkToken !== linkToken) throw fail(409, 'Sign-in changed. Start again from your account.');
     if (pair.busy) throw fail(409, 'Silo sign-in is already in progress.');
     pair.busy = true;
     pair.key = key;

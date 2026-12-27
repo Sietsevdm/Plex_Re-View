@@ -11,7 +11,7 @@
   let pickerMode='map', openPeek=-1;
   const visited = new Map();
   function seenChapters(){
-    const key=state.user+'-'+state.year+(state.scope||'');
+    const key=state.viewer+'-'+state.year+(state.scope||'');
     if(!visited.has(key)) visited.set(key,new Set());
     return visited.get(key);
   }
@@ -26,13 +26,15 @@
     data:['Data','chart'], admin:['Admin','settings'],
   };
   const boardTabs = {viewers:'Viewers',shows:'Top 25 shows',movies:'Top 25 movies',shame:'Transcode shame'};
-  const defaults = {year:account?.years[0],dataYear:null,viewer:account?.id,user:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0,feature:'',rotate:!reduced.matches};
+  const defaults = {year:account?.years[0],dataYear:null,viewer:account?.id,page:'home',media:'shows',board:'viewers',unit:2,scene:0,panel:'',index:0,feature:'',rotate:!reduced.matches};
   let state = {...defaults}, paused = true, elapsed = 0, raf = 0, cardFile, lastSaved;
   const me = () => demo ? demo.years[state.year].stories[state.viewer].user : account;
   const admin = () => !!account?.isAdmin && account.provider!=='silo' && state.viewer === account.id;
-  const wrapped = () => demo ? demo.years[state.year].stories[state.user] : payload;
+  const wrapped = () => demo ? demo.years[state.year].stories[state.viewer] : payload;
   const serverName = () => servers?servers.scopeName():esc(account.server);
-  const linking = () => servers && admin() && state.page==='admin' && state.adminTab==='links';
+  const canManage = () => !demo && servers && (account.linked || account.siloLoginEnabled);
+  const otherProvider = () => account.provider==='silo'?'Plex':'Silo';
+  const accountAction = style => canManage()?button('accounts',account.linked?'Manage link':'Link '+otherProvider()+' account','link',style):'';
   const hasSilo = () => servers && state.scope!=='plex';
   const rankLabel = () => state.scope==='all'?'Overall rank':'Server rank';
   const localTime = demo ? {timeZone:'Europe/Amsterdam'} : {};
@@ -127,20 +129,19 @@
     return [...years].filter(y=>Number.isInteger(y)&&y>=2000&&y<=account.years[0]).sort((a,b)=>b-a);
   }
   function header(){
-    const current = state.page==='user'?'admin':state.page;
     const nav = Object.entries(pages).filter(([id])=>id!=='admin'||admin()).map(([id,[name,symbol]])=>{
-      return button(id,name,symbol,'',id===current?'aria-current="page"':'');
+      return button(id,name,symbol,'',id===state.page?'aria-current="page"':'');
     }).join('');
     const data=state.page==='data';
     const options=data?(hasSilo()?dataYears():[null,...dataYears()]):account.years;
     const selected=data?state.dataYear:state.year;
     const year = `<label class="year">${icon('calendar')}<select aria-label="Year">${options.map(y=>`<option value="${y??''}"${y===selected?' selected':''}>${y??'All time'}</option>`).join('')}</select>${icon('down')}</label>`;
     return `<header class="mast">${brand()}<nav aria-label="Main">${nav}</nav>
-      <div class="row tools">${servers&&!linking()?servers.scopePicker():''}${year}
+      <div class="row tools">${servers?.scopePicker()||''}${year}
         <div class="account">
           ${button('account',avatar(me().name,me().thumb)+icon('down'),'','row',`aria-label="${esc(me().name)} account" aria-expanded="false"`)}
           <div class="popover" hidden><div class="identity"><b>${esc(me().name)}</b><small>${serverName()} · ${admin()?'Admin':'Viewer'}</small></div>
-          ${servers&&admin()?button('links','Profile links','link',''):''}${demo?button('profiles','Switch demo viewer','user',''):''}${button('logout','Sign out','logout','')}</div>
+          ${accountAction('')}${demo?button('profiles','Switch demo viewer','user',''):''}${button('logout','Sign out','logout','')}</div>
         </div>
       </div></header>`;
   }
@@ -330,15 +331,15 @@
     const spotlight = top ? `<button type="button" class="title-art" data-cmd="feature" data-value="${top.kind}" data-caption="${esc(top.title)}" aria-label="${esc(featureTitle(top))}" aria-live="${state.rotate?'off':'polite'}">${featureLabel(top)}</button>` : '';
     const controls = featureStrip(items);
     const photos = items.map(item=>`<div data-scene-art="${item.kind}" class="${item===top?'current':''}">${heroImage(item)}</div>`).join('');
-    const other = state.page==='user'?`<div class="return pad between">${button(servers?'overview':'admin','All users','back','textlink')}<b>Viewing ${who}’s Re-View</b></div>`:'';
-    const latest = demo ? account.years.find(y=>demo.years[y].stories[state.user].plays) : account.years.find(y=>y!==d.year);
+    const latest = demo ? account.years.find(y=>demo.years[y].stories[state.viewer].plays) : account.years.find(y=>y!==d.year);
     const empty = servers&&state.scope!=='all'
       ? big('No plays<br>on '+serverName())+`<p>${who} has no activity here in ${d.year}.</p>${button('scope','Show all servers','layers','action primary','data-value="all"')}`
       : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):demo?button('profiles','Switch demo viewer','user','action primary'):''}`;
     const intro = d.plays ? headline()+spotlight+introActions() : empty;
+    const notice=state.accountNotice?`<div class="link-result row" role="status">${icon('check')}${state.accountNotice}</div>`:'';
     const hero = `<section class="hero pad${d.plays?'':' login'}"><div class="photo">${photos}</div><div class="shade"></div>
-      <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}</div>${controls}</section>`;
-    if(!d.plays) return other+hero;
+      <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}${notice}</div>${controls}</section>`;
+    if(!d.plays) return hero;
     const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]]);
     const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
     if(!d[state.media].top.length) state.media = d.shows.top.length?'shows':'movies';
@@ -347,7 +348,7 @@
     const p = d.previous, device = d.platforms[0], twin = d.twin, traits = personality(d);
     const compare = p ? metric('Watch time in '+p.year,hours(p.totalSeconds)+' h',many(p.plays,'play')+(p.samePeriod?' · 1 Jan – '+esc(p.until):''))+
       metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
-    return `${other}${hero}<div class="pad">${strip}${servers?.sourceRow(d)||''}${chapterShelf(d)}${shelf}
+    return `${hero}<div class="pad">${strip}${servers?.sourceRow(d)||''}${chapterShelf(d)}${shelf}
       <section class="lower"><h2>Explore your year</h2><div class="chapterlist">
         ${chapter('chart','Viewing habits',many(d.activeDays,'active day'),`<div class="grid2">${bars('By hour',d.hours,times)}${bars('By month',d.months,months)}${compare}${metric('Time watched',(d.totalSeconds/86400).toFixed(1)+' days',many(d.plays,'play')+' · '+many(d.shows.count,'TV show'))}${metric('Favourite day',weekdays[peak(d.weekdays)],'Peak hour at '+times[peak(d.hours)]+', busiest month in '+months[peak(d.months)])}</div>`)}
         ${chapter('flame','Memorable days',hours(d.binge.seconds)+' h in one day',`<div class="grid2">${metric('Biggest binge',hours(d.binge.seconds)+' hours',day(d.binge.day)+' · '+esc(d.binge.top?.title))}${metric('Longest streak',many(d.streak,'day'),'Ending '+day(d.streakEnd))}${bookends(d)}</div>`)}
@@ -421,20 +422,17 @@
         return `<li class="${mine?'current':''}">${rank(i)}${avatar(v.name,v.thumb)}${desc(v.name+(mine?' (you)':''),sub)}${labelValue(shame?pct(v.transcodes,v.plays):hours(v.seconds)+' h')}</li>`;
       },shame?'No viewers with at least five plays.':'No viewers this year.');
     }
-    const action=servers&&admin()?button('links','Profile links','link','action minor'):'';
     const note=servers&&state.board==='viewers'?servers.scoreNote(board):'';
-    return `<div class="route">${pageHead('Leaderboard',serverName()+' · '+state.year,action)}${tabs('board',boardTabs,state.board,'Ranking') }${note}${content}</div>`;
+    return `<div class="route">${pageHead('Leaderboard',serverName()+' · '+state.year)}${tabs('board',boardTabs,state.board,'Ranking') }${note}${content}</div>`;
   }
   function adminPage(a){
-    if(linking()) return servers.linksPage(a);
-    const active = a.viewers.filter(v=>v.plays).length;
+    const active = a.activeUsers ?? a.viewers.filter(v=>v.plays).length;
     return `<div class="route">
-      ${pageHead('Server overview',serverName()+' · Admin',button('refresh','Refresh data','refresh','action minor'))}${servers?.adminTabs()||''}
+      ${pageHead('Server overview',serverName()+' · Admin',button('refresh','Refresh data','refresh','action minor'))}
       <div class="refresh-status" role="status"></div>
       ${stats([['clock',hours(a.seconds),'Hours streamed'],['play',fmt(a.plays),'Plays'],['twin',active+'/'+a.totalUsers,'Active viewers'],['user',active?hours(a.seconds/active):'0','Hours per viewer']])}
       <h2>Watch time by month</h2>${bars('Hours streamed',a.months,months)}
       <h2>Devices</h2>${list(a.platforms,(t,i)=>`<li>${rank(i)}<span class="device">${icon('screen')}</span>${desc(t.title,many(t.plays,'play'))}${labelValue(hours(t.seconds)+' h')}</li>`)}
-      <h2>All users</h2>${list(a.viewers,v=>`<li>${avatar(v.name,v.thumb)}${desc(v.name,v.plays?many(v.plays,'play'):'No plays')}${labelValue(hours(v.seconds)+' h')}${v.plays?button('viewer','View','play','action minor',`data-value="${esc(v.id)}" aria-label="View ${esc(v.name)}’s Re-View"`):''}</li>`)}
       <p class="note">${servers?'Viewing':'Tautulli'} history is cached for 10 minutes. ${demo?'Refresh reloads the sample data in this preview.':'Refresh to get the latest viewing activity.'}</p></div>`;
   }
   const units = ['MB','GB','TB','PB'];
@@ -531,12 +529,58 @@
       ${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}`);
   }
 
+  // Show only the current sign-in. The server verifies the other provider
+  // and chooses both sides of the link from the authenticated sessions.
+  function accountPage(error=''){
+    state.page='accounts';
+    const {name,thumb,provider,linked}=account;
+    const from=provider==='silo'?'Silo':'Plex', to=otherProvider();
+    const confirm=linked&&state.confirmUnlink;
+    const heading=confirm?'Unlink accounts?':linked?'Accounts <span>linked</span>':
+      `Link <span class="${to.toLowerCase()}">${to}</span>`;
+    const detail=confirm?'Your recaps and leaderboard entries will be separate again. Your original watch history stays on each server.':
+      linked?'Your Plex and Silo history now share one recap and one leaderboard spot across all years.':
+      `Sign in with your own ${to} account${to==='Silo'?' and choose your profile if prompted':''}. Re-View will automatically link both accounts.`;
+    const permissions=confirm?`You’ll stay signed in with ${from}.`:
+      'Linked accounts share your full recap. Admin access stays with authorized Plex sign-ins.';
+    const controls=confirm?button('unlink','Unlink accounts','','action primary')+button('unlink-back','Cancel'):
+      linked?button('home','View my Re-View','play','action primary')+button('unlink-confirm','Unlink accounts'):
+      button('link-start','Sign in with '+to,'external','action primary')+button('home','Cancel');
+    root.innerHTML=loginShell(`${kicker('Your accounts')}${big(heading)}
+      <div class="link-identity row">${avatar(name,thumb)}
+        <div class="stretch"><b>${esc(name)}</b><small>Signed in with ${from}</small></div>
+        ${icon('link')}<span class="source-name"><i class="source-dot ${to.toLowerCase()}"></i>${to}</span>
+      </div>
+      <p>${detail}</p><small class="link-note">${permissions}</small>
+      ${error?`<small role="alert">${esc(error)}</small>`:''}
+      <div class="cluster">${controls}</div>`,'device-login link-account');
+    top();
+    $('.link-account .display')?.setAttribute('tabindex','-1');
+    $('.link-account .display')?.focus({preventScroll:true});
+  }
+  async function unlink(){
+    if(!state.confirmUnlink||!account.linked) return;
+    state.confirmUnlink=false;
+    const id=++requestId;
+    deviceStep('<p role="status">Separating your recaps…</p>');
+    try{
+      await live.unlink(account.linkToken);
+      if(id!==requestId) return;
+      history.replaceState(null,'',location.pathname);
+      return route({unlinked:true});
+    }catch(error){
+      if(id===requestId) return route({linkError:error.message});
+    }
+  }
+
   // The pending authorization lives in an HTTP-only cookie. Only the short
   // user code and the available profile choices are displayed in this tab.
   let device=null;
   const cancelDeviceButton=()=>button('silo-cancel','Cancel','','action');
   function deviceStep(content,focus){
-    root.innerHTML=loginShell(kicker('Silo sign-in')+content,'device-login');
+    const title=state.page==='accounts'?'Your accounts':'Silo sign-in';
+    root.innerHTML=loginShell(kicker(title)+content,'device-login');
+    top();
     if(focus) $(focus)?.focus({preventScroll:true});
   }
   function showCode({userCode,verificationUrl}){
@@ -570,7 +614,8 @@
         </form>`,'.silo-pin input');
       return;
     }
-    deviceStep(`${big('Who’s <span>watching?</span>')}
+    deviceStep(`${big(device.link?'Your <span>profile</span>':'Who’s <span>watching?</span>')}
+      ${device.link?`<p>Choose your own Silo profile to link to <b>${esc(account.name)}</b> on Plex.</p>`:''}
       <div class="device-choices">${profiles.map((p,i)=>button('silo-profile',
         avatar(p.name)+`<span class="stretch">${esc(p.name)}</span>`+(p.hasPin?`<span class="lock">${icon('lock')} PIN</span>`:'')+icon('next'),
         '','action',`data-value="${i}"`)).join('')}</div>
@@ -584,22 +629,41 @@
   }
   async function cancelDevice(){
     if(!device) return;
+    const {link,flowId}=device;
     clearDevice();
     const id=++requestId;
     deviceStep('<p role="status">Cancelling sign-in…</p>');
-    try{await live.cancelSilo()}catch{/* The short-lived request also expires on the server. */}
-    if(id===requestId) showLogin();
+    if(!link||flowId) try{await live.cancelSilo(flowId)}catch{/* The short-lived request also expires on the server. */}
+    if(id===requestId) return link?route():showLogin();
+  }
+  async function startDevice(link=false){
+    const plex=link&&account.provider==='silo';
+    const flow=device={controller:new AbortController(),link};
+    deviceStep(`<p role="status">${plex?'Opening Plex…':'Getting your Silo code…'}</p>${cancelDeviceButton()}`);
+    if(!plex) return deviceRequest(flow,'start');
+    try{await live.linkPlex(account.linkToken,flow.controller.signal)}
+    catch(error){
+      if(flow!==device) return;
+      clearDevice();
+      return route({linkError:error.message});
+    }
   }
   async function deviceRequest(flow,action,profile){
     const signal=flow.controller.signal;
     try{
-      const result=await (action==='start'?live.startSilo(signal):
-        action==='select'?live.selectSilo(profile,signal):live.pollSilo(signal));
+      const {link}=flow;
+      const result=await (action==='start'?(link?live.linkSilo(account.linkToken,signal):live.startSilo(signal)):
+        action==='select'?live.selectSilo(profile,signal,flow.flowId):live.pollSilo(signal,flow.flowId));
       if(flow!==device) return;
+      if(link&&action==='start'){
+        if(typeof result.flowId!=='string'||!result.flowId) throw new Error('Start a new Silo link request.');
+        flow.flowId=result.flowId;
+      }
       if(result.status==='ok'){
+        if(link&&!result.linked) throw new Error('Silo could not verify the account link.');
         clearDevice();
         history.replaceState(null,'',location.pathname);
-        return route();
+        return route({linked:link});
       }
       if(result.status==='profiles'&&Array.isArray(result.profiles)&&result.profiles.length){
         flow.profiles=result.profiles;
@@ -615,12 +679,16 @@
       if(action==='select'&&[400,403,429].includes(error.status)){
         return chooseSiloProfile(error.message);
       }
+      if(flow.link){
+        clearDevice();
+        return route({linkError:error.message});
+      }
       showLogin(error.status===410?'Your Silo code expired. Sign in again to get a new code.':error.message);
     }
   }
   function authorizeProfile(pin){
     const {id}=device.selected;
-    deviceStep(`<p role="status">Opening your Re-View…</p>${cancelDeviceButton()}`);
+    deviceStep(`<p role="status">${device.link?'Linking accounts…':'Opening your Re-View…'}</p>${cancelDeviceButton()}`);
     return deviceRequest(device,'select',pin?{id,pin}:{id});
   }
   function profiles(){
@@ -1037,9 +1105,7 @@
     if(account.years.includes(s.year)) state.year=s.year;
     if(dataYears().includes(s.dataYear)) state.dataYear=s.dataYear;
     if(Object.hasOwn(identities,s.viewer)) state.viewer=String(s.viewer);
-    state.user=state.viewer;
     if(Object.hasOwn(pages,s.page)&& (s.page!=='admin'||admin())) state.page=s.page;
-    if(s.page==='user'&&admin()&&Object.hasOwn(identities,s.user)){state.page='user';state.user=String(s.user)}
     if(s.media==='movies') state.media=s.media;
     if(['shows','movies'].includes(s.feature)) state.feature=s.feature;
     if(typeof s.rotate==='boolean') state.rotate=s.rotate && !reduced.matches;
@@ -1047,11 +1113,11 @@
     if(Number.isInteger(s.unit)&&units[s.unit]) state.unit=s.unit;
     if(typeof s.motion==='boolean') motion=s.motion&&!reduced.matches;
     pickerMode=s.picker==='list'?'list':'map';
-    if(Array.isArray(s.visited)) visited.set(state.user+'-'+state.year,new Set(s.visited.filter(i=>Number.isInteger(i)&&i>=0&&i<25)));
+    if(Array.isArray(s.visited)) visited.set(state.viewer+'-'+state.year,new Set(s.visited.filter(i=>Number.isInteger(i)&&i>=0&&i<25)));
     if(Object.hasOwn(artPreviews,s.start)&&Object.hasOwn(artPreviews,s.preview)&&Number.isInteger(s.frame)&&artPreviews[s.preview].levels[s.frame]){
       state.panel='workloads';state.preview=s.preview;state.index=s.frame;
     }
-    if((state.page==='home'||state.page==='user')&&wrapped()?.plays&&Number.isInteger(s.scene)){
+    if(state.page==='home'&&wrapped()?.plays&&Number.isInteger(s.scene)){
       state.panel='story';
       if(s.pickerOpen) state.panel='chapters';
       state.highlights=root.dataset.start==='chapter-preview'&&s.highlights===true;
@@ -1062,15 +1128,15 @@
   }
   function remember(){
     if(!embedded || !window.openai?.setWidgetState) return;
-    const {page,year,media,user,viewer,unit,board,dataYear} = state;
+    const {page,year,media,viewer,unit,board,dataYear} = state;
     const modelContent = {view:page,year,section:state.panel||media};
     if(page==='data') Object.assign(modelContent,{year:dataYear,section:'Data streamed'});
-    if(page==='home'||page==='user'){
+    if(page==='home'){
       modelContent.viewer=wrapped().user.name;
       modelContent.mostWatched=mostWatched(wrapped())?.title||null;
       modelContent.backdrop=features(wrapped()).find(x=>x.kind===state.feature)?.title||null;
     }
-    const privateContent = {version:1,start:root.dataset.start,page,year,dataYear,media,user,viewer,unit,board,feature:state.feature,rotate:state.rotate,motion,picker:pickerMode,visited:[...seenChapters()]};
+    const privateContent = {version:1,start:root.dataset.start,page,year,dataYear,media,viewer,unit,board,feature:state.feature,rotate:state.rotate,motion,picker:pickerMode,visited:[...seenChapters()]};
     if(state.panel==='chapters'){
       Object.assign(privateContent,{pickerOpen:true,scene:state.scene});
       modelContent.section='Chapter '+pickerMode;
@@ -1165,11 +1231,9 @@
   }
   function loadError(error){
     if(error.status===401) return showLogin('Your session expired. Sign in again to continue.');
-    const directory=linking();
     root.innerHTML=(account?header():'')+`<section class="loading" role="alert">
-      <h2>${directory?'Profile links unavailable':'Couldn’t load your Re-View'}</h2><p>${esc(error.message)}</p>
-      ${button('retry',directory?'Reload profiles':'Try again','refresh','action primary')}
-      ${directory?button('overview','Server overview','settings','action minor'):''}</section>`;
+      <h2>Couldn’t load your Re-View</h2><p>${esc(error.message)}</p>
+      ${button('retry','Try again','refresh','action primary')}</section>`;
   }
   async function selectDataYear(year,focus,reset=false){
     if(state.page!=='data'||(year!==null&&!dataYears().includes(year))) return;
@@ -1182,7 +1246,7 @@
     payload={...payload,year,records:null,loadingRecords:true};
     render({animate:false,focus,reset});
     try{
-      const result=await live.load('data',year,undefined,state.scope);
+      const result=await live.load('data',year,state.scope);
       if(id!==requestId) return;
       if((result.year??null)===year) payload.records=result.records;
     }catch(error){
@@ -1202,46 +1266,28 @@
     reveal.disconnect();
     payload=null;
     if(state.page==='data'&&hasSilo()&&!state.dataYear) state.dataYear=state.year;
-    const message=state.page==='data'?'Loading streaming data…':linking()?'Loading profiles…':'Loading your '+state.year+' Re-View…';
+    const message=state.page==='data'?'Loading streaming data…':'Loading your '+state.year+' Re-View…';
     root.innerHTML=header()+'<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>'+message+'</p></section>';
     top();
     try{
-      const data=await live.load(linking()?'links':state.page,state.page==='data'?state.dataYear:state.year,state.user,state.scope);
+      const data=await live.load(state.page,state.page==='data'?state.dataYear:state.year,state.scope);
       if(id!==requestId) return;
       payload=data;
       render({reset:true,focus});
     }catch(error){if(id===requestId) loadError(error)}
   }
   function changeScope(next){
-    if(!servers||linking()||!['all','plex','silo'].includes(next)||next===state.scope) return;
-    if(next==='plex'&&['home','user'].includes(state.page)&&state.user.startsWith('silo:')) return;
+    if(!servers||!['all','plex','silo'].includes(next)||next===state.scope) return;
+    if(next==='plex'&&state.page==='home'&&state.viewer.startsWith('silo:')) return;
     state.scope=next;
     state.breakdown=false;
     return loadPage('.source-picker select');
   }
-  async function changeLink(cmd,value,control){
-    if(!linking()||!payload) return;
-    const change=servers.pending(cmd,value,payload.links);
-    if(!change) return;
-    const id=++requestId;
-    const controls=root.querySelectorAll('.links-page button, .links-page select');
-    controls.forEach(el=>{el.disabled=true});
-    control.textContent='Saving…';
-    try{
-      const result=await live.setLink(state.year,change);
-      if(id!==requestId) return;
-      visited.clear();
-      payload=result;
-      state.scope='all';
-      servers.changed(change,cmd==='undo-link');
-      render({animate:false,reset:true,focus:cmd==='undo-link'?'[data-pair=plex]':'[data-cmd=undo-link]'});
-    }catch(error){
-      // Reload the directory on retry. Another admin may already have changed it.
-      if(id===requestId) loadError(error);
-    }
-  }
-  async function route(){
+  async function route({linkError='',linked=false,unlinked=false}={}){
     if(device) return cancelDevice();
+    // Re-read the current session on entry and exit. Another tab may have
+    // signed out, linked or unlinked since the previous recap was loaded.
+    if(state.page==='accounts'||location.hash==='#accounts') clearSession();
     const id=++requestId;
     if(!account){
       root.innerHTML='<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>Connecting to Re-View…</p></section>';
@@ -1250,35 +1296,38 @@
         if(id!==requestId) return;
         if(!profile) return showLogin();
         account=profile;
-        state={...defaults,year:account.years[0],viewer:account.id,user:account.id};
+        if(profile.linkError){
+          linkError=profile.linkError;
+          history.replaceState(null,'',location.pathname+'#accounts');
+        }
+        linked=linked||profile.linkComplete;
+        state={...defaults,year:account.years[0],viewer:account.id};
         if(account.siloEnabled){
           state.scope='all';
-          servers=window.ReViewProfiles({state,admin,button,tabs,avatar,icon,fmt,many,hours,esc,rank,labelValue,pageHead,list});
+          servers=window.ReViewProfiles({state,accountAction,button,avatar,icon,fmt,many,hours,esc,rank,labelValue});
           root.classList.toggle('multi-server',true);
         }
       }catch(error){if(id===requestId) showLogin(error.message);return}
     }
-    const [page,param='']=location.hash.slice(1).split('/');
-    let idParam='';
-    try{idParam=decodeURIComponent(param)}catch{/* Invalid hash, return home. */}
-    const other=page==='user'&&admin()&&(/^\d+$/.test(idParam)||(servers&&/^silo:[^/]+$/.test(idParam)));
-    const target=other?'user':Object.hasOwn(pages,page)&&(page!=='admin'||admin())?page:'home';
-    if(target==='admin') state.adminTab=servers&&idParam!=='overview'?'links':'overview';
-    if(state.scope==='plex'&&((other&&idParam.startsWith('silo:'))||
-      (target==='home'&&state.viewer.startsWith('silo:')))) state.scope='all';
-    Object.assign(state,{page:target,user:other?idParam:state.viewer,panel:'',scene:0,index:0,bingeIndex:0});
+    if(location.hash==='#accounts'&&canManage()) return accountPage(linkError);
+    state.accountNotice=linked&&account.linked?'Plex and Silo linked. Your recap now includes both.':
+      unlinked&&!account.linked?'Accounts unlinked. Your recaps are separate again.':'';
+    const [page] = location.hash.slice(1).split('/');
+    const target=Object.hasOwn(pages,page)&&(page!=='admin'||admin())?page:'home';
+    if(state.scope==='plex'&&target==='home'&&state.viewer.startsWith('silo:')) state.scope='all';
+    Object.assign(state,{page:target,panel:'',scene:0,index:0,bingeIndex:0});
     paused=true;elapsed=0;
     return loadPage();
   }
-  function go(page,user=state.viewer){
+  function go(page){
     if(!demo){
-      const hash=page==='home'?'':page==='user'?'user/'+encodeURIComponent(user):page;
+      const hash=page==='home'?'':page;
       if(location.hash.slice(1)===hash) return route();
       location.hash=hash;
       return;
     }
     paused=true;elapsed=0;
-    Object.assign(state,{page,user,panel:'',scene:0,index:0,feature:'',highlights:false,bingeIndex:0});
+    Object.assign(state,{page,panel:'',scene:0,index:0,feature:'',highlights:false,bingeIndex:0});
     render({reset:true});
   }
   let returnTo='', beforePanel='', scrollBefore=0, homeFocus='', chapterScroll=0;
@@ -1368,11 +1417,6 @@
   },true);
   root.addEventListener('change',e=>{
     if(servers&&e.target.matches('.source-picker select')) return changeScope(e.target.value);
-    if(linking()&&e.target.matches('[data-pair]')){
-      const key=e.target.dataset.pair;
-      servers.select(key,e.target.value);
-      return render({animate:false,focus:`[data-pair="${key}"]`});
-    }
     if(!e.target.matches('.year select')) return;
     if(state.page==='data') return selectDataYear(Number(e.target.value)||null,'.year select');
     state.year=Number(e.target.value);
@@ -1416,11 +1460,7 @@
     if(cmd==='layout'){
       pickerMode=value;return render({animate:false,focus:`[data-cmd=layout][data-value="${value}"]`});
     }
-    if(!demo&&state.page==='logout'&&cmd==='silo-start'&&live.siloEnabled&&!device){
-      device={controller:new AbortController()};
-      deviceStep(`<p role="status">Getting your Silo code…</p>${cancelDeviceButton()}`);
-      return deviceRequest(device,'start');
-    }
+    if(!demo&&state.page==='logout'&&cmd==='silo-start'&&live.siloEnabled&&!device) return startDevice();
     if(device){
       if(cmd==='silo-cancel') return cancelDevice();
       if(cmd==='silo-back'){device.selected=null;return chooseSiloProfile()}
@@ -1450,6 +1490,15 @@
       menu.hidden=!menu.hidden;t.setAttribute('aria-expanded',String(!menu.hidden));return;
     }
     hideAccount();
+    if(cmd==='accounts'&&canManage()) return go('accounts');
+    if(state.page==='accounts'&&canManage()){
+      if(cmd==='link-start'&&!account.linked&&account.linkToken) return startDevice(true);
+      if(cmd==='unlink-confirm'||cmd==='unlink-back'){
+        state.confirmUnlink=cmd==='unlink-confirm'&&account.linked;
+        return accountPage();
+      }
+      if(cmd==='unlink'&&account.linkToken) return unlink();
+    }
     if(servers){
       if(cmd==='scope') return changeScope(value);
       if(cmd==='toggle-split'){
@@ -1457,18 +1506,6 @@
         $('.watch-detail').hidden=!state.breakdown;
         t.setAttribute('aria-expanded',String(state.breakdown));
         return;
-      }
-      if(admin()){
-        if(cmd==='links'||cmd==='overview'||cmd==='admin-tab'){
-          return go(cmd==='overview'||value==='overview'?'admin/overview':'admin');
-        }
-        if(cmd==='combined-board'||cmd==='combined-view'){
-          state.scope='all';
-          state.breakdown=cmd==='combined-view';
-          if(cmd==='combined-board') return go('leaderboard');
-          return go(value===state.viewer?'home':'user',value);
-        }
-        if(['pair','unpair','undo-link'].includes(cmd)) return changeLink(cmd,value,t);
       }
     }
     if(cmd==='motion'){
@@ -1492,7 +1529,7 @@
       return selectDataYear(clear?null:year,year&&!clear?`[data-cmd=bar][data-value="${year}"]`:'.year select',cmd==='data-year');
     }
     if(cmd==='top') return top();
-    if(cmd==='latest'){state.year=Number(value);return go(state.page,state.user)}
+    if(cmd==='latest'){state.year=Number(value);return go(state.page)}
     if(cmd==='media'){
       dismissPeek();
       state.media=value;
@@ -1528,14 +1565,13 @@
         $('.refresh-status').textContent='Sample data refreshed. No connection to Tautulli.';
       },520);return;
     }
-    if(cmd==='viewer'&&admin()) return go('user',value);
     if(cmd==='backdrop'){
       setRotation(false);
       selectFeature(value);
       remember();return;
     }
     if(cmd==='rotate'){setRotation(!state.rotate);remember();return}
-    if(demo&&cmd==='signin'){state={...defaults,year:state.page==='logout'?defaults.year:state.year,viewer:value,user:value};return go('home')}
+    if(demo&&cmd==='signin'){state={...defaults,year:state.page==='logout'?defaults.year:state.year,viewer:value};return go('home')}
     if(demo&&cmd==='profiles') return openPanel('profiles');
     if(cmd==='feature'){state.media=value;state.index=0;return openPanel('poster')}
     if(cmd==='poster'){state.index=Number(value);return openPanel('poster')}
@@ -1596,6 +1632,11 @@
   });
   document.addEventListener('keydown',e=>{
     if(device&&e.key==='Escape'){e.preventDefault();return cancelDevice()}
+    if(state.page==='accounts'&&e.key==='Escape'){
+      e.preventDefault();
+      if(state.confirmUnlink){state.confirmUnlink=false;return accountPage()}
+      return go('home');
+    }
     if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.target.matches('select,input')) return;
     if(e.key==='Escape'){
       if(openPeek>=0){dismissPeek(true);remember();return}
