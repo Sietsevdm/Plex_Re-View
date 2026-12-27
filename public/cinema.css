@@ -162,7 +162,7 @@
   & .tabs button svg{width:16px;height:16px}
   & .tabs button[aria-pressed=true]{color:var(--paper);background:#343539;box-shadow:0 1px 5px #0004}
   & .tabs button:hover{color:white}
-  & .posters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(12px,1.75cqw,25px);margin-top:20px}
+  & .posters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:auto 1fr auto auto;column-gap:clamp(12px,1.75cqw,25px);margin-top:20px}
   & .cover{display:block;position:relative;isolation:isolate;aspect-ratio:2/3;width:100%;border-radius:var(--round);overflow:hidden;background:linear-gradient(145deg,#504236,#242224 70%);box-shadow:0 6px 20px #0003}
   & .cover::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff17;pointer-events:none}
   & .poster .cover{transition:box-shadow .3s ease}
@@ -175,7 +175,7 @@
     background:linear-gradient(0deg,#06050999,transparent 58%),linear-gradient(138deg,hsl(var(--hue) 36% 35%),hsl(calc(var(--hue) + 35) 60% 11%) 70%);
   }
   & .cover .fallback:before,& .cover .fallback:after{content:"";height:1px;width:32%;background:#fffa;margin:12% auto}
-  & .poster{align-self:start;border-radius:var(--round);animation:rv-enter .32s ease-out backwards}
+  & .poster{border-radius:var(--round);animation:rv-enter .32s ease-out backwards}
   & .title{display:block;margin:12px 0 3px;font-size:clamp(13px,1.52cqw,19px);font-weight:630;line-height:1.25;letter-spacing:-.025em}
   & .number{position:absolute;top:9px;left:9px;min-width:26px;height:28px;padding:0 7px;display:grid;place-items:center;background:rgba(10,10,12,.84);color:#fff;font-size:14px;font-weight:710;border-radius:5px;backdrop-filter:blur(10px);box-shadow:0 1px 5px #0003}
   & .jacket:first-child .number{background:var(--gold);color:#110e08}
@@ -705,7 +705,11 @@
   /* Keep the upper part of wide backdrops visible below the glass masthead. */
   & .hero:not(.login) .photo img{object-position:72% 10%}
   & .hero:not(.login) .photo .focus-right{object-position:84% 10%}
-  & .hero:not(.login) .shade{background:linear-gradient(0deg,#090a0d,rgba(9,10,13,.64) 10%,transparent 34%),linear-gradient(90deg,#08090df7 1%,#08090dbf 29%,#08090d33 61%,transparent 80%),linear-gradient(180deg,#05091450,transparent 35%)}
+  & .hero:not(.login) .shade{
+    background:linear-gradient(0deg,#090a0d,#090a0d87 9%,transparent 28%),
+      linear-gradient(90deg,#08090dd9,#08090db3 28%,#08090d16 60%,transparent 74%),
+      linear-gradient(180deg,#05091438,transparent 28%)
+  }
   & .hero:not(.login) .intro{max-width:65%;min-width:0}
   & .hero:not(.login) .kicker{max-width:100%;font-size:clamp(10px,1.2cqw,13px);letter-spacing:.17em}
   & .hero .kicker::before{width:26px}
@@ -774,16 +778,18 @@
   & .still:is(:hover,:focus-visible) .still-caption svg{color:var(--jacket)}
   & .still:is(:hover,:focus-visible) .still-art span{background:var(--jacket);border-color:transparent;color:#08090f}
   & .still:is(:hover,:focus-visible) .still-art,& .jacket:is(:hover,:focus-within) .cover{box-shadow:0 6px 26px color-mix(in srgb,var(--jacket) 24%,transparent),0 0 0 1px color-mix(in srgb,var(--jacket) 65%,transparent)}
-  & .jacket{position:relative;align-self:start;--jacket:var(--gold);min-width:0}
-  & .jacket .poster{display:block;width:100%}
+  /* Share the cover, title, progress and play-count rows. Titles grow together without truncation. */
+  & .jacket,& .jacket .poster{display:grid;grid-row:span 4;grid-template-rows:subgrid;row-gap:0;min-width:0}
+  & .jacket{position:relative;--jacket:var(--gold);--meta-height:24px}
+  & .jacket .poster{width:100%}
   & .jacket .cover:after{background:linear-gradient(125deg,#fff1,transparent 34%,transparent 69%,#0001)}
   & .jacket .poster:is(:hover,:focus-visible) .title{color:var(--jacket)}
-  & .jacket .title{font-size:clamp(14px,1.6cqw,18px);overflow-wrap:anywhere}
-  & .jacket small{display:block;min-height:24px;padding-right:24px;font-size:clamp(11px,1.2cqw,14px)}
+  & .jacket .title{margin-bottom:0;font-size:clamp(14px,1.6cqw,18px);min-height:2lh;overflow-wrap:anywhere}
+  & .jacket .poster small{min-height:var(--meta-height);padding:calc(var(--meta-height)/2 - .75em) 29px 0 0;font-size:clamp(11px,1.2cqw,14px)}
   & .jacket-line{display:block;width:100%;height:4px;background:#ffffff21;border-radius:3px;margin:10px 0 8px;overflow:hidden}
   & .jacket-line i{height:100%;display:block;border-radius:inherit;background:var(--jacket)}
   & .peek,& .peek-close{display:grid;place-items:center;width:34px;height:34px;border-radius:7px;color:#bdc0cf}
-  & .peek{position:absolute;right:-5px;bottom:-2px}
+  & .peek{position:absolute;grid-row:4;right:-5px;top:calc(var(--meta-height)/2);translate:0 -50%}
   & .peek svg{stroke-width:3.5}
   & .peek:hover,& .peek[aria-expanded=true],& .peek-close:hover{background:#ffffff19;color:white}
   & .quick{position:absolute;z-index:3;top:calc(100% + 4px);border-radius:13px;width:min(290px,calc(100cqw - 20px));padding:15px 17px 17px;
@@ -847,7 +853,7 @@
     & .path-steps .step{padding:9px;gap:7px}
     & .step .step-copy strong{font-size:12px}
     & .quick small{font-size:11px}
-    & .jacket small{font-size:11px}
+    & .jacket .poster small{font-size:11px}
     & .hero .intro .action{padding:11px 15px;font-size:13px}
   }
 }
@@ -871,7 +877,7 @@
   #rv-cinema{
     & .hero:not(.login){flex-direction:column;align-items:flex-start;min-height:374px;justify-content:flex-end;gap:19px;padding-block:65px 16px}
     & .hero:not(.login) .intro{max-width:100%;width:100%}
-    & .hero:not(.login) .shade{background:linear-gradient(0deg,#090a0d 0%,#090a0d99 32%,#090a0d00 72%),linear-gradient(90deg,#070911dd,#090a0d70 65%,transparent)}
+    & .hero:not(.login) .shade{background:linear-gradient(0deg,#090a0d,#090a0d94 30%,transparent 66%),linear-gradient(90deg,#070911bd,#090a0d48 65%,transparent)}
     & .hero:not(.login) .photo img{object-position:73% 45%}
     & .hero .reel{align-self:stretch;margin:0;gap:9px}
     & .hero .reel .shot{display:grid}
@@ -921,7 +927,8 @@
 }
 @media(pointer:coarse){
   #rv-cinema .peek,#rv-cinema .peek-close{height:44px;width:44px}
-  #rv-cinema .peek{bottom:-7px}
+  #rv-cinema .jacket{--meta-height:28px}
+  #rv-cinema .jacket .poster small{padding-right:39px}
   #rv-cinema .hero .reel .round,#rv-cinema .hero .reel .shot{width:44px;height:44px}
   #rv-cinema .hero .reel .shot:not([aria-pressed=true])::after{width:22px}
   #rv-cinema .moments .textlink,#rv-cinema .path-title button{min-height:44px}
