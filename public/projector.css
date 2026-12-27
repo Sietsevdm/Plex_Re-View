@@ -2,13 +2,13 @@
 #rv-cinema:not(.gold-light) .hero[data-projected],
 #rv-cinema:not(.gold-light) .screen[data-projected] {
   --gold:var(--projector-accent);
-  --projector-light:color-mix(in srgb,var(--projector-wash) 24%,transparent);
-  --projector-shadow:color-mix(in srgb,var(--projector-wash) 20%,#08090d);
+  --projector-light:color-mix(in srgb,var(--projector-wash) 6%,transparent);
+  --projector-shadow:color-mix(in srgb,var(--projector-wash) 7%,#08090d);
 
   & > .shade::before,& > .wash::after,& > .roll-backdrop::before {
     content:"";position:absolute;inset:0;pointer-events:none;
     background:radial-gradient(ellipse at 42% 102%,var(--projector-light),transparent 68%),
-      linear-gradient(90deg,color-mix(in srgb,var(--projector-shadow) 44%,transparent),transparent 66%);
+      linear-gradient(90deg,color-mix(in srgb,var(--projector-shadow) 14%,transparent),transparent 52%);
   }
   & .intro,& .scene .kicker,& .scene .display {
     text-shadow:0 2px 15px #0009;
@@ -23,7 +23,7 @@
       color-mix(in srgb,var(--gold) 32%,#14161d) var(--progress,0%));
   }
   & .segments button.active::before,& .shot[aria-pressed=true]::after,& .kicker::before {
-    box-shadow:0 0 12px color-mix(in srgb,var(--gold) 39%,transparent);
+    box-shadow:0 0 10px color-mix(in srgb,var(--gold) 18%,transparent);
   }
 }
 #rv-cinema:not(.gold-light) .screen[data-projected] {

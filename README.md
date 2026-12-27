@@ -21,12 +21,14 @@ You can [enable TMDB for everyone](#artwork-for-everyone) with one server creden
 
 These screenshots use fictional history from the [two-server demo](#try-the-design) and [Plex preview](dev/cinema/README.md). Select any image to open it at full size.
 
-The homepage switches from your top movie to your top series. The backdrop sets the accent colour, and the framing adjusts to keep the subject below the navigation bar.
+The homepage alternates between your top movie and series. Re-View picks an accent colour from each backdrop and keeps most of the shading behind the text and controls.
 
 [![Severance in the TV spotlight with mint accents picked from the backdrop](docs/screenshots/tv-spotlight.jpg)](docs/screenshots/tv-spotlight.jpg)
 
-| The Director’s Chair | Around the World |
+| Your breakdown | Your top 5 |
 |:---:|:---:|
+| [![Viewing days, episode counts and movies over a Severance backdrop](docs/screenshots/breakdown.jpg)](docs/screenshots/breakdown.jpg) | [![Five movie posters with aligned progress bars and play counts beneath single-line and wrapped titles](docs/screenshots/top-five.jpg)](docs/screenshots/top-five.jpg) |
+| **The Director’s Chair** | **Around the World** |
 | [![Denis Villeneuve leads the directors with 122 hours across Dune Part Two and Arrival](docs/screenshots/directors-chair.jpg)](docs/screenshots/directors-chair.jpg) | [![Map of eight countries of origin with the United States selected and its titles listed](docs/screenshots/around-the-world.jpg)](docs/screenshots/around-the-world.jpg) |
 | **The Midnight Marathon** | **Your viewing personality** |
 | [![A six-hour, 36-minute session spanning midnight with The Matrix, Parasite and Interstellar](docs/screenshots/midnight-marathon.jpg)](docs/screenshots/midnight-marathon.jpg) | [![The Binge Machine earned by spending 81% of watch time on days with at least three hours of viewing](docs/screenshots/viewing-personality.jpg)](docs/screenshots/viewing-personality.jpg) |
