@@ -365,6 +365,12 @@ async function activity(year, scope) {
   } };
 }
 
+// Only successful primary sign-ins consume the offer. Restoring a session,
+// opening the account menu and proving the second account never do.
+function withLinkPrompt(result, id) {
+  return siloLogin && links.takeLinkPrompt(id) ? { ...result, offerLink: true } : result;
+}
+
 async function signInSilo(req, res, url) {
   if (!siloLogin) throw httpErr(404, 'Silo sign-in is disabled.');
   const key = getCookie(req, 'rvpair');
@@ -404,6 +410,7 @@ async function signInSilo(req, res, url) {
     siloLogin.logout(getCookie(req, 'rv'));
     setCookie(req, res, 'rvpair', '', 0);
     setCookie(req, res, 'rv', session, ttl);
+    return withLinkPrompt(status, siloLogin.viewer(session)?.id);
   }
   return status;
 }
@@ -454,7 +461,7 @@ async function checkPlex(req, res, url) {
     siloLogin?.logout(getCookie(req, 'rv'));
     siloLogin?.cancel(getCookie(req, 'rvpair'));
     setCookie(req, res, 'rv', user.user_id, 30 * 86400);
-    return { ok: true };
+    return withLinkPrompt({ ok: true }, String(user.user_id));
   } catch (error) {
     plexAttempts.delete(key);
     throw error;

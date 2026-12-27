@@ -41,6 +41,15 @@ test('Plex sign-in redirects home and waits for PIN confirmation before loading 
   assert.deepEqual(calls, ['POST /api/auth/pin', 'POST /api/auth/check', 'POST /api/auth/check', 'GET /api/me']);
 });
 
+test('only the completed Plex sign-in carries its one-time link offer', async () => {
+  const viewer = { id:'12', provider:'plex', linked:false };
+  const {live,storage}=browser(path=>Response.json(path==='/api/me'?viewer:{ok:true,offerLink:true}));
+  storage.set('rvLogin','1');
+  assert.deepEqual({...await live.connect()},{...viewer,offerLink:true});
+  assert.equal(storage.size,0);
+  assert.deepEqual(await live.connect(),viewer);
+});
+
 test('Plex timeout clears the pending login, allowing the next visit to check the session', async () => {
   const { live, storage, calls } = browser(path => path === '/api/me'
     ? new Response(null, { status: 401 }) : Response.json({ pending: true }));

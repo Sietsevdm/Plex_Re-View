@@ -60,8 +60,13 @@ async function loginPage(client={}) {
   const location={hash:'#admin',pathname:'/'};
   let signedIn=false;
   const user={id:'silo:99:profile',provider:'silo',name:'Mila',years:[2026],siloEnabled:true};
+  let prompt;
   const root={
-    querySelector:()=>null, querySelectorAll:()=>[],
+    querySelector:sel=>sel==='.link-prompt'?prompt:null,querySelectorAll:()=>[],
+    insertAdjacentHTML(where,html){
+      assert.equal(where,'beforeend');
+      prompt={html,isConnected:true,showModal(){this.open=true},remove(){prompt=null}};
+    },
     addEventListener:(name,fn)=>{events[name]=fn},
     classList:{toggle(){}},style:{setProperty(){}},
   };
@@ -81,7 +86,7 @@ async function loginPage(client={}) {
     live, location, URL, AbortController,
     history:{replaceState(_,__,url){location.hash=url.slice(location.pathname.length)}},
     document:{getElementById:()=>root,addEventListener(){}},
-    window:{addEventListener(name,fn){events[name]=fn},scrollTo(){}},
+    window:{HTMLDialogElement:class {},addEventListener(name,fn){events[name]=fn},scrollTo(){}},
     setTimeout(fn,delay){timers.set(fn,delay);return fn},
     clearTimeout(id){timers.delete(id)},
     cancelAnimationFrame(){},matchMedia:()=>({matches:true}),
@@ -90,6 +95,8 @@ async function loginPage(client={}) {
   await setImmediate();
   return {
     html:()=>root.innerHTML, selections,
+    prompt:()=>prompt?.open?prompt.html:'',
+    closePrompt(value){assert.ok(prompt?.open);prompt.returnValue=value;return prompt.onclose()},
     navigate:hash=>{location.hash=hash;return events.hashchange()},
     click:(cmd,value)=>events.click({target:{closest:()=>({dataset:{cmd,value}})}}),
     timerCount:()=>timers.size,
@@ -295,6 +302,80 @@ test('the admin overview shows only aggregate figures and refresh, including on 
 const plexSession={id:'1',name:'Alex <P>',provider:'plex',siloEnabled:true,siloLoginEnabled:true,
   years:[2026],linked:false,linkToken:'session-link-token'};
 const siloSession={...plexSession,id:'silo:22:default',provider:'silo'};
+
+test('a first Plex sign-in offers Silo once and dismissing keeps the recap and menu link',async()=>{
+  for(const value of ['skip','']){
+    let first=true;
+    const app=await loginPage({connect:async()=>{
+      if(!first) return plexSession;
+      first=false;
+      return {...plexSession,offerLink:true};
+    }});
+    assert.match(app.prompt(),/<dialog .*aria-labelledby="link-title"/);
+    assert.match(app.prompt(),/Alex &#60;P&#62;.*on Plex/);
+    assert.match(app.prompt(),/value="link".*Sign in with Silo/);
+    assert.match(app.prompt(),/value="skip">Not now/);
+    assert.doesNotMatch(app.prompt(),/session-link-token|<select/);
+    await app.closePrompt(value);
+    assert.equal(app.prompt(),'');
+    assert.match(app.html(),/Link Silo account/);
+    await app.navigate('');
+    assert.equal(app.prompt(),'');
+    await app.navigate('#accounts');
+    assert.match(app.html(),/data-cmd="link-start"/);
+  }
+});
+
+test('accepting the Plex viewer’s offer starts a verified Silo link and cancel does not repeat it',async()=>{
+  const calls=[];
+  const app=await loginPage({
+    connect:async()=>({...plexSession,offerLink:!calls.length}),
+    linkSilo:async token=>{
+      calls.push(token);
+      return {status:'pending',userCode:'1234-5678',flowId:'the-link'};
+    },
+  });
+  assert.deepEqual(calls,[]);
+  await app.closePrompt('link');
+  assert.deepEqual(calls,[plexSession.linkToken]);
+  assert.match(app.html(),/1234 5678/);
+  await app.click('silo-cancel');
+  assert.equal(app.prompt(),'');
+  assert.match(app.html(),/data-cmd="link-start"/);
+});
+
+test('a first Silo sign-in offers Plex only after approval and optional profile choice',async()=>{
+  for(const choose of [true,false]){
+    const calls=[];
+    function approved(){
+      this.connect=async()=>siloSession;
+      return {status:'ok',offerLink:true};
+    }
+    const app=await loginPage({
+      ...(choose?{selectSilo:approved}:{pollSilo:approved}),
+      linkPlex:async token=>calls.push(token),
+    });
+    await app.click('silo-start');
+    assert.equal(app.prompt(),'');
+    await app.nextPoll();
+    if(choose){
+      assert.equal(app.prompt(),'');
+      await app.click('silo-profile','1');
+    }
+    assert.match(app.prompt(),/on Silo/);
+    assert.match(app.prompt(),/Sign in with Plex/);
+    assert.deepEqual(calls,[]);
+    await app.closePrompt('link');
+    assert.deepEqual(calls,[siloSession.linkToken]);
+  }
+});
+
+test('restored, linked and ineligible viewers skip the prompt',async()=>{
+  for(const options of [{offerLink:false},{linked:true},{siloLoginEnabled:false},{linkToken:null},{linkComplete:true}]){
+    const app=await loginPage({connect:async()=>({...plexSession,offerLink:true,...options})});
+    assert.equal(app.prompt(),'');
+  }
+});
 
 test('a Plex viewer links only after Silo approval and PIN verification, then reloads their own recap',async()=>{
   let session=plexSession;

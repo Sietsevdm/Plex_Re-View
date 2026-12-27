@@ -87,7 +87,11 @@ async function setup(t, { offline = false, login = true } = {}) {
     }[q.get('cmd')];
     return Response.json({ response: { result: 'success', data } });
   });
-  await import('./server.js?routes=' + encodeURIComponent(t.name));
+  let boot = 0;
+  async function restart() {
+    await import('./server.js?routes=' + encodeURIComponent(t.name) + '&boot=' + ++boot);
+  }
+  await restart();
   function client() {
     const jar = new Map();
     async function request(url, data, status = 200, headers = {}) {
@@ -107,7 +111,12 @@ async function setup(t, { offline = false, login = true } = {}) {
       }
       assert.equal(res.status, status, url + ' ' + res.body.slice(0, 100));
       assert.doesNotMatch(res.body, /private-test|client_ip|API_KEY|silo-login/);
-      return JSON.parse(res.body);
+      const body = JSON.parse(res.body);
+      // Only a completed, ordinary login may carry the one-time invitation.
+      if (![check, poll, select].includes(url) || data?.link || !(body.ok || body.status === 'ok'))
+        assert.ok(!Object.hasOwn(body, 'offerLink'), url);
+      if (url === me) assert.deepEqual(Object.keys(body).filter(k => /offer|prompt|dismiss|seen/i.test(k)), []);
+      return body;
     }
     const proof = async () => ({ linkToken: (await request(me)).linkToken });
     async function start(path) {
@@ -116,21 +125,100 @@ async function setup(t, { offline = false, login = true } = {}) {
       advance();
       return { ...link, flowId };
     }
-    async function plex(id = 2) {
+    async function plex(id = 2, { offer = login } = {}) {
       advance();
       upstream.plex = id;
       await request('/api/auth/pin', {});
-      assert.deepEqual(await request(check, {}), { ok: true });
+      assert.deepEqual(await request(check, {}), offer ? { ok: true, offerLink: true } : { ok: true });
     }
-    async function silo() {
+    async function silo({ offer = login } = {}) {
       const start = await request('/api/auth/silo/start', {});
       assert.equal(start.userCode, '1234-5678');
       advance();
-      assert.deepEqual(await request(poll, {}), { status: 'ok' });
+      assert.deepEqual(await request(poll, {}), offer ? { status: 'ok', offerLink: true } : { status: 'ok' });
     }
     return Object.assign(request, { jar, proof, start, plex, silo });
   }
-  return { client, advance, upstream, plexUsers };
+  return { client, advance, upstream, plexUsers, restart };
+}
+
+test('only the first successful login for each Plex member offers linking, across sessions and browsers', async t => {
+  const { client, upstream, advance, plexUsers } = await setup(t);
+  const browser = client();
+  await browser('/api/auth/pin', {});
+  upstream.pending = true;
+  assert.deepEqual(await browser(check, {}), { pending: true });
+  upstream.pending = false;
+  upstream.plex = 777;
+  await browser(check, {}, 403);
+  await browser(me, null, 401);
+  plexUsers.push({ user_id: 777, username: 'New member' });
+  advance(301000); // Refresh the cached membership list.
+  await browser.plex(777);
+  assert.equal((await browser(me)).linked, false);
+  await browser('/api/logout', {});
+  await browser.plex(777, { offer: false });
+  await client().plex(777, { offer: false });
+  await browser.plex(2);
+  await client().plex(1);
+});
+
+test('simultaneous successful sign-ins for one account receive a single invitation', async t => {
+  const { client } = await setup(t);
+  const a = client(), b = client();
+  await Promise.all([a('/api/auth/pin', {}), b('/api/auth/pin', {})]);
+  const results = await Promise.all([a(check, {}), b(check, {})]);
+  assert.ok(results.every(result => result.ok));
+  assert.equal(results.filter(result => result.offerLink === true).length, 1);
+  assert.equal(results.filter(result => !Object.hasOwn(result, 'offerLink')).length, 1);
+});
+
+test('Silo offers linking once per verified household profile, never before PIN verification', async t => {
+  const { client, upstream, advance } = await setup(t);
+  await client().plex(2);
+  upstream.silo = '2'; // Same numeric account as Plex and same profile ID as another household.
+  await client().silo();
+  await client().silo({ offer: false });
+  upstream.silo = '37';
+  upstream.profiles.push({ id: 'protected', name: 'Same', has_pin: true });
+  async function choose() {
+    const user = client();
+    await user('/api/auth/silo/start', {});
+    assert.equal((await user(poll, {})).status, 'pending');
+    advance();
+    assert.equal((await user(poll, {})).status, 'profiles');
+    return user;
+  }
+  const user = await choose();
+  const protectedProfile = { id: 'protected', pin: '1234' };
+  await user(select, { id: 'protected', pin: '1111' }, 403);
+  await user(me, null, 401);
+  assert.deepEqual(await user(select, protectedProfile), { status: 'ok', offerLink: true });
+  assert.equal((await user(me)).id, 'silo:37:protected');
+  const returning = await choose(), otherProfile = await choose();
+  assert.deepEqual(await returning(select, protectedProfile), { status: 'ok' });
+  assert.deepEqual(await otherProfile(select, { id: 'default' }), { status: 'ok', offerLink: true });
+  upstream.profiles.pop();
+  await client().silo({ offer: false });
+});
+
+for (const primary of ['Plex', 'Silo']) {
+  test(`${primary} linking suppresses future invitations on both sides, even after unlink`, async t => {
+    const { client } = await setup(t);
+    const user = client();
+    if (primary === 'Plex') {
+      await user.plex();
+      assert.deepEqual(await user(poll, await user.start(linkSilo)), { status: 'ok', linked: true });
+    } else {
+      await user.silo();
+      assert.deepEqual(await user(check, await user.start(linkPlex)), { ok: true, linked: true });
+    }
+    assert.equal((await user(me)).linked, true);
+    // The second account has never logged in directly. Unlink before it does.
+    await user(unlink, await user.proof());
+    await client().plex(2, { offer: false });
+    await client().silo({ offer: false });
+  });
 }
 
 test('no directory or manual links, even for admins, and personal recaps are owner-only', async t => {
@@ -179,6 +267,8 @@ test('Plex first, then Silo approval auto-links both histories across years and 
   const flow = await plex.start(linkSilo);
   assert.equal((await plex(me)).linked, false);
   assert.deepEqual(await plex(poll, flow), { status: 'ok', linked: true });
+  await client().plex(2, { offer: false });
+  await client().silo({ offer: false });
   assert.equal(plex.jar.get('rv'), original);
   assert.equal((await plex(me)).provider, 'plex');
   assert.equal((await silo(me)).provider, 'silo');
@@ -253,7 +343,7 @@ test('Silo first, then Plex uses only the approved member account and never gran
 });
 
 test('only an approved household profile with the required PIN can be linked', async t => {
-  const { client, upstream } = await setup(t);
+  const { client, upstream, advance } = await setup(t);
   const user = client();
   await user.plex();
   upstream.profiles[0].has_pin = true;
@@ -267,6 +357,12 @@ test('only an approved household profile with the required PIN can be linked', a
   assert.equal((await user(me)).linked, false);
   assert.equal((await user(story)).totalSeconds, 7200);
   assert.deepEqual(await user(select, { ...flow, id: 'default', pin: '1234' }), { status: 'ok', linked: true });
+  const firstDirect = client();
+  await firstDirect('/api/auth/silo/start', {});
+  advance();
+  assert.equal((await firstDirect(poll, {})).status, 'profiles');
+  assert.deepEqual(await firstDirect(select, { id: 'default', pin: '1234' }), { status: 'ok' });
+  assert.equal((await firstDirect(me)).linked, true);
 });
 
 test('linking refuses cross-site requests, arbitrary IDs, stale tabs, switched accounts and reused approvals', async t => {
@@ -325,7 +421,7 @@ test('ordinary sign-in never pairs accounts, even in a browser with an existing 
   await user(poll, {});
   assert.equal((await user(me)).provider, 'silo');
   assert.equal((await user(me)).linked, false);
-  await user.plex();
+  await user.plex(2, { offer: false });
   assert.equal((await user(me)).linked, false);
 });
 
@@ -333,7 +429,7 @@ test('Plex callbacks are one-use and scoped to the initiating Silo session and t
   const { client, advance } = await setup(t);
   const a = client(), b = client();
   await a.silo();
-  await b.silo();
+  await b.silo({ offer: false });
   const stale = await a.start(linkPlex);
   const flow = await a.start(linkPlex);
   const attempt = a.jar.get('rvpin');
@@ -389,15 +485,22 @@ test('Silo outages leave a labelled Plex recap and never present missing traffic
 });
 
 test('monitoring alone does not enable sign-in or linking', async t => {
-  const { client } = await setup(t, { login: false });
+  const { client, restart } = await setup(t, { login: false });
   const user = client();
   assert.equal((await user(me, null, 401)).siloLoginEnabled, false);
-  await user.plex();
+  await user.plex(2, { offer: false });
   assert.equal((await user(me)).siloEnabled, true);
   assert.equal((await user(me)).siloLoginEnabled, false);
   await user('/api/auth/silo/start', {}, 404);
   await user(linkPlex, { linkToken: 'none' }, 404);
   await user(linkSilo, { linkToken: 'none' }, 404);
+  // Enabling Silo later should offer linking at the next login, never on a session refresh.
+  process.env.SILO_LOGIN = 'true';
+  await restart();
+  assert.equal((await user(me)).siloLoginEnabled, true);
+  await user.plex(2, { offer: true });
+  await restart();
+  await client().plex(2, { offer: false });
 });
 
 test('a removed Plex account leaves the Silo viewer with only their own history and the ability to unlink', async t => {

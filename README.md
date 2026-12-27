@@ -25,7 +25,9 @@ These screenshots use fictional history from the [two-server demo](#try-the-desi
 |:---:|:---:|
 | [![Re-View sign-in with Plex and Silo buttons](docs/screenshots/sign-in.jpg)](docs/screenshots/sign-in.jpg) | [![Silo household with Alex and Sam’s PIN-protected profile](docs/screenshots/silo-profiles.jpg)](docs/screenshots/silo-profiles.jpg) |
 
-| Link your second account | Manage your link |
+[![First sign-in offers to link Plex and Silo now or later](docs/screenshots/link-prompt.jpg)](docs/screenshots/link-prompt.jpg)
+
+| Link from the account menu | Manage your link |
 |:---:|:---:|
 | [![Alex starts linking a Silo account while signed in with Plex](docs/screenshots/profile-links.jpg)](docs/screenshots/profile-links.jpg) | [![Alex’s linked accounts with options to view the recap or unlink](docs/screenshots/accounts-linked.jpg)](docs/screenshots/accounts-linked.jpg) |
 
@@ -87,7 +89,7 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 
 Run `npm run demo:dual` from the repository root with Node.js 22 or later. The real app runs against local sample servers on ports 42817 and 42818. Both approval pages use fictional accounts. The demo discards changes on restart.
 
-1. Open [Alex’s Plex recap](http://127.0.0.1:42817/?user=5). From the account menu at the top right, choose **Link Silo account → Sign in with Silo → Open Silo → Approve**.
+1. Open [Re-View](http://127.0.0.1:42818/) and choose **Sign in with Plex → Approve**. When asked to link accounts, choose **Sign in with Silo → Open Silo → Approve**. If you chose **Not now**, open **Link Silo account** from the account menu to continue.
 2. Return to Re-View and select **Alex**. The recap now includes 149 hours on Plex and 97 on Silo. Check the combined leaderboard, then choose **Manage link → Unlink accounts** from the account menu and confirm.
 3. To try the reverse, sign out and choose **Sign in with Silo**. Approve and choose **Alex**, then use **Link Plex account → Sign in with Plex → Approve**.
 
@@ -226,7 +228,7 @@ To update later, run `git pull && docker compose up -d --build`.
 
 **Shared rankings.** Unlinked viewers appear separately. A verified link combines both profiles into one spot on the **All servers** leaderboard. Only the owner can open the full recap.
 
-**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`. Re-View stores links by account and profile IDs, so renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links. Back up the volume with your stack. The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume.
+**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`. Re-View uses account and profile IDs to store links and remember who has already been offered linking, so renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links and prompts. Back up the volume with your stack. The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume.
 
 **Bandwidth.** [Silo Insights](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#insights) estimates playback traffic for local and remote connections by UTC day. Proxy downloads may appear in playback traffic. Older versions can report a combined stream and download total, which Re-View labels separately. Plex reports remote streams only. No combined byte total is shown.
 
@@ -243,8 +245,8 @@ Your account password stays in Silo. Re-View uses a temporary device session to 
 
 ### Link your accounts
 
-1. Sign in to Re-View with your own Plex or Silo account.
-2. Open the **account menu** at the top right. Choose **Link Silo account** if you started with Plex, or **Link Plex account** if you started with Silo.
+1. Sign in to Re-View with your own Plex or Silo account. With [Silo sign-in](#silo-sign-in) enabled, Re-View asks **Link Plex and Silo?** once per unlinked Plex account or Silo profile. Existing viewers see it the next time they sign in after updating. Refreshing a signed-in session won’t trigger it.
+2. Choose **Sign in with Silo** or **Sign in with Plex** to continue. Choose **Not now** to keep your recap separate. You can always open the **account menu** at the top right and choose **Link Silo account** or **Link Plex account** later.
 3. Sign in to the other service. If Silo asks who’s watching, choose your own household profile and enter its PIN if required. Re-View links the two accounts automatically when verification succeeds.
 4. Choose **All servers** and open **Linked profiles** on the homepage to see the breakdown. Use **Plex** or **Silo** beside the year to see each server separately.
 
@@ -342,7 +344,7 @@ Good to know:
 - Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
 - Everyone signed in can see active viewers’ names, watch time and top titles on the leaderboard. The transcode ranking includes viewers with at least five plays.
 - Data shows server-wide traffic. Plex records can include local viewing. The longest session shows the viewer’s name, title, duration and start time when available.
-- Session cookies are signed and HTTP-only. Plex sessions last up to 30 days and Silo viewer sessions last up to 12 hours. Silo API keys and device tokens stay on the server. Viewing history stays in memory. Only the profile links persist on disk.
+- Session cookies are signed and HTTP-only. Plex sessions last up to 30 days and Silo viewer sessions last up to 12 hours. Silo API keys and device tokens stay on the server. Viewing history stays in memory. Re-View saves verified links and the IDs of viewers already offered linking on disk.
 - Never commit your `.env` file. It's already in `.gitignore`.
 
 ## 🛠️ Troubleshooting
