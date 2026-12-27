@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const hour = 3600e3;
+const thirtyDays = 30 * 24 * hour;
 let boot = 0;
 
 // Each import starts a fresh HTTP handler with the same data volume and
@@ -106,7 +107,11 @@ async function setup(t, { watchpath = true, protectedProfile = false } = {}) {
         writeHead(code){this.code=code;}, end(body){this.body=body;},
       };
       await handler(req,res);
-      for (const header of [res['Set-Cookie'] || []].flat()) cookies.set(header.split('=')[0],header.split(';')[0]);
+      for (const header of [res['Set-Cookie'] || []].flat()) {
+        if (header.startsWith('rv=') && !header.startsWith('rv=;'))
+          assert.match(header,/; Max-Age=2592000(?:;|$)/, '30-day browser cookie');
+        cookies.set(header.split('=')[0],header.split(';')[0]);
+      }
       assert.equal(res.code,status,url);
       assert.doesNotMatch(res.body + [...cookies.values()].join(';'),/fake-/);
       return JSON.parse(res.body);
@@ -225,10 +230,10 @@ test('unlink revokes dormant secondary grants even after a different browser lin
   await check(c,'library','library');
 });
 
-test('Silo sign-in survives without Watchpath but a restart never extends the original 12 hours', async t => {
+test('Silo sign-in without Watchpath lasts 30 days and a restart never extends it', async t => {
   const f = await setup(t,{watchpath:false}), client = f.browser();
   await client.silo();
-  f.advance(12*hour-1000);
+  f.advance(thirtyDays-1000);
   await f.restart();
   const me = await client('/api/me');
   assert.equal(me.provider,'silo');
@@ -242,22 +247,25 @@ test('Silo sign-in survives without Watchpath but a restart never extends the or
   await client('/api/me',null,401);
 });
 
-test('a Plex session lasts 30 days but its linked Silo grant expires after 12 hours', async t => {
-  const f = await setup(t), client = f.browser();
-  const {linkToken} = await client.plex();
-  const expires = Date.now() + 30*24*hour;
-  await client.silo(linkToken);
-  await check(client,'library','library');
-  f.advance(12*hour-1000);
-  await f.restart();
-  await check(client,'library','library');
-  f.advance(1000);
-  await f.restart();
-  await check(client,'library','signin');
-  f.advance(expires-Date.now()-1000);
-  await f.restart();
-  await check(client,'library','signin');
-  f.advance(1000);
-  await f.restart();
-  await client('/api/me',null,401);
-});
+for (const primary of ['plex','silo']) {
+  test(primary + ' sign-in keeps both libraries past 12 hours and expires exactly at 30 days', async t => {
+    const f = await setup(t,{protectedProfile:true}), client = f.browser();
+    const {linkToken} = await client[primary]();
+    const expires = Date.now() + thirtyDays;
+    f.advance(2*hour);
+    await client[primary === 'plex' ? 'silo' : 'plex'](linkToken);
+    await check(client,'library','library');
+    // Neither linking later nor renewing Silo tokens resets the browser deadline.
+    for (const time of [Date.now()+12*hour, expires-1000]) {
+      f.advance(time-Date.now());
+      f.expireAccess();
+      await f.restart();
+      await check(client,'library','library');
+    }
+    assert.deepEqual(f.rotations,['fake-refresh-1','fake-refresh-2']);
+    assert.equal(f.pinChecks,1);
+    f.advance(1000);
+    await f.restart();
+    await client('/api/me',null,401);
+  });
+}

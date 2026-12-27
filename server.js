@@ -9,7 +9,7 @@ import { createArtwork } from './artwork.js';
 import { createWatchpath } from './watchpath.js';
 import { lifetimeHistory } from './lifetime.js';
 import { librarySessions, plexAccess, restorePlexAccess, siloAccess } from './library-access.js';
-import { createSessionStore, sessionSeconds } from './session-store.js';
+import { createSessionStore } from './session-store.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -95,6 +95,7 @@ const files = new Map([
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
 
 // --- signed cookies: name=value.expiry.hmac ---
+const sessionSeconds = 30 * 86400;
 const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('base64url');
 function setCookie(req, res, name, value, ttl) {
   const v = `${value}.${Date.now() + ttl * 1000}`;
@@ -129,7 +130,7 @@ function endSession(req) {
 function beginSession(req, res, viewer) {
   endSession(req);
   const id = viewer.provider + '-' + crypto.randomBytes(32).toString('base64url');
-  const cookie = setCookie(req, res, 'rv', id, sessionSeconds[viewer.provider]);
+  const cookie = setCookie(req, res, 'rv', id, sessionSeconds);
   sessions.login(cookie, viewer);
   return cookie;
 }

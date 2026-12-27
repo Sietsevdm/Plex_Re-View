@@ -99,6 +99,30 @@ test('a service change or removed pair drops affected credentials even if the ol
   }
 });
 
+test('upgrading preserves shorter Silo deadlines until a new sign-in or reconnect', t => {
+  const {boot} = setup(t);
+  let now = Date.now();
+  t.mock.method(Date,'now',() => now);
+  const oldExpiry = now + 12 * 3600e3, expiry = now + 30 * 86400e3;
+  const primary = 'silo-opaque.' + oldExpiry + '.signature';
+  const linked = 'plex-opaque.' + expiry + '.signature';
+  const store = boot();
+  store.login(primary,silo);
+  store.login(linked,plex);
+  const grant = {id:silo.id, until:oldExpiry, secondary:true, credentials:device};
+  store.save(store.key(linked),grant);
+  const restored = boot();
+  assert.deepEqual(restored.viewer(primary),silo);
+  assert.equal([...restored.grants()][0][1].until,oldExpiry);
+  now = oldExpiry;
+  const expired = boot();
+  assert.equal(expired.viewer(primary),null);
+  assert.deepEqual(expired.viewer(linked),plex);
+  assert.deepEqual([...expired.grants()],[]);
+  expired.save(expired.key(linked),{...grant,until:expiry});
+  assert.equal([...boot().grants()][0][1].until,expiry);
+});
+
 test('a signed pre-upgrade Plex browser can reconnect once, and stays revoked after logout', t => {
   const {boot,until} = setup(t);
   const cookie = '42-' + 'x'.repeat(32) + '.' + until + '.signature';

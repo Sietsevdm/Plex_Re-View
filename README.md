@@ -270,6 +270,8 @@ If a required setting is missing, the deploy stops with a message like *"require
 
 **Keeping Plex and Silo connected.** Keep the same `SESSION_SECRET` and the writable `review-data` volume mounted at `/app/data`. Active sign-ins and verified library access then survive a restart or redeploy in the same browser. Updates do not extend the original expiry times.
 
+**Upgrading from 12-hour Silo sessions.** Existing approvals keep their original expiry. If you signed in with Plex, choose **Manage link → Reconnect Silo** once to keep Silo connected for the rest of that Plex session. If you signed in with Silo, sign in again to start a new 30-day session. Your verified link stays in place.
+
 **First upgrade from memory-only sessions.** Previous versions kept library access in memory, so you may need to reconnect once. If you’re still signed in with Plex, choose **Reconnect Plex** and use **Manage link** to reconnect Silo. If you used Silo to sign in, sign in with Silo again and reconnect Plex under **Manage link**. Your verified account link stays in place. Check both libraries under **Connection health**.
 
 **Upgrading from manual linking?** Re-View ignores the old admin-created links and leaves the original files on disk. Enable [Silo sign-in](#silo-sign-in) and ask viewers to [link their own accounts](#link-your-accounts) once. Until then, each account shows its own history.
@@ -337,7 +339,7 @@ Viewers can use their Silo account without a Plex account or a profile link. The
 3. Pull and redeploy the stack. In a private browser window, choose **Sign in with Silo**. Open Silo and approve Re-View using the code shown. If there is no **Open Silo** link, enter the code on your Silo server’s device activation page.
 4. Return to Re-View. Choose a household profile if prompted. Re-View asks Silo to verify the PIN for a protected profile. A single unlocked profile opens automatically.
 
-Your account password stays in Silo. Re-View verifies the household profile and its PIN policy. With [franchise progress](#connect-watchpath) enabled, Re-View saves the approved device credentials and any profile proof in encrypted storage. It updates the saved credentials when Silo refreshes them. Otherwise it requests device logout immediately after verification. Silo sign-in and library access last up to 12 hours. Re-View never saves your PIN.
+Your account password stays in Silo. Re-View verifies the household profile and its PIN policy. With [franchise progress](#connect-watchpath) enabled, Re-View saves the approved device credentials and any profile proof in encrypted storage. It updates the saved credentials when Silo refreshes them. Otherwise it requests device logout immediately after verification. Silo sign-in and library access last up to 30 days. Silo can require earlier approval if it revokes access or the profile’s PIN requirements change. Re-View never saves your PIN.
 
 ### Link your accounts
 
@@ -462,7 +464,7 @@ Good to know:
 - Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
 - Signed-in viewers can see shared rankings and server records. [Account settings](#account-settings) control your public name, anonymity and participation in Taste Twin. The transcode ranking includes viewers with at least five plays.
 - Data shows server-wide traffic. Plex records can include local viewing. The longest session can show a public name, title, duration and start time unless the viewer appears anonymously.
-- Session cookies are signed and HTTP-only. Plex sign-ins last up to 30 days and Silo sign-ins last up to 12 hours. Neither library can outlast the browser session. Linked Silo access also has a 12-hour limit. Session records and approved library credentials are encrypted on disk. Viewing history stays in memory. Re-View saves verified links, linking prompt history and account settings separately.
+- Session cookies are signed and HTTP-only. Plex and Silo sign-ins both last up to 30 days. Linked libraries share the browser session’s original expiry, even if you reconnect later. Session records and approved library credentials are encrypted on disk. Viewing history stays in memory. Re-View saves verified links, linking prompt history and account settings separately.
 - Never commit your `.env` file. It's already in `.gitignore`.
 
 ## 🛠️ Troubleshooting
