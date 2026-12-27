@@ -23,7 +23,8 @@ function canvas() {
 }
 
 test('all chapter effects share one visible clock and release their canvases when disabled', () => {
-  const layers = ['server','graveyard','owl','phoenix'].flatMap(motion => Array.from({length:motion==='phoenix'?1:5}, (_,i) => ({
+  const tiers = {server:5,graveyard:5,owl:5,phoenix:1,lion:1,cat:1};
+  const layers = Object.entries(tiers).flatMap(([motion,length]) => Array.from({length}, (_,i) => ({
     dataset:{motion,tier:String(i)}, clientWidth:i%2 ? 960 : 520, isConnected:true,
     image:{naturalWidth:1536},
     querySelector(selector) { return selector==='img' ? this.image : this.canvas; },

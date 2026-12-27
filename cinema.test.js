@@ -1256,13 +1256,19 @@ test('the graveyard follows the number of abandoned movies in both player and sc
   }
 });
 
-test('Night Owl and Back from the Grave keep their artwork across the map, player and scroll view', async () => {
+test('illustrated collection chapters keep their artwork across the map, player and scroll view', async () => {
   const data = recap(2);
   data.highlights.rescued = {count:1,titles:[data.movies.top[0]]};
+  data.highlights.comfort = {...data.shows.top[0],repeats:2,episodes:1};
+  data.highlights.rewatches = [{...data.shows.top[0],code:'S01E01',completions:3}];
+  const illustrations = [
+    ['The Night Owl','night-owl'],['Back from the Grave','back-from-grave'],
+    ['Your comfort show','comfort-show'],['The Rewatch King','rewatch-king'],
+  ];
   const {html,click} = await page('',data);
   await click('browse');
   const steps = buttons(html(),'goto');
-  for (const [label,file] of [['The Night Owl','night-owl'],['Back from the Grave','back-from-grave']]) {
+  for (const [label,file] of illustrations) {
     const step = steps.find(button => button.includes(label));
     assert.ok(step.includes('src="assets/'+file+'.jpg"'));
     await click('goto',buttonValue(step));
@@ -1270,8 +1276,7 @@ test('Night Owl and Back from the Grave keep their artwork across the map, playe
     assert.doesNotMatch(html(),/class="photo"|graveyard-empty\.jpg/);
   }
   await click('scroll');
-  assert.match(html(),/src="\/assets\/night-owl\.jpg"/);
-  assert.match(html(),/src="\/assets\/back-from-grave\.jpg"/);
+  for (const [,file] of illustrations) assert.ok(html().includes('src="/assets/'+file+'.jpg"'));
   assertGraveyard(html(),data.abandoned,'/assets/graveyard-lone.jpg');
 });
 

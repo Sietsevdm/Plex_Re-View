@@ -106,12 +106,27 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
         src:'assets/night-owl.jpg',motion:'owl',tier:Math.min(4,Math.round(share*16)),
         alt:'An owl with popcorn watches a late screening under a blue projector beam.'
       });
-    if(comfort) add('Your comfort show','shows',comfort.title,many(comfort.repeats,'repeat viewing')+' across '+many(comfort.episodes,'episode')+'.',
-      `<div class="comfort"><div>${kicker('Your comfort show')}${big(esc(comfort.title))}<p>You came back for ${many(comfort.repeats,'repeat viewing')} across ${many(comfort.episodes,'episode')} you’d already finished.</p><span class="aside">You knew the ending. That was the point.</span></div>${cover(comfort)}</div>`,comfort);
+    if(comfort){
+      const repeats=many(comfort.repeats,'repeat viewing'),episodes=many(comfort.episodes,'episode');
+      add('Your comfort show','shows',comfort.title,repeats+' across '+episodes+'.',
+        `<div class="comfort${comfort.title.length>18?' long-title':''}">${kicker('Your comfort show')}${big(esc(comfort.title))}
+          <div class="comfort-details">${cover(comfort)}<div>
+            <p>You came back for <strong class="gold">${repeats}</strong> across ${episodes} you’d already finished.</p>
+            <span class="aside">You knew the ending. That was the point.</span>
+          </div></div></div>`,comfort,{
+          src:'assets/comfort-show.jpg',motion:'cat',tier:0,
+          alt:'A ginger cat snuggles under a knitted blanket with one paw on the remote as rain falls outside.'
+        });
+    }
     const names=items=>items.map(t=>t.title+(t.code?' · '+t.code:'')).join(', ');
     if(rewatches.length) add('The Rewatch King','refresh',rewatches[0].title+' × '+rewatches[0].completions,names(rewatches),
       `<div class="replays">${kicker('The Rewatch King')}${big('Worth a <span class="gold">replay.</span>')}
-        <div class="replay-list">${rewatches.map(t=>`<div>${cover(t)}<div><strong>${esc(t.title)}</strong><small>${t.code||'Movie'} · ${t.completions} complete plays</small></div></div>`).join('')}</div></div>`,rewatches[0]);
+        <div class="replay-list">${rewatches.map(t=>`<figure>${cover(t)}<figcaption>
+          <strong>${esc(t.title)}</strong><small>${esc(t.code||'Movie')}</small><small class="gold">${many(t.completions,'complete play')}</small>
+        </figcaption></figure>`).join('')}</div></div>`,rewatches[0],{
+          src:'assets/rewatch-king.jpg',motion:'lion',tier:0,
+          alt:'A crowned lion rests a paw on the remote from a velvet throne in a cinema.'
+        });
     if(rescued.count) add('Back from the Grave','movies',many(rescued.count,'movie'),names(rescued.titles),
       `<div class="revival">${kicker('Back from the Grave')}${number(rescued.count,rescued.count===1?'movie':'movies')}
         <p>You stopped before halfway, then came back and finished ${rescued.count===1?'it':'them'}.</p>

@@ -292,14 +292,32 @@ const chapterMotion = (() => {
     }
   }
 
+  function projector(c,t,x,y,count){
+    glow(c,x,y,41,26,'#67f6ff',.2+.14*pulse(t*3));
+    for(let i=0;i<count;i++){
+      const a=fraction(seed(i)+t*(.03+.04*seed(i+51)));
+      const px=225+373*seed(i+29)+15*sin(t*.4+i);
+      const py=y+(a-.5)*(x-px)*.35;
+      glow(c,px,py,1.5,1.5,'#ceffff',.55*sin(PI*a)*pulse(t+i));
+    }
+  }
   // Late-night viewing brings out more dust in the projector beam.
   function owl(c,t,tier){
-    glow(c,631,65,41,26,'#67f6ff',.2+.14*pulse(t*3));
-    for(let i=0;i<16+9*tier;i++){
-      const a=fraction(seed(i)+t*(.03+.04*seed(i+51)));
-      const x=225+373*seed(i+29)+15*sin(t*.4+i);
-      const y=65+(a-.5)*(630-x)*.35;
-      glow(c,x,y,1.5,1.5,'#ceffff',.55*sin(PI*a)*pulse(t+i));
+    projector(c,t,631,65,16+9*tier);
+  }
+  function lion(c,t){
+    projector(c,t,628,62,54);
+    glow(c,532,67,13,13,'#fff2c4',.76*pulse(t*1.6)**12);
+  }
+  function cat(c,t){
+    glow(c,527,63,84,84,'#ffb744',.075+.085*pulse(t*1.22));
+    glow(c,449,239,93,93,'#90e1ff',.09*pulse(t*2.17));
+    // Droplets slide down the window just above the cat's ears.
+    for(let i=0;i<34;i++){
+      const x=630+seed(i)*136;
+      const y=fraction(t*(.13+seed(i+6)*.18)+seed(i+26))*75;
+      c.fillStyle='rgba(186,226,255,'+.44*pulse(2*t+i)+')';
+      c.fillRect(x,y,.5+seed(i+8)*.5,1.5+3*seed(i+2));
     }
   }
   function phoenix(c,t){
@@ -344,7 +362,7 @@ const chapterMotion = (() => {
     const c=canvas.getContext('2d');
     if(!c) return;
     c.scale(scale,scale);
-    const paint={server,graveyard,owl,phoenix}[layer.dataset.motion];
+    const paint={server,graveyard,owl,phoenix,lion,cat}[layer.dataset.motion];
     if(!paint) return;
     const tier=Number(layer.dataset.tier);
     layer.append(canvas);

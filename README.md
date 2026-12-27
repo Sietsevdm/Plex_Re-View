@@ -38,7 +38,7 @@ These screenshots use fictional history from the [two-server demo](#try-the-desi
 |:---:|:---:|
 | [![An owl with popcorn celebrates 41 hours watched after midnight](docs/screenshots/night-owl.jpg)](docs/screenshots/night-owl.jpg) | [![A golden filmstrip phoenix rises beside Dune Part Two and Inception, both finished after an early stop](docs/screenshots/back-from-grave.jpg)](docs/screenshots/back-from-grave.jpg) |
 | **Your comfort show** | **The Rewatch King** |
-| [![Shogun with seven repeat viewings](docs/screenshots/comfort-show.jpg)](docs/screenshots/comfort-show.jpg) | [![Two movies and an episode of Severance ranked by complete plays](docs/screenshots/rewatch-king.jpg)](docs/screenshots/rewatch-king.jpg) |
+| [![A ginger cat curls up with the remote beside seven repeat viewings of Shogun](docs/screenshots/comfort-show.jpg)](docs/screenshots/comfort-show.jpg) | [![A crowned lion watches over two movies and an episode of Severance ranked by complete plays](docs/screenshots/rewatch-king.jpg)](docs/screenshots/rewatch-king.jpg) |
 | **Cinema ticket** | **Film poster** |
 | [![A ticket for the Back from the Grave chapter with names hidden](docs/screenshots/chapter-ticket.jpg)](docs/screenshots/chapter-ticket.jpg) | [![A full recap in the style of a film poster](docs/screenshots/film-poster.jpg)](docs/screenshots/film-poster.jpg) |
 
