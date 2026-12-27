@@ -14,6 +14,12 @@ const story = '/api/wrapped?year=2024';
 const linkSilo = '/api/link/silo/start', linkPlex = '/api/link/plex/start', unlink = '/api/link/unlink';
 const poll = '/api/auth/silo/poll', select = '/api/auth/silo/select', check = '/api/auth/check';
 const me = '/api/me', admin = '/api/admin?year=2024';
+const settings = '/api/settings', rankings = '/api/leaderboard?year=2024', dataPage = '/api/data?year=2024';
+const defaults = { displayName: '', anonymous: false, tasteTwin: true };
+async function updateSettings(viewer, changes) {
+  const account = await viewer(me);
+  return viewer(settings, { settingsToken: account.settingsToken, ...account.settings, ...changes });
+}
 
 async function setup(t, { offline = false, login = true } = {}) {
   const plexUsers = [{ user_id: 1, username: 'Owner', is_admin: 1 }, { user_id: 2, username: 'Same' }];
@@ -81,7 +87,7 @@ async function setup(t, { offline = false, login = true } = {}) {
     const data = {
       get_users: plexUsers,
       get_server_friendly_name: 'Cinema',
-      get_history: { recordsFiltered: 1, data: [{ media_type: 'movie', user_id: 2, title: 'Flow',
+      get_history: { recordsFiltered: 1, data: [{ media_type: 'movie', user_id: 2, title: 'Flow', friendly_name: 'Viewer two',
         rating_key: 10, started: new Date(2024, 3, 2, 12) / 1000, duration: 7200 }] },
       get_concurrent_streams_by_stream_type: {},
     }[q.get('cmd')];
@@ -141,6 +147,135 @@ async function setup(t, { offline = false, login = true } = {}) {
   }
   return { client, advance, upstream, plexUsers, restart };
 }
+
+test('only the owner can save settings, and stale tabs cannot overwrite another session or privacy change', async t => {
+  const { client } = await setup(t);
+  const a = client(), b = client();
+  await a(settings, defaults, 401);
+  await a.plex(1);
+  await b.silo();
+  assert.deepEqual((await a(me)).identities, { plex: 'Owner' });
+  assert.deepEqual((await b(me)).identities, { silo: 'Same' });
+  const input = { ...defaults, settingsToken: (await b(me)).settingsToken, displayName: '  Projector  ' };
+  await a(settings, input, 409);
+  await b(settings + '?user=1', input, 400);
+  await b(settings, { ...input, userId: 1 }, 400);
+  await b(settings, { ...input, anonymous: 'false' }, 400);
+  await b(settings, { ...input, displayName: 'name@example.com' }, 400);
+  await b(settings, input, 403, { 'sec-fetch-site': 'cross-site' });
+  await b(settings, input, 403, { 'content-type': 'text/plain' });
+  assert.deepEqual((await b(me)).settings, defaults);
+  const changed = await b(settings, input);
+  assert.equal(changed.settings.displayName, 'Projector');
+  assert.notEqual(changed.settingsToken, input.settingsToken);
+  await b(settings, input, 409);
+  await b.plex(2);
+  await b(settings, { ...input, settingsToken: changed.settingsToken }, 409);
+  assert.deepEqual((await b(me)).settings, defaults);
+});
+
+test('aliases and privacy apply to live rankings, taste twins and cached records without revealing a profile', async t => {
+  const { client, plexUsers } = await setup(t);
+  plexUsers[1].friendly_name = 'Real name';
+  plexUsers[1].user_thumb = 'identifying-image';
+  const owner = client(), a = client(), b = client();
+  await owner.plex(1);
+  await a.plex();
+  await b.silo();
+  assert.equal((await b(story)).twin.name, 'Real name');
+  assert.equal((await b(dataPage)).records.longest.name, 'Viewer two');
+  await updateSettings(a, { displayName: 'Director' });
+  assert.equal((await owner(dataPage)).records.longest.name, 'Director');
+  assert.equal((await b(story)).twin.name, 'Director');
+  assert.equal((await b(story)).twin.thumb, undefined);
+  const alias = (await b(rankings)).viewers[0];
+  assert.equal(alias.name, 'Director');
+  assert.equal(alias.thumb, undefined);
+  assert.equal(alias.id, null);
+  assert.equal((await a(story)).user.name, 'Real name');
+
+  await updateSettings(a, { tasteTwin: false });
+  assert.equal((await b(story)).twin, null);
+  assert.equal((await a(story)).twin, null);
+  assert.equal((await b(rankings)).viewers[0].name, 'Director');
+  await updateSettings(a, { tasteTwin: true, anonymous: true });
+  assert.equal((await b(story)).twin, null);
+  assert.equal((await a(story)).twin, null);
+  const redacted = { id: null, name: 'Anonymous', seconds: 7200, plays: 1, transcodes: 0 };
+  for (const other of [owner, b]) {
+    assert.deepEqual((await other(rankings)).viewers[0], redacted);
+    assert.deepEqual((await other(rankings + '&server=plex')).viewers[0], redacted);
+    for (const url of [dataPage, '/api/data?server=plex']) {
+      const { records } = await other(url);
+      assert.deepEqual(records.longest, { name: 'Anonymous', title: 'a title', seconds: 7200 });
+    }
+  }
+  assert.deepEqual((await a(rankings)).viewers[0], { ...redacted, id: '2' });
+  assert.doesNotMatch(JSON.stringify(await owner(admin)), /Real name|identifying-image|Director/);
+  await updateSettings(a, defaults);
+  assert.equal((await b(story)).twin.name, 'Real name');
+  assert.equal((await b(dataPage)).records.longest.name, 'Viewer two');
+});
+
+test('linked profiles share settings in both sign-in directions and keep the stricter choices by default', async t => {
+  const { client, plexUsers, restart, upstream } = await setup(t);
+  plexUsers[1].friendly_name = 'Alex';
+  const a = client(), b = client(), other = client();
+  await a.plex();
+  await b.silo();
+  await other.plex(1);
+  const oldSettings = await updateSettings(a, { tasteTwin: false });
+  await updateSettings(b, { anonymous: true, displayName: 'Double Feature' });
+  upstream.plex = 2;
+  await b(check, await b.start(linkPlex));
+  await a(settings, { ...defaults, settingsToken: oldSettings.settingsToken }, 409);
+  for (const user of [a, b]) {
+    const account = await user(me);
+    assert.deepEqual(account.identities, { plex: 'Alex', silo: 'Same' });
+    assert.deepEqual(account.settings, { displayName: 'Double Feature', anonymous: true, tasteTwin: false });
+  }
+  for (const scope of ['all', 'plex', 'silo']) {
+    const { viewers } = await other(rankings + '&server=' + scope);
+    assert.equal(viewers.length, 1);
+    assert.equal(viewers[0].name, 'Anonymous');
+    assert.equal(viewers[0].split, undefined);
+  }
+  assert.equal((await other(dataPage)).records.longest.name, 'Anonymous');
+  const saved = await updateSettings(b, { displayName: 'VHS', anonymous: false });
+  assert.deepEqual((await a(me)).settings, saved.settings);
+  assert.equal((await other(rankings)).viewers[0].name, 'VHS');
+  await a(unlink, await a.proof());
+  await b(settings, { ...defaults, settingsToken: saved.settingsToken }, 409);
+  assert.deepEqual((await a(me)).identities, { plex: 'Alex' });
+  assert.deepEqual((await b(me)).identities, { silo: 'Same' });
+  await updateSettings(a, { anonymous: true });
+  assert.deepEqual((await b(me)).settings, saved.settings);
+  await restart();
+  assert.equal((await a(me)).settings.anonymous, true);
+  await b.silo({ offer: false });
+  assert.deepEqual((await b(me)).settings, saved.settings);
+});
+
+test('Plex alone supports private settings that remain in force when Silo is later enabled', async t => {
+  const { client, restart } = await setup(t);
+  const { SILO_URL, SILO_API_KEY } = process.env;
+  delete process.env.SILO_URL;
+  delete process.env.SILO_API_KEY;
+  await restart();
+  const person = client(), owner = client();
+  await person.plex(2, { offer: false });
+  await owner.plex(1, { offer: false });
+  const account = await person(me);
+  assert.equal(account.linkToken, undefined);
+  assert.equal(account.siloEnabled, false);
+  assert.deepEqual(account.settings, defaults);
+  await updateSettings(person, { anonymous: true });
+  assert.equal((await owner(rankings)).viewers[0].name, 'Anonymous');
+  Object.assign(process.env, { SILO_URL, SILO_API_KEY });
+  await restart();
+  assert.equal((await person(me)).settings.anonymous, true);
+  assert.equal((await owner(rankings)).viewers[0].name, 'Anonymous');
+});
 
 test('only the first successful login for each Plex member offers linking, across sessions and browsers', async t => {
   const { client, upstream, advance, plexUsers } = await setup(t);

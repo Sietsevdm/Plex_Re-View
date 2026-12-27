@@ -15,11 +15,34 @@ One personal recap across Plex and Silo.
 
 Sign in with Plex or [Silo](#silo-sign-in) to watch your year in chapters, compare favourites on the leaderboard and save a card to share. If you use both, [link your accounts](#link-your-accounts) to combine your viewing history. Re-View uses [Tautulli](https://tautulli.com/) for Plex history and runs in one Docker container with no database or npm dependencies.
 
-You can [enable TMDB for everyone](#artwork-for-everyone) with one server credential. Plex supplies missing posters and backdrops and works on its own if you leave TMDB disabled.
+You can [enable TMDB for everyone](#artwork-for-everyone) with one server credential. Plex supplies missing posters and backdrops and works on its own if you leave TMDB disabled. [Connect Watchpath](#connect-watchpath) to pick up an unfinished franchise or discover a new one.
 
 ## Screenshots
 
 These screenshots use fictional history from the [two-server demo](#try-the-design) and [Plex preview](dev/cinema/README.md). Select any image to open it at full size.
+
+[![Your year in posters with the most watched title for each active month](docs/screenshots/year-in-posters.jpg)](docs/screenshots/year-in-posters.jpg)
+
+| Achievements | Account settings |
+|:---:|:---:|
+| [![Six achievement badges with Double Agent selected and progress across both services](docs/screenshots/achievements.jpg)](docs/screenshots/achievements.jpg) | [![Linked identities, public display name, anonymity and Taste Twin controls](docs/screenshots/account-settings.jpg)](docs/screenshots/account-settings.jpg) |
+
+| Explore with Watchpath | The platform switch |
+|:---:|:---:|
+| [![Unfinished franchises and three suggestions for what to watch next](docs/screenshots/watchpath.jpg)](docs/screenshots/watchpath.jpg) | [![Monthly watch time split between 168 hours on Plex and 92 hours on Silo](docs/screenshots/platform-switch.jpg)](docs/screenshots/platform-switch.jpg) |
+
+<details>
+<summary><strong>More chapters and share cards</strong></summary>
+
+| The Night Owl | Back from the Grave |
+|:---:|:---:|
+| [![A moonlit skyline for 41 hours watched after midnight](docs/screenshots/night-owl.jpg)](docs/screenshots/night-owl.jpg) | [![Dune Part Two and Inception finished after an early stop](docs/screenshots/back-from-grave.jpg)](docs/screenshots/back-from-grave.jpg) |
+| **Your comfort show** | **The Rewatch King** |
+| [![Shogun with seven repeat viewings](docs/screenshots/comfort-show.jpg)](docs/screenshots/comfort-show.jpg) | [![Two movies and an episode of Severance ranked by complete plays](docs/screenshots/rewatch-king.jpg)](docs/screenshots/rewatch-king.jpg) |
+| **Cinema ticket** | **Film poster** |
+| [![A ticket for the Back from the Grave chapter with names hidden](docs/screenshots/chapter-ticket.jpg)](docs/screenshots/chapter-ticket.jpg) | [![A full recap in the style of a film poster](docs/screenshots/film-poster.jpg)](docs/screenshots/film-poster.jpg) |
+
+</details>
 
 | Sign in with Plex or Silo | Choose a Silo profile |
 |:---:|:---:|
@@ -39,13 +62,13 @@ These screenshots use fictional history from the [two-server demo](#try-the-desi
 
 | Chapter map | Poster quick view |
 |:---:|:---:|
-| [![A path through 19 chapters with Top movie selected](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun accounts for 7% of the viewer’s TV watch time](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
+| [![A map of 26 chapters in a combined recap](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun accounts for 7% of the viewer’s TV watch time](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
-| [![A 12-hour binge with posters for The Matrix, Parasite and Interstellar](docs/screenshots/review-biggest-binge.jpg)](docs/screenshots/review-biggest-binge.jpg) | [![An 81% taste match with Noor and three shared favourites](docs/screenshots/review-taste-twin.jpg)](docs/screenshots/review-taste-twin.jpg) |
+| [![A 13-hour binge with posters for Interstellar, Oppenheimer and Inception](docs/screenshots/review-biggest-binge.jpg)](docs/screenshots/review-biggest-binge.jpg) | [![A 93% taste match with Mila and three shared favourites](docs/screenshots/review-taste-twin.jpg)](docs/screenshots/review-taste-twin.jpg) |
 | **Transcode shame** | **The graveyard** |
-| [![A relaxed server with blue fans converts video for 18% of the viewer’s plays](docs/screenshots/review-transcode.jpg)](docs/screenshots/review-transcode.jpg) | [![A raven overlooks a crowded candlelit graveyard for 23 movie plays stopped before halfway](docs/screenshots/review-graveyard.jpg)](docs/screenshots/review-graveyard.jpg) |
+| [![A relaxed server with blue fans converts video for 14% of the viewer’s plays](docs/screenshots/review-transcode.jpg)](docs/screenshots/review-transcode.jpg) | [![A moonlit cemetery for seven movie plays stopped before halfway](docs/screenshots/review-graveyard.jpg)](docs/screenshots/review-graveyard.jpg) |
 
 <details>
 <summary><strong>All five levels of each animated chapter</strong></summary>
@@ -93,7 +116,9 @@ Run `npm run demo:dual` from the repository root with Node.js 22 or later. The r
 2. Return to Re-View and select **Alex**. The recap now includes 149 hours on Plex and 97 on Silo. Check the combined leaderboard, then choose **Manage link → Unlink accounts** from the account menu and confirm.
 3. To try the reverse, sign out and choose **Sign in with Silo**. Approve and choose **Alex**, then use **Link Plex account → Sign in with Plex → Approve**.
 
-To test a PIN-protected profile, open [Silo sign-in](http://127.0.0.1:42818/) in a private window and choose **Sam** with the demo PIN `1234`. Compare [Sietse’s admin account](http://127.0.0.1:42817/) with [Mila’s viewer account](http://127.0.0.1:42817/?user=2).
+To test a PIN-protected profile, open [Silo sign-in](http://127.0.0.1:42818/) in a private window and choose **Sam** with the demo PIN `1234`.
+
+For a complete example, open [Sietse’s linked demo account](http://127.0.0.1:42817/) and select **2026 → All servers**. Explore all 26 chapters, select a badge, open a sample Watchpath guide or save a chapter as a cinema ticket. Try **Account settings → Appear anonymously** and save. Open [Mila’s viewer account](http://127.0.0.1:42817/?user=2) to see how the leaderboard changes.
 
 For the standalone Plex design preview, run the following command. Both demos work without credentials.
 
@@ -127,7 +152,40 @@ Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapter
 - **Server leaderboard rank** and your share of everything watched
 - **Taste twin** finds the viewer with the most similar taste and shows up to three shared favourites.
 - **Viewer personality** gives you a title like Night Owl or Binge Machine.
-- **Share card → Save image** downloads a 1080 × 1920 PNG with your highlights. On supported devices, choose **Share** to send it directly.
+
+### Looking back
+Chapters reflect the year and server you select. Some appear only when your history includes a matching play. For these chapters a finished movie or episode needs at least 90% recorded progress.
+
+- **Your year in posters** shows the movie or series you spent the most time watching each month. Select a poster for its watch time. Months without viewing stay empty.
+- **The Night Owl** estimates how much viewing fell between midnight and 5 am in the server’s time zone. A play from 11:30 pm to 1 am contributes one hour. Re-View uses the start time and watched duration.
+- **Your comfort show** finds the series with the most repeat viewings of episodes you already finished. You can earn it by watching the same episode twice.
+- **The Rewatch King** ranks up to three movies or individual episodes by how often you finished them.
+- **Back from the Grave** counts distinct movies you stopped before halfway and finished later. It shows up to three posters. Resuming a film and finishing it once counts as one completion.
+- **The platform switch** compares Plex and Silo watch time month by month. Link both accounts, watch on each in the same year and select **All servers**.
+
+### Achievements
+Select a badge on the homepage or in the recap to see its rarity, requirements and progress for the selected year and server.
+
+| Badge | How to unlock it |
+|---|---|
+| Marathon Master | Watch 10 hours in one day. |
+| Midnight Director | Watch 100 hours between midnight and 5 am. |
+| Unstoppable | Watch on 30 consecutive days. |
+| Grave Digger | Stop 30 movie plays before halfway. Repeat attempts count. |
+| Server’s Best Friend | Use Direct Play for every play. Direct Stream, conversion and unknown playback methods don’t qualify. |
+| Double Agent | Link Plex and Silo, watch on both in the same year and select **All servers**. |
+
+### Share a recap or chapter
+Choose **Share card** on the homepage or **Share chapter** during playback. Pick what to include and try **Classic**, **Film poster** or **Cinema ticket**. Viewer and server names are hidden by default. Check the preview before sharing because it can still show titles, artwork and viewing totals. **Save image** downloads a 1080 × 1920 PNG. On supported devices, **Share** opens your device’s sharing menu.
+
+### Account settings
+Open your profile menu and select **Account settings** to see your sign-in, manage a link and choose what other viewers see. Choose **Save changes** to apply your settings across all years.
+
+- **Public display name** replaces your profile name on shared pages and in Taste Twin matches. Leave it blank to use your profile name. Use up to 32 characters without `@`, angle brackets or hidden characters.
+- **Appear anonymously** hides your name, picture and personal favourites on shared rankings. Your rank, watch time, play count and transcode figures remain visible. In the longest session record, only the duration remains. Anonymous viewers also sit out Taste Twin matching.
+- **Taste Twin** lets you opt out of receiving matches and appearing as someone else’s match. Your preference is remembered while you appear anonymously.
+
+When you link two accounts, Re-View uses the more private choice from either account. Saving while linked applies your choices to both accounts, even if you unlink later.
 
 ### Leaderboard
 Compare active viewers by hours watched and see the **top 25 shows** and **top 25 movies** by watch time. **Transcode shame** ranks viewers with at least five plays by the percentage that needed transcoding.
@@ -174,6 +232,8 @@ Check total plays, active viewer counts, monthly watch time and playback devices
    SILO_API_KEY=
    SILO_LOGIN=false
    SILO_PUBLIC_URL=
+   WATCHPATH_URL=
+   WATCHPATH_PUBLIC_URL=
    ```
 5. Click **Deploy the stack**. Portainer downloads the code and builds the image (the first time takes a minute).
 6. Open `http://<your-docker-host>:8080` and sign in with Plex.
@@ -217,6 +277,8 @@ To update later, run `git pull && docker compose up -d --build`.
 | `SILO_API_KEY` | | Silo administrator account API key with `admin:monitor:read`. Required together with `SILO_URL`. |
 | `SILO_LOGIN` | | Set to `true` to allow Silo sign-in and let viewers link their own accounts. Defaults to `false`. Requires both Silo settings above. |
 | `SILO_PUBLIC_URL` | | Optional public HTTPS address of Silo for the approval link, e.g. `https://silo.example.com`. Include any base path. |
+| `WATCHPATH_URL` | | Base address the container uses to reach [Watchpath](#connect-watchpath). Leave blank to disable the integration. |
+| `WATCHPATH_PUBLIC_URL` | | Address viewers use to open Watchpath. Defaults to `WATCHPATH_URL`. |
 
 ### Connect Silo
 
@@ -228,7 +290,9 @@ To update later, run `git pull && docker compose up -d --build`.
 
 **Shared rankings.** Unlinked viewers appear separately. A verified link combines both profiles into one spot on the **All servers** leaderboard. Only the owner can open the full recap.
 
-**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`. Re-View uses account and profile IDs to store links and remember who has already been offered linking, so renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links and prompts. Back up the volume with your stack. The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume.
+**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`, including for Plex-only installations. Re-View uses account and profile IDs to store links, remember who has been offered linking and save [account settings](#account-settings) in `viewer-settings-v1.json`. Renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links and prompts. Settings follow each provider’s URL, so disabling Silo preserves Plex privacy choices.
+
+Back up the volume with your stack. The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume.
 
 **Bandwidth.** [Silo Insights](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#insights) estimates playback traffic for local and remote connections by UTC day. Proxy downloads may appear in playback traffic. Older versions can report a combined stream and download total, which Re-View labels separately. Plex reports remote streams only. No combined byte total is shown.
 
@@ -250,11 +314,25 @@ Your account password stays in Silo. Re-View uses a temporary device session to 
 3. Sign in to the other service. If Silo asks who’s watching, choose your own household profile and enter its PIN if required. Re-View links the two accounts automatically when verification succeeds.
 4. Choose **All servers** and open **Linked profiles** on the homepage to see the breakdown. Use **Plex** or **Silo** beside the year to see each server separately.
 
-Either sign-in now opens the same combined recap across all years. Each Plex account and Silo profile can belong to only one pair. Re-View never pairs people by name or email.
+After linking, a welcome message confirms the change. Open **Linked profiles** on the homepage to see each server’s contribution. Either sign-in now opens the same combined recap across all years. Each Plex account and Silo profile can belong to only one pair. Re-View never pairs people by name or email.
 
 **Sharing a Silo account?** Anyone signed in to that household can select an unlocked profile. Protect each private profile with its own Silo PIN before linking so other household members cannot open its combined recap.
 
 To separate your recaps, open the account menu, choose **Manage link → Unlink accounts** and confirm. Your original Plex and Silo histories stay intact.
+
+### Connect Watchpath
+
+If you run [Watchpath](https://github.com/Sietsevdm/watchpath), add **Explore with Watchpath** to each viewer’s homepage. No API key is needed.
+
+1. Set `WATCHPATH_URL` to your Watchpath base address, including any proxy prefix. If both Re-View and your viewers can reach `https://watchpath.example.com`, that one setting is enough.
+2. If the containers share a private network, you can use `WATCHPATH_URL=http://watchpath:8098` and set `WATCHPATH_PUBLIC_URL=https://watchpath.example.com` for the links viewers see.
+3. Pull and redeploy Re-View. Open **My Re-View** and choose a year and server. Select a franchise to open its guide in a new tab, or **All franchises** to browse the catalog. Watchpath handles its own sign-in.
+
+**Unfinished franchises** shows the first entry in release order you haven’t finished within that selection. Re-View matches IMDb, TMDB or TVDB IDs when available, then checks for an unambiguous title, movie year or TV season. A movie or episode counts as finished at 90%. For a TV entry, Re-View counts distinct finished episodes against Watchpath’s expected episode count. Rewatching one episode won’t finish a season. If the catalog lacks an episode count, Re-View can’t confirm that season is complete.
+
+**Your next adventure** suggests up to three franchises you haven’t started in that selection. It favours related franchises and your balance of movie and TV time.
+
+Re-View requests only `/catalog.json` from Watchpath and caches it in memory for six hours. It matches your history locally. Opening a guide passes the franchise ID in the link, without your Re-View account, viewing history or a referring URL. To try the links offline, use the [two-server demo](#try-the-design) with its sample Watchpath catalog.
 
 ### Artwork for everyone
 
@@ -327,7 +405,8 @@ Browser ──► Re-View (Node, one container) ──┬──► Tautulli API 
 - **`server.js`** is a small Node server with **zero npm dependencies**. It handles sessions and permissions, keeps API credentials server-side, proxies posters and backdrops and caches answers.
 - **`silo-login.js`** handles Silo device approval, household profile selection and PIN verification.
 - **`stats.js`**: turns raw watch history into the yearly stats. Covered by tests (`npm test`).
-- **`silo.js`** reads paginated Silo history, profiles and bandwidth. **`sources.js`** stores verified account links and matches media across servers using provider IDs or an unambiguous title.
+- **`silo.js`** reads paginated Silo history, profiles and bandwidth. **`sources.js`** stores verified account links and profile settings and matches media across servers using provider IDs or an unambiguous title.
+- **`watchpath.js`** caches the optional franchise catalog and matches it against the signed-in viewer’s selected history.
 - **`artwork.js`** and **`tmdb.js`** look up artwork on demand, cache title matches across viewers and serve images through the signed-in session.
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.
 
@@ -342,9 +421,9 @@ Good to know:
 - Plex sign-in requires an account in Tautulli. Optional [Silo sign-in](#silo-sign-in) verifies the account and household profile on your Silo server. Only a signed-in Plex owner or a Plex username listed in `ADMIN_USERS` can access Admin.
 - Linking requires signing in to both services. The Silo profile picker only shows profiles from the household that approved sign-in. Admin access grants no additional linking permissions.
 - Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
-- Everyone signed in can see active viewers’ names, watch time and top titles on the leaderboard. The transcode ranking includes viewers with at least five plays.
-- Data shows server-wide traffic. Plex records can include local viewing. The longest session shows the viewer’s name, title, duration and start time when available.
-- Session cookies are signed and HTTP-only. Plex sessions last up to 30 days and Silo viewer sessions last up to 12 hours. Silo API keys and device tokens stay on the server. Viewing history stays in memory. Re-View saves verified links and the IDs of viewers already offered linking on disk.
+- Signed-in viewers can see shared rankings and server records. [Account settings](#account-settings) control your public name, anonymity and participation in Taste Twin. The transcode ranking includes viewers with at least five plays.
+- Data shows server-wide traffic. Plex records can include local viewing. The longest session can show a public name, title, duration and start time unless the viewer appears anonymously.
+- Session cookies are signed and HTTP-only. Plex sessions last up to 30 days and Silo viewer sessions last up to 12 hours. Silo API keys and device tokens stay on the server. Viewing history stays in memory. Re-View saves verified links, linking prompt history and account settings on disk.
 - Never commit your `.env` file. It's already in `.gitignore`.
 
 ## 🛠️ Troubleshooting
@@ -370,13 +449,17 @@ Good to know:
 | Missing Silo profile | Check which household approved the code. Cancel and restart with the correct Silo account. A single unlocked profile opens automatically. |
 | No link option in the account menu | Enable `SILO_LOGIN=true` and redeploy. An existing pair shows **Manage link** instead. |
 | An account is already linked | Sign in to your existing pair and choose **Manage link → Unlink accounts** before linking again. |
-| Cannot save links | Check that the Node user can write to the `review-data` volume. |
+| Cannot save links or account settings | Check that the Node user can write to the `review-data` volume. |
+| Watchpath catalog unavailable | Check that the Re-View container can read `<WATCHPATH_URL>/catalog.json` directly, without a redirect or login page. Re-View keeps the last working catalog in memory and retries on a recap request after a minute. |
+| Franchise links open an internal hostname | Set `WATCHPATH_PUBLIC_URL` to the Watchpath address viewers can open and redeploy. |
 
 ## ❓ FAQ
 
 **Is bandwidth shown per user?** Each total covers a whole server for the selected period. Plex counts remote traffic and Silo includes local traffic.
 
 **Does it work for previous years?** Yes. Use the year picker on My Re-View, Leaderboard or Admin to select the current year or any of the four previous years.
+
+**Why does Watchpath show different progress?** Re-View looks only at the selected year and server. A movie you finished last year can still appear unfinished this year. [Watchpath](#connect-watchpath) tracks progress separately across your connected libraries. Re-View never changes it.
 
 **Can users see each other’s stats?** Signed-in viewers can see the shared leaderboard and server records. Your full recap is private to you. Once linked, both of your accounts open that recap.
 

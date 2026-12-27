@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {runInNewContext} from 'node:vm';
+import {buildWrapped} from './stats.js';
+import {combine} from './sources.js';
+
+const hour = 3600;
+const at = local => Date.parse(local) / 1000;
+const start = at('2026-01-01T12:00');
+const film = (day, fields={}) => ({
+  started:start + day * 86400, user_id:1, media_type:'movie', rating_key:11,
+  title:'Example', duration:hour, percent_complete:100, ...fields,
+});
+const episode = (day, number, fields={}) => film(day, {
+  media_type:'episode', title:'Episode', rating_key:100+Number(number),
+  grandparent_rating_key:22, grandparent_title:'Series', parent_media_index:1, media_index:number,
+  ...fields,
+});
+const recap = (rows, register) => buildWrapped(rows, '1', 2026, [], register);
+
+test('empty highlights contain no plays, posters or progress from another viewer or year', () => {
+  const d = recap([film(0,{user_id:2}),film(-1),film(365)]);
+  assert.deepEqual(d.highlights, {
+    calendar:Array(12).fill({pick:null,plex:0,silo:0}), comfort:null, rewatches:[],
+    rescued:{count:0,titles:[]}, nightSeconds:0, directPlays:0,
+  });
+  assert.equal(achievements(d),'');
+  assert.equal(chapters(d,{}).length,0);
+});
+
+test('night time counts only actual seconds between local midnight and 05:00', () => {
+  const rows = [
+    film(0,{started:at('2026-01-01T23:30'),duration:2*hour}),
+    film(0,{started:at('2026-01-03T04:45'),duration:hour}),
+    film(0,{started:at('2026-01-04T05:00')}),
+    film(0,{started:at('2026-01-05T23:00')}),
+    film(0,{started:null,date:at('2026-01-06T00:00'),play_duration:300}),
+    film(0,{started:at('2026-01-07T04:00'),play_duration:0}),
+  ];
+  assert.equal(recap(rows).highlights.nightSeconds, 5400+900+300);
+  const overnight = film(0,{started:at('2026-01-10T23:30'),duration:26*hour});
+  assert.equal(recap([overnight]).highlights.nightSeconds, 6.5*hour);
+  // A local clock change can shorten or extend the interval.
+  for (const date of ['2026-03-29','2026-10-25']) {
+    const started = at(date+'T00:00');
+    assert.equal(recap([film(0,{started,duration:7*hour})]).highlights.nightSeconds,at(date+'T05:00')-started);
+  }
+});
+
+test('each month ranks by total time per series or movie and reuses the authorized poster', () => {
+  const rows = [
+    episode(3,1,{duration:1100}), episode(6,2,{duration:900}),
+    film(7,{title:'Series',duration:1999}), film(40), film(42),
+    film(80,{duration:0}), film(100,{duration:90000,user_id:2}),
+    film(340,{title:'December',rating_key:33}),
+  ];
+  const registered = [];
+  const d = recap(rows, item => {registered.push(item.type+' '+item.title);return 'art'+registered.length});
+  const calendar = d.highlights.calendar;
+  assert.equal(calendar.length,12);
+  assert.deepEqual(calendar[0].pick, {title:'Series',seconds:2000,thumb:'/library/metadata/22/thumb',artRef:d.shows.top[0].artRef});
+  assert.equal(calendar[1].pick.seconds,2*hour);
+  assert.equal(calendar[1].pick.artRef,d.movies.top[0].artRef);
+  assert.ok(calendar.slice(2,11).every(m=>!m.pick));
+  assert.equal(calendar[11].pick.title,'December');
+  assert.deepEqual(registered.sort(),['movie December','movie Series','tv Series']);
+});
+
+test('unknown or out-of-range completion never counts towards abandoning, recovering or replaying', () => {
+  const invalid = [undefined,null,'','  ',false,true,'bad',-1,'101',NaN,Infinity];
+  const rows = invalid.map((percent_complete,i)=>film(i,{percent_complete}));
+  const d = recap([...rows,film(15)]);
+  assert.equal(d.abandoned,0);
+  assert.equal(d.highlights.rescued.count,0);
+  assert.deepEqual(d.highlights.rewatches,[]);
+  assert.equal(d.highlights.calendar[0].pick.seconds,(invalid.length+1)*hour);
+  const valid = recap([film(0,{percent_complete:'0'}),film(1,{percent_complete:' 90 '})]);
+  assert.equal(valid.abandoned,1);
+  assert.equal(valid.highlights.rescued.count,1);
+});
+
+test('untitled, empty and non-video plays cannot win a month or generate highlight posters', () => {
+  const rows = [
+    film(0,{title:null,percent_complete:5}),film(1,{title:null}),film(2,{title:null}),
+    episode(3,1,{grandparent_title:'  '}),episode(4,1,{grandparent_title:'  '}),
+    film(5,{media_type:'track',duration:36000}),
+    film(6,{title:'Only valid item',rating_key:33,duration:20}),
+    film(32,{play_duration:0}),film(33,{duration:0}),
+  ];
+  const h = recap(rows).highlights;
+  assert.equal(h.calendar[0].pick.title,'Only valid item');
+  assert.equal(h.calendar[1].pick,null);
+  assert.deepEqual(h.rewatches,[]);
+  assert.equal(h.comfort,null);
+  assert.equal(h.rescued.count,0);
+});
+
+test('linked sources share titles and ignore mirrored plays in highlights and awards', () => {
+  const profile = 'silo:2:home';
+  const p = film(0,{percent_complete:25});
+  const s = film(0,{user_id:profile,rating_key:'silo:film',percent_complete:25});
+  const rows = combine([p],[s,{...s,started:at('2026-02-01T12:00'),percent_complete:95}],
+    [{user_id:'1'}],[{user_id:profile}],new Map([['1',profile]]),'all').rows;
+  const d = recap(rows);
+  const {calendar,rescued,rewatches} = d.highlights;
+  assert.equal(d.split.duplicates,1);
+  assert.deepEqual(calendar.slice(0,2).map(m=>[m.plex,m.silo]),[[hour,0],[0,hour]]);
+  assert.equal(calendar[1].pick.thumb,calendar[0].pick.thumb);
+  assert.equal(rescued.count,1);
+  assert.deepEqual(rewatches,[]);
+  assert.equal(d.abandoned,1);
+  assert.match(achievements(d,5),/2 \/ 2 services/);
+  const journey = chapters(d,{}).find(c=>c.label==='The platform switch');
+  assert.equal((journey.html.match(/data-cmd="source-month"/g)||[]).length,12);
+  assert.match(journey.html,/January · Plex 1 h · Silo 0 h/);
+  assert.match(journey.html,/February · Plex 0 h · Silo 1 h/);
+});
+
+test('rescuing a movie needs a later completion, counts once per title and shows at most three posters', () => {
+  const rows = [];
+  for(let i=1;i<=4;i++) {
+    const movie={title:'Movie '+i,rating_key:i};
+    rows.push(film(i,{...movie,percent_complete:'49'}),film(i+5,{...movie,percent_complete:'90'}));
+  }
+  rows.push(film(11,{rating_key:1,title:'Movie 1',percent_complete:20}),film(13,{rating_key:1,title:'Movie 1'}));
+  const {rescued,rewatches} = recap(rows.reverse()).highlights;
+  assert.equal(rescued.count,4);
+  assert.deepEqual(rescued.titles.map(t=>t.title),['Movie 1','Movie 2','Movie 3']);
+  assert.deepEqual(rewatches.map(t=>[t.title,t.completions]),[['Movie 1',2]]);
+});
+
+test('resumes, incomplete plays, remakes and identical timestamps never invent a recovery', () => {
+  const rows = [
+    film(0,{percent_complete:50}),film(1),
+    film(2,{percent_complete:49}),film(2),film(3,{percent_complete:89.99}),
+    film(4,{title:'Remake',rating_key:null,year:1982,percent_complete:10}),
+    film(5,{title:'Remake',rating_key:null,year:2022}),
+    episode(6,1,{percent_complete:20}),episode(7,1),
+  ];
+  const {rescued,rewatches,comfort} = recap(rows).highlights;
+  assert.equal(rescued.count,0);
+  assert.equal(comfort,null);
+  assert.equal(rewatches.length,1);
+  assert.equal(rewatches[0].completions,2);
+});
+
+test('comfort show counts distinct repeated episodes and ranks by repeat completions', () => {
+  const rows = [
+    episode(0,'03',{parent_media_index:'01'}),episode(1,3),episode(2,3),
+    episode(3,3,{parent_media_index:2}),episode(4,3,{parent_media_index:2}),
+    episode(5,3,{percent_complete:89}), episode(6,3,{parent_media_index:0}),
+    episode(7,null),episode(8,null),episode(9,'?'),episode(10,'?'),
+    episode(11,3,{parent_media_index:null}),episode(12,3,{parent_media_index:null}),
+    ...[13,14,15,16].map(day=>film(day)),
+    ...[17,18].map(day=>episode(day,3,{grandparent_title:'Other',grandparent_rating_key:44})),
+  ];
+  const {comfort,rewatches} = recap(rows.reverse()).highlights;
+  assert.deepEqual(comfort,{title:'Series',thumb:'/library/metadata/22/thumb',repeats:3,episodes:2});
+  assert.deepEqual(rewatches.map(t=>[t.title,t.code,t.completions]),[
+    ['Example','',4],['Series','S01E03',3],['Series','S02E03',2],
+  ]);
+});
+
+test('Direct Play requires an explicit playback method on every play', () => {
+  const methods = ['direct play','direct_play','DirectPlay','DIRECT-PLAY','direct stream','transcode',undefined];
+  const d = recap(methods.map((transcode_decision,i)=>film(i,{transcode_decision})));
+  assert.equal(d.highlights.directPlays,4);
+  assert.match(achievements(d,4),/4 \/ 7 direct plays/);
+  assert.match(achievements(d),/0 of 5 unlocked/);
+  assert.doesNotMatch(achievements(d),/Double Agent/);
+});
+
+// Run the same collection renderer as the browser with the app's formatting helpers.
+const window = {};
+runInNewContext(readFileSync(new URL('./public/collection.js',import.meta.url),'utf8'),{window});
+const esc = s => String(s).replace(/[<>"'&]/g,c=>'&#'+c.charCodeAt(0)+';');
+const {achievements,chapters,posterYear} = window.ReViewCollection({
+  button:(cmd,text,_,type,attrs)=>'<button data-cmd="'+cmd+'" '+attrs+'>'+text+'</button>',
+  cover:item=>'<span>'+esc(item.title)+'</span>',
+  esc, icon:()=>'', kicker:String, big:String, number:String,
+  hours:seconds=>String(seconds/hour), months:'January February March April May June July August September October November December'.split(' '),
+  many:(n,t)=>n+' '+t+(n===1?'':'s'),fmt:String,pct:(n,t)=>Math.round(n*100/(t||1))+'%',
+});
+
+test('all six awards unlock exactly at their goals and show capped progress', () => {
+  const d = recap(Array.from({length:30},(_,day)=>film(day,{
+    started:new Date(2026,0,1+day,day<20?0:12).getTime()/1000,
+    duration:(day===0?10:day<20?5:1)*hour, source:day<15?'plex':'silo',
+    percent_complete:20, transcode_decision:'direct_play',
+  })));
+  const html = achievements(d,4);
+  assert.match(html,/6 of 6 unlocked/);
+  assert.match(html,/100% direct play/);
+  assert.equal((html.match(/data-earned="true"/g)||[]).length,6);
+  assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1);
+  assert.match(achievements({...d,streak:90},2),/<progress value="1" max="1" aria-label="Unstoppable progress"/);
+  const below = {...d,streak:29,abandoned:29,binge:{seconds:10*hour-1},split:{plex:hour,silo:0},
+    highlights:{...d.highlights,nightSeconds:100*hour-1,directPlays:29}};
+  assert.match(achievements(below),/0 of 6 unlocked/);
+  assert.match(achievements(below,5),/1 \/ 2 services/);
+  const chapter = chapters(d,{}).find(c=>c.label==='Achievements');
+  assert.equal(chapter.detail,'6 of 6 unlocked');
+  assert.match(chapter.description,/Marathon Master.*Midnight Director.*Unstoppable.*Grave Digger.*Server’s Best Friend.*Double Agent/);
+});
+
+test('chapters depend on actual viewing, with escaped title text and selectable month details', () => {
+  const first = recap([film(40,{title:'<Film>'})]);
+  const sparse = chapters(first,{});
+  assert.deepEqual(Array.from(sparse,c=>c.label),['Your year in posters','The Night Owl','Achievements']);
+  const poster = posterYear(first.highlights.calendar,0);
+  assert.match(poster,/February · 1 h/);
+  assert.equal((poster.match(/class="month-tile muted"/g)||[]).length,11);
+  assert.doesNotMatch(poster,/<Film>/);
+  assert.match(poster,/&#60;Film&#62;/);
+  const active = recap([episode(0,4),episode(1,4),film(2,{percent_complete:19}),film(40),film(41,{started:at('2026-02-15T00:00')})]);
+  const rich = chapters(active,{month:1},'dawn');
+  assert.match(rich.find(c=>c.label==='Your year in posters').html,/February · 2 h/);
+  assert.equal(rich.find(c=>c.label==='Back from the Grave').illustration,'dawn');
+  assert.equal(rich.find(c=>c.label==='Your comfort show').cover.title,'Series');
+  assert.match(rich.find(c=>c.label==='The Rewatch King').html,/S01E04/);
+  assert.notEqual(rich.find(c=>c.label==='The Night Owl').html,sparse.find(c=>c.label==='The Night Owl').html);
+});

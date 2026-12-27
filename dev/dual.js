@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { profileStore } from '../sources.js';
+import { watchpathDemo } from './mock-watchpath.js';
 import { accounts, currentYear, library, plex, silo, users } from './dual-history.js';
 
 const host = '127.0.0.1', upstream = 'http://127.0.0.1:42817', app = 'http://127.0.0.1:42818';
@@ -162,6 +163,7 @@ function handle(req, res) {
     return login(req, res, pathname.slice('/api/v2'.length), json).catch(() => res.writeHead(400).end());
   }
   if (req.method !== 'GET') return missing();
+  if (pathname.startsWith('/watchpath/')) return watchpathDemo(res, pathname);
   if (pathname === '/' || pathname === '/login') {
     const id = Number(q.get('user') || 1);
     if (!users.some(u => u.user_id === id)) return missing();
@@ -221,6 +223,7 @@ function start() {
         TZ: 'UTC', LISTEN_HOST: host, PORT: '42818', SESSION_SECRET: secret, RE_VIEW_DATA_DIR: directory,
         TAUTULLI_URL: upstream, TAUTULLI_API_KEY: randomUUID(), PLEX_URL: upstream, PLEX_TOKEN: randomUUID(),
         SILO_URL: upstream, SILO_API_KEY: randomUUID(), SILO_LOGIN: 'true',
+        WATCHPATH_URL: upstream + '/watchpath/',
       },
     });
     const stop = () => child.kill();

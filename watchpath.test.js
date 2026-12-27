@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { createWatchpath } from './watchpath.js';
+import { watchpathDemo } from './dev/mock-watchpath.js';
+
+const year = 2026;
+const started = new Date(year, 1, 1).getTime() / 1000;
+const config = { WATCHPATH_URL: 'http://guide:8098/app', WATCHPATH_PUBLIC_URL: 'https://guide.example.com/view/' };
+const film = (title, extra = {}) => ({ key: title, type: 'movie', title, ...extra });
+const season = (n, extra = {}) => ({
+  type:'tv', key:'s' + n, title: 'The Show (Season ' + n + ')', seasons: [n], expected: 2, tmdb: 42, ...extra,
+});
+const packs = [
+  { id:'dune', name:'Dune', nodes:[film('Dune', { year: 1984, imdb:'tt1' }), film('Dune', { key:'new', year:2021, imdb:'tt2' }),
+    film('Dune: Part Two', { year:2024, imdb:'tt3' })], routes:{release:{keys:['new','Dune: Part Two','Dune']}} },
+  { id:'crime', name:'City Lights', nodes:[season(1), season(2)] },
+  { id:'other', name:'Another adventure', nodes:[film('Other'), film('Sequel')] },
+  { id:'starwars', name:'Star Wars', nodes:[film('A New Hope'), film('The Empire Strikes Back')] },
+];
+const play = (title, extra = {}) => ({ title, media_type:'movie', started, duration:7200, user_id:'7', percent_complete:100, ...extra });
+const episode = (s, n, extra = {}) => play('Pilot', {
+  media_type:'episode', grandparent_title:'The Show', parent_media_index:s, media_index:n, ...extra,
+});
+
+async function setup(t, data = packs) {
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json(data));
+  const service = createWatchpath(config);
+  const catalog = await service.catalog();
+  return { request, ...service, recap:(rows, user='7', register) => service.summary(catalog, rows, user, year, register) };
+}
+
+test('disabled Watchpath makes no requests and invalid addresses never become links', async t => {
+  const request = t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected catalog request'));
+  assert.equal(await createWatchpath({}).catalog(), null);
+  assert.equal(request.mock.callCount(), 0);
+  for (const url of ['javascript:alert(1)', 'https://viewer:secret@example.com/', 'https://example.com/?key=123', 'https://example.com/#test']) {
+    assert.throws(() => createWatchpath({WATCHPATH_URL:url}));
+    assert.throws(() => createWatchpath({...config, WATCHPATH_PUBLIC_URL:url}));
+  }
+});
+
+test('one catalog request is shared across viewers and contains no credentials, history or viewer ID', async t => {
+  const request = t.mock.method(globalThis,'fetch',async () => Response.json(packs));
+  const guide = createWatchpath(config);
+  const [catalog, same] = await Promise.all([guide.catalog(), guide.catalog()]);
+  assert.equal(same, catalog);
+  const history = [play('Dune',{year:2021, rating_key:127}), play('Secret',{user_id:8}),
+    play('Other',{ user_id:8 }), play('Sequel',{started:started - 365 * 86400})];
+  const art=[];
+  const data = guide.summary(catalog,history,'7',year,item=>art.push(item));
+  assert.equal(art.length,1);
+  assert.equal(data.url,config.WATCHPATH_PUBLIC_URL);
+  assert.equal(data.unfinished[0].poster.thumb,'/library/metadata/127/thumb');
+  assert.equal(data.unfinished.length,1);
+  assert.equal(data.unfinished[0].gap,'Dune: Part Two');
+  assert.equal(data.suggestions[0].id,'starwars');
+  assert.match(data.suggestions[0].reason,/Dune/);
+  assert.doesNotMatch(JSON.stringify(data),/Secret|guide:8098/);
+  assert.deepEqual(guide.summary(await guide.catalog(),history,'8',year).unfinished.map(x=>x.id),['other']);
+  assert.equal(guide.summary(catalog,history,'9',year),null);
+  assert.equal(request.mock.callCount(),1);
+  const [url, options] = request.mock.calls[0].arguments;
+  assert.equal(url,'http://guide:8098/app/catalog.json');
+  assert.deepEqual(Object.keys(options).sort(),['redirect','signal']);
+  assert.equal(options.redirect,'error');
+});
+
+test('movie matching avoids ambiguous remakes and contradictory IDs, and excludes completed franchises from recommendations',async t=>{
+  const {recap}=await setup(t);
+  for (const entry of [play('Dune'), play('Dune',{year:2001}), play('Dune: Part Two',{guid:'imdb://tt999'})])
+    assert.equal(recap([entry]).unfinished.length,0);
+  const rows=[play('Dune',{year:2021}),play('Local title',{guids:[{id:'imdb://tt1'}]})];
+  assert.equal(recap([rows[1]]).unfinished[0].gap,'Dune (2021)');
+  const partial=recap([...rows, play('Dune: Part Two',{percent_complete:47})]);
+  assert.equal(partial.unfinished[0].finished,2);
+  const done=recap([...rows,play('Dune: Part Two',{percent_complete:90})]);
+  assert.equal(done.unfinished.length,0);
+  assert.ok(!done.suggestions.some(p=>p.id==='dune'));
+});
+
+test('one crossover advances every franchise that lists the same film, including with a title-only play', async t=>{
+  const shared = film('Deadpool & Wolverine', { imdb:'tt6263850', tmdb:533535, year:2024 });
+  const {recap}=await setup(t,[
+    {id:'mcu',name:'MCU',nodes:[film('Iron Man'),shared]},
+    {id:'xmen',name:'X-Men',nodes:[{...shared},film('Logan')]},
+    packs[3],
+  ]);
+  for (const row of [play(shared.title),play('Translated title',{guid:'imdb://tt6263850'})]) {
+    const data=recap([row,row]);
+    assert.deepEqual(data.unfinished.map(p=>[p.id,p.finished,p.gap]),[['mcu',1,'Iron Man'],['xmen',1,'Logan']]);
+    assert.deepEqual(data.suggestions.map(p=>p.id),['starwars']);
+  }
+});
+
+test('identical titles in different franchises require a common ID without conflicts',async t=>{
+  const {recap}=await setup(t,[
+    {id:'a',name:'A',nodes:[film('One',{imdb:'tt1',tmdb:100}),film('Two'),film('Three',{imdb:'tt3'})]},
+    {id:'b',name:'B',nodes:[film('One',{imdb:'tt1',tmdb:101}),film('Two'),film('Three',{tmdb:300})]},
+  ]);
+  assert.deepEqual(recap([play('One',{guid:'imdb://tt1'}),play('Two'),play('Three')]).unfinished,[]);
+  assert.deepEqual(recap([play('One',{guid:'tmdb://101'})]).unfinished.map(p=>p.id),['b']);
+});
+
+test('TV progress counts distinct, completed episodes in the appropriate season across both providers',async t=>{
+  const {recap}=await setup(t);
+  const rows=[episode(1,1),episode(1,1,{source:'silo'}),episode(1,2,{percent_complete:20}),episode(3,1),episode(2,1),episode(2,10)];
+  assert.equal(recap(rows).unfinished[0].finished,0);
+  rows.push(episode(1,2,{grandparent_title:'Local title',grandparent_guid:'tmdb://42'}));
+  const next=recap(rows).unfinished[0];
+  assert.equal(next.finished,1);
+  assert.equal(next.gap,'The Show (Season 2)');
+  assert.equal(recap([...rows,episode(2,2)]).unfinished.length,0);
+});
+
+test('catalog failures do not break a recap, retry on every request or expose internal addresses', async t=>{
+  const {recap,catalog,request}=await setup(t,[{id:'bad/slug',name:'Test',nodes:[film('Test'),film('Test 2')]}]);
+  assert.deepEqual(recap([play('Test')]),{url:config.WATCHPATH_PUBLIC_URL,unavailable:true});
+  await catalog();
+  assert.equal(request.mock.callCount(),1);
+});
+
+const window = {};
+runInNewContext(readFileSync(new URL('./public/watchpath.js', import.meta.url),'utf8'),{window});
+const render = guide => window.ReViewWatchpath(guide, {
+  esc:v=>String(v).replaceAll('<','&lt;').replaceAll('>','&gt;'), icon:()=>'', cover:()=>'<img>',
+});
+
+test('cards deep-link to the viewer-facing Watchpath routes and escape catalog names',async t=>{
+  const {recap}=await setup(t,[{ ...packs[0],name:'<b>Dune</b>' }, ...packs.slice(1)]);
+  assert.equal(render(null),'');
+  assert.equal(render({url:'javascript:alert(1)'}),'');
+  const html=render(recap([play('Dune',{year:1984})]));
+  assert.match(html,/&lt;b&gt;Dune&lt;\/b&gt;/);
+  assert.doesNotMatch(html,/<b>|guide:8098/);
+  for (const path of ['franchises','watch/dune','watch/starwars'])
+    assert.ok(html.includes('href="https://guide.example.com/view/#'+path+'" target="_blank" rel="noopener noreferrer"'));
+});
+
+test('the offline Watchpath demo can open every recommended and unfinished franchise',async t=>{
+  function body(path) {
+    let output;
+    watchpathDemo({writeHead(status){assert.equal(status,200);return this},end(value){output=value}},path);
+    return output;
+  }
+  const {recap}=await setup(t,JSON.parse(body('/watchpath/catalog.json')));
+  const data=recap([play('Dune: Part Two'),play('Mad Max: Fury Road')]);
+  const html=body('/watchpath/');
+  assert.equal(data.unfinished.length,2);
+  assert.equal(data.suggestions.length,3);
+  for(const item of [...data.unfinished,...data.suggestions]) assert.ok(html.includes('id="watch/'+item.id+'"'));
+});
