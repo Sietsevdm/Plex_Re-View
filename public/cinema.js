@@ -816,7 +816,6 @@
       <div class="transport">${button('back','Top 5','back','textlink')}<div class="row">
       ${round('posterprev','Previous title','prev')}<span class="badge">${pad(state.index+1)} / ${pad(list.length)}</span>${round('posternext','Next title','next')}</div></div></section>`;
   }
-  const illustrated=s=>s.illustration||s.label==='The Night Owl';
   // Alternate ranks across the viewer's top five shows and films, starting
   // with the most watched. Assign by chapter order so jumping back, pausing
   // and switching to the scroll view all keep the same backgrounds.
@@ -833,7 +832,7 @@
     const picks=[...pool.values()];
     let next=0;
     for(const scene of entries){
-      if(scene.cover||illustrated(scene)) continue;
+      if(scene.cover||scene.illustration) continue;
       scene.backdrop=picks[next++%picks.length];
     }
   }
@@ -881,7 +880,7 @@
     if(device) add('Trusty sidekick',big(esc(device.title)),pct(device.seconds,d.totalSeconds)+' of your watch time was on this device.',d.platforms.length>1?'Also on rotation · '+esc(d.platforms.slice(1).map(p=>p.title).join(' and ')):'');
     entries.push(transcodeScene(d));
     if(d.movies.plays) entries.push(graveyardScene(d.abandoned));
-    const extra=collection.chapters(d,state,graveyardLevels[0]);
+    const extra=collection.chapters(d,state);
     // Let the comeback follow the graveyard, even on a year with every chapter.
     entries.push(...extra.filter(x=>x.label==='Back from the Grave'),...extra.filter(x=>x.label!=='Back from the Grave'));
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
@@ -898,7 +897,7 @@
     const art=s.illustration;
     const illustration=art?`<div class="chapter-art" data-motion="${art.motion}" data-tier="${art.tier}"><img alt="${esc(art.alt)}" src="${demo?'':'/'}${esc(art.src)}" loading="lazy"></div>`:'';
     const layout=illustration?' illustrated':s.poster?' withposter':'';
-    const background=illustrated(s)?'':s.backdrop?
+    const background=art?'':s.backdrop?
       photo(backdropImage(s.backdrop,live?'fetchpriority="high"':'loading="lazy"')):wash(s.cover);
     return `${background}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
   }

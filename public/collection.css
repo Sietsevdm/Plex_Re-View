@@ -34,19 +34,16 @@
   & .award-progress progress::-webkit-progress-value{background:var(--metal)}
   & .award-progress progress::-moz-progress-bar{background:var(--metal)}
   & .award-chapter{margin:0;padding:0;border:0}
-  & .screen:has(.owl){background:radial-gradient(ellipse at 74% 44%,#182336,#090a0d 68%)}
-  & .scene:has(.owl){isolation:isolate}
-  & .owl{display:flex;align-items:center;position:relative;min-height:clamp(325px,40cqw,550px)}
-  & .owl .big{font-size:clamp(58px,8cqw,118px)}
-  & .owl>div:last-child{max-width:48%;text-shadow:0 2px 26px #050613}
-  & .midnight{position:absolute;right:-4%;bottom:0;z-index:-1;width:78%;overflow:hidden;
-    background:linear-gradient(180deg,#0b1021,#243962 32%,var(--horizon) 71%,#141c33 89%,#0b1428);
-    mask-image:linear-gradient(90deg,transparent 1%,#0003 18%,#000 46%,#000 94%,transparent 100%),linear-gradient(0deg,transparent,#000 13%,#000 88%,transparent);mask-composite:intersect}
-  & .midnight svg{display:block;width:100%;height:auto}
-  & .night-moon{filter:drop-shadow(0 0 25px #ffe2afaa)}
-  & .window-glow{animation:rv-lights 4.8s ease-in-out infinite alternate}
-  & .midnight g:nth-of-type(even) .window-glow{animation-delay:-3s}
-  & .star-glow{animation:rv-lights 2s ease-out infinite alternate}
+  /* Frame the projector and wings clear of the player controls. */
+  & .chapter-art:is([data-motion=owl],[data-motion=phoenix]){
+    width:min(93.75cqw,143svh,1480px);
+    mask-image:linear-gradient(90deg,transparent 1%,#0002 13%,#0007 29%,#000 60%,#000 96%,transparent),
+      linear-gradient(0deg,transparent 1%,#0001 5%,#000 23%,#000 81%,#0006 93%,transparent);
+    mask-composite:intersect
+  }
+  & .continuous .scene:has(.owl,.revival){flex:1;align-content:center}
+  & .continuous .chapter-art:is([data-motion=owl],[data-motion=phoenix]){max-width:max(960px,150svh - 222px)}
+  & .scene .owl .big{font-size:clamp(58px,8cqw,118px)}
   & .poster-year,& .comfort{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.52fr);gap:4cqw;align-items:center}
   & .poster-year .display,& .journey .display,& .comfort .display{font-size:clamp(43px,5.25cqw,78px)}
   & .month-posters{display:grid;grid-template-columns:repeat(6,1fr);gap:14px 10px}
@@ -87,11 +84,10 @@
   & .welcome i{position:relative;display:flex;padding-inline:5px;flex:none}
   & .welcome svg{width:41px;height:41px;padding:11px;background:#211e18;color:var(--gold);border:1px solid;border-radius:50%;animation:rv-meet .85s both}
   & .welcome svg+svg{margin-left:-7px;color:#52d9c1;background:#0b2625;animation-name:rv-meet-other}
-  &.collection-paused :is(.window-glow,.star-glow,.revival figure,.welcome svg),
+  &.collection-paused :is(.revival figure,.welcome svg),
   &.collection-paused .award[data-earned=true] .medal:after{animation:none}
 }
 @keyframes rv-rise{from{opacity:0;transform:translateY(50px) scale(.93);filter:brightness(.5)}to{opacity:1;transform:none;filter:none}}
-@keyframes rv-lights{from{opacity:.42}to{opacity:1}}
 @keyframes rv-shine{0%,68%{background-position:100% 0}92%,100%{background-position:0 0}}
 @keyframes rv-meet{0%{opacity:0;transform:translateX(-22px)}65%{transform:translateX(4px)}100%{opacity:1;transform:none}}
 @keyframes rv-meet-other{0%{opacity:0;transform:translateX(22px)}65%{transform:translateX(-4px)}100%{opacity:1;transform:none}}
@@ -112,12 +108,15 @@
     & .vault.award-chapter .display{font-size:42px}
   }
 }
+@container cinema (max-width:705px){
+  #rv-cinema .chapter-art:is([data-motion=owl],[data-motion=phoenix]){
+    width:min(120cqw,560px);transform:translateX(-14%);
+    mask-image:linear-gradient(90deg,transparent 22%,#000 38%,#000 87%,transparent),
+      linear-gradient(0deg,transparent,#000 17%,#000 88%,transparent)
+  }
+}
 @container cinema (max-width:670px){
   #rv-cinema{
-    & .owl{flex-direction:column-reverse;gap:10px;text-align:center}
-    & .owl>div:last-child{max-width:100%}
-    & .owl .kicker{justify-content:center}
-    & .midnight{position:static;width:110%;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent),linear-gradient(0deg,transparent,#000 14%,#000 80%,transparent)}
     & .month-posters{grid-template-columns:repeat(4,1fr);gap:12px}
     & .month-tile .cover,& .month-tile.muted>span{aspect-ratio:4/5}
     & .reel-readout{margin-top:13px}
@@ -137,6 +136,6 @@
   }
 }
 @media (prefers-reduced-motion:reduce){
-  #rv-cinema :is(.window-glow,.star-glow,.revival figure,.welcome svg),
+  #rv-cinema :is(.revival figure,.welcome svg),
   #rv-cinema .award[data-earned=true] .medal:after{animation:none}
 }

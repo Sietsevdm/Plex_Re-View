@@ -1256,6 +1256,25 @@ test('the graveyard follows the number of abandoned movies in both player and sc
   }
 });
 
+test('Night Owl and Back from the Grave keep their artwork across the map, player and scroll view', async () => {
+  const data = recap(2);
+  data.highlights.rescued = {count:1,titles:[data.movies.top[0]]};
+  const {html,click} = await page('',data);
+  await click('browse');
+  const steps = buttons(html(),'goto');
+  for (const [label,file] of [['The Night Owl','night-owl'],['Back from the Grave','back-from-grave']]) {
+    const step = steps.find(button => button.includes(label));
+    assert.ok(step.includes('src="assets/'+file+'.jpg"'));
+    await click('goto',buttonValue(step));
+    assert.ok(html().includes('src="/assets/'+file+'.jpg"'));
+    assert.doesNotMatch(html(),/class="photo"|graveyard-empty\.jpg/);
+  }
+  await click('scroll');
+  assert.match(html(),/src="\/assets\/night-owl\.jpg"/);
+  assert.match(html(),/src="\/assets\/back-from-grave\.jpg"/);
+  assertGraveyard(html(),data.abandoned,'/assets/graveyard-lone.jpg');
+});
+
 test('a viewer with no plays gets the empty year page, not a graveyard recap', async () => {
   const {html} = await page('',recap(0),{years:[2026]});
   assert.match(html(),/No plays<br>in 2026/);
