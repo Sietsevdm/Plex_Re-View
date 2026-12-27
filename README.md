@@ -268,6 +268,10 @@ If a required setting is missing, the deploy stops with a message like *"require
 
 ### Updating
 
+**Keeping Plex and Silo connected.** Keep the same `SESSION_SECRET` and the writable `review-data` volume mounted at `/app/data`. Active sign-ins and verified library access then survive a restart or redeploy in the same browser. Updates do not extend the original expiry times.
+
+**First upgrade from memory-only sessions.** Previous versions kept library access in memory, so you may need to reconnect once. If you’re still signed in with Plex, choose **Reconnect Plex** and use **Manage link** to reconnect Silo. If you used Silo to sign in, sign in with Silo again and reconnect Plex under **Manage link**. Your verified account link stays in place. Check both libraries under **Connection health**.
+
 **Upgrading from manual linking?** Re-View ignores the old admin-created links and leaves the original files on disk. Enable [Silo sign-in](#silo-sign-in) and ask viewers to [link their own accounts](#link-your-accounts) once. Until then, each account shows its own history.
 
 If your stack uses the old `Plex_Re-View` repository, point it at `https://github.com/Sietsevdm/Re-View`. Keep the existing stack name and environment variables. The Compose service and container still use `plex-review` so reverse proxies can keep their existing target.
@@ -291,7 +295,7 @@ To update later, run `git pull && docker compose up -d --build`.
 |---|---|---|
 | `TAUTULLI_URL` | ✅ | How the container reaches Tautulli. Include a base URL such as `/tautulli` if you use one. |
 | `TAUTULLI_API_KEY` | ✅ | Tautulli's API key. |
-| `SESSION_SECRET` | ✅ | A long random string you make up. Signs the login cookies. |
+| `SESSION_SECRET` | ✅ | A long random secret used to sign cookies and encrypt saved sessions. Keep it stable across redeployments. |
 | `TZ` | | Time zone for peak hours, days and streaks, e.g. `Europe/Amsterdam` ([list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)). Default `Europe/Amsterdam`. |
 | `PORT` | | Port on the Docker host. Default `8080`. |
 | `PLEX_URL` | | Your Plex server address for watched status. Pair with `PLEX_TOKEN` for bandwidth statistics, library additions and direct artwork fallback. |
@@ -318,7 +322,9 @@ To update later, run `git pull && docker compose up -d --build`.
 
 **Storage.** Keep the `review-data` Docker volume mounted at `/app/data`, including for Plex-only installations. Re-View uses account and profile IDs to store links, remember who has been offered linking and save [account settings](#account-settings) in `viewer-settings-v1.json`. Renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links and prompts. Settings follow each provider’s URL, so disabling Silo preserves Plex privacy choices.
 
-Back up the volume with your stack. The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume.
+Re-View encrypts browser session records and approved library credentials in `viewer-sessions-v1.json` using AES-256-GCM and a key derived from `SESSION_SECRET`. Keep this secret separate from the volume and its backups. If restoring an older backup, omit the session file to avoid restoring previously signed-out sessions. Keep the link and settings files.
+
+The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume. Without `SESSION_SECRET`, direct Node installations keep sessions in memory only.
 
 **Bandwidth.** [Silo Insights](https://github.com/Silo-Server/silo-server/blob/main/docs/admin-api.md#insights) estimates playback traffic for local and remote connections by UTC day. Proxy downloads may appear in playback traffic. Older versions can report a combined stream and download total, which Re-View labels separately. Plex reports remote streams only. No combined byte total is shown.
 
@@ -331,7 +337,7 @@ Viewers can use their Silo account without a Plex account or a profile link. The
 3. Pull and redeploy the stack. In a private browser window, choose **Sign in with Silo**. Open Silo and approve Re-View using the code shown. If there is no **Open Silo** link, enter the code on your Silo server’s device activation page.
 4. Return to Re-View. Choose a household profile if prompted. Re-View asks Silo to verify the PIN for a protected profile. A single unlocked profile opens automatically.
 
-Your account password stays in Silo. Re-View checks the approved household profile and its PIN policy. When [franchise progress](#connect-watchpath) is enabled, the device session stays in server memory for library reads. Otherwise Re-View requests device logout immediately after verification. Silo sign-in ends when you sign out, after 12 hours or when Re-View restarts, whichever comes first.
+Your account password stays in Silo. Re-View verifies the household profile and its PIN policy. With [franchise progress](#connect-watchpath) enabled, Re-View saves the approved device credentials and any profile proof in encrypted storage. It updates the saved credentials when Silo refreshes them. Otherwise it requests device logout immediately after verification. Silo sign-in and library access last up to 12 hours. Re-View never saves your PIN.
 
 ### Link your accounts
 
@@ -365,7 +371,7 @@ To separate your recaps, open the account menu, choose **Manage link → Unlink 
 
 Re-View only fetches the public `catalog.json` from Watchpath. No viewer information, tokens or progress are sent to Watchpath. Opening a guide passes the franchise ID. Library checks are read-only and run separately from the recap. The public catalog is cached for six hours. Matches for the signed-in session and lifetime history are cached in memory for five minutes. Each history lookup has a 15-second limit and a 50,000-record cap.
 
-Re-View exchanges a Plex sign-in for access to the matching server and checks Silo with the approved profile. Library credentials stay in server memory and expire with the session or on restart. Silo access lasts at most 12 hours. Signing out clears access for that session. Unlinking also ends secondary access. If library access expires or you switch devices, Re-View still combines linked playback histories. Choose **Reconnect Plex** to renew Plex access in place. If you signed in with Silo, use **Manage link** for Plex and sign in again if the primary Silo session has expired.
+Re-View checks the Plex server identity before reusing a saved server token. Silo reads use the approved profile. Access belongs to the browser session that verified each account. Signing out removes both services’ access for that session. Unlinking removes access to the second service across browsers. If access expires or you switch devices, Re-View still combines linked playback histories. Choose **Reconnect Plex** to renew Plex access in place. If you signed in with Silo, use **Manage link** for Plex and sign in again if the primary Silo session has expired.
 
 ### Artwork for everyone
 
@@ -401,11 +407,11 @@ To test it, open this in a browser. It should answer with `"result": "success"` 
 
 **`TAUTULLI_API_KEY`**: in Tautulli go to **Settings → Web Interface**, scroll to **API**, tick **Enable API**, save, and copy the **API key**.
 
-**`SESSION_SECRET`**: you don't look this up anywhere; you make it up. Nobody ever has to type it. Any long random string works. Generate one:
-- Windows (PowerShell): `-join ((48..57) + (65..90) + (97..122) | Get-Random -Count 48 | ForEach-Object { [char]$_ })`
-- Linux / macOS: `openssl rand -hex 32`
+**`SESSION_SECRET`** is private to your Re-View installation. Generate it once and store it with your stack configuration.
+- On Windows with PowerShell, use `$bytes = New-Object byte[] 32` followed by `[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)` and `[Convert]::ToBase64String($bytes)`.
+- On Linux or macOS, use `openssl rand -hex 32`.
 
-Keep it the same afterwards: changing it logs everyone out (they just sign in again).
+Changing this value signs everyone out and makes saved library credentials unreadable. Verified links and settings stay in place.
 
 **`PLEX_URL`**: the address of your Plex Media Server, as seen from the Docker host.
 - Plex on your own network: `http://192.168.1.10:32400`
@@ -456,7 +462,7 @@ Good to know:
 - Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. It fetches the images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
 - Signed-in viewers can see shared rankings and server records. [Account settings](#account-settings) control your public name, anonymity and participation in Taste Twin. The transcode ranking includes viewers with at least five plays.
 - Data shows server-wide traffic. Plex records can include local viewing. The longest session can show a public name, title, duration and start time unless the viewer appears anonymously.
-- Session cookies are signed and HTTP-only. Plex sessions last up to 30 days and Silo viewer sessions last up to 12 hours. Silo API keys and device tokens stay on the server. Viewing history stays in memory. Re-View saves verified links, linking prompt history and account settings on disk.
+- Session cookies are signed and HTTP-only. Plex sign-ins last up to 30 days and Silo sign-ins last up to 12 hours. Neither library can outlast the browser session. Linked Silo access also has a 12-hour limit. Session records and approved library credentials are encrypted on disk. Viewing history stays in memory. Re-View saves verified links, linking prompt history and account settings separately.
 - Never commit your `.env` file. It's already in `.gitignore`.
 
 ## 🛠️ Troubleshooting
@@ -483,6 +489,7 @@ Good to know:
 | No link option in the account menu | Enable `SILO_LOGIN=true` and redeploy. An existing pair shows **Manage link** instead. |
 | An account is already linked | Sign in to your existing pair and choose **Manage link → Unlink accounts** before linking again. |
 | Cannot save links or account settings | Check that the Node user can write to the `review-data` volume. |
+| Reconnecting after every update | Check the [upgrade instructions](#updating), verify that `SESSION_SECRET` and the mounted volume stayed the same, and check container logs for session storage warnings. A revoked token or expired session still requires approval. |
 | Watchpath catalog unavailable | Check that the Re-View container can read `<WATCHPATH_URL>/catalog.json` directly, without a redirect or login page. Re-View keeps the last working catalog in memory and retries on a recap request after a minute. |
 | Franchise links open an internal hostname | Set `WATCHPATH_PUBLIC_URL` to the Watchpath address viewers can open and redeploy. |
 | Progress shows a history estimate | Use **Reconnect Plex** to renew the current account without losing the Silo session. If Plex does not list the configured server, check that the viewer can access the server at `PLEX_URL`. Use **Refresh progress** to retry incomplete reads. |

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import http from 'node:http';
 import test from 'node:test';
 import { createArtwork } from './artwork.js';
@@ -26,7 +28,9 @@ const results = {
 // Exercise the real request handler without opening ports or using local credentials.
 async function app(t, { history = rows, respond } = {}) {
   const env = process.env;
-  process.env = { SESSION_SECRET: 'test-secret', TAUTULLI_URL: 'https://tautulli.test',
+  const dir = mkdtempSync(join(tmpdir(), 're-view-artwork-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  process.env = { RE_VIEW_DATA_DIR: dir, SESSION_SECRET: 'test-secret', TAUTULLI_URL: 'https://tautulli.test',
     TAUTULLI_API_KEY: 'test-key', TMDB_READ_TOKEN: 'test-token' };
   t.after(() => { process.env = env; });
   let handler;

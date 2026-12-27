@@ -643,7 +643,9 @@ test('cancellation, logout and a competing link cannot replace another person’
   const cookie = a.jar.get('rv');
   await a('/api/logout', {});
   a.jar.set('rv', cookie);
-  await a(poll, loggedOut, 410);
+  await a(poll, loggedOut, 401);
+  await a(me, null, 401);
+  await a.plex(2, {offer:false});
   await a(poll, await a.start(linkSilo));
   await b(poll, await b.start(linkSilo), 409);
   assert.equal((await b(me)).linked, false);
@@ -799,7 +801,7 @@ test('missing Plex server access and restarts keep recaps available without borr
   await a.plex(2,{offer:false});
   assert.equal((await a(guidePath,await guideRequest(a))).sources.plex,'library');
   await restart();
-  assert.equal((await a(guidePath,await guideRequest(a))).sources.plex,'signin');
+  assert.equal((await a(guidePath,await guideRequest(a))).sources.plex,'library');
 });
 
 test('Plex can reconnect in place after restart without losing Silo access or changing identity',async t=>{
@@ -808,7 +810,7 @@ test('Plex can reconnect in place after restart without losing Silo access or ch
   await a.plex();
   await a(poll,await a.start(linkSilo));
   await restart();
-  await a(poll,await a.start(linkSilo));
+  upstream.plexDenied=true;
   const original=a.jar.get('rv');
   const guide=async()=>a(guidePath,await guideRequest(a));
   assert.deepEqual((await guide()).sources,{plex:'signin',silo:'library'});
@@ -824,6 +826,7 @@ test('Plex can reconnect in place after restart without losing Silo access or ch
   assert.equal((await a(me)).isAdmin,false);
   assert.deepEqual((await guide()).sources,{plex:'signin',silo:'library'});
   upstream.plex=2;
+  upstream.plexDenied=false;
   const valid=await a.start(path);
   await a(check,{},409);
   assert.deepEqual(await a(check,valid),{ok:true,reconnected:true});
