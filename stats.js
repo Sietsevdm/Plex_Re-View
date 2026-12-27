@@ -282,9 +282,11 @@ export function bandwidthByYear(stats) {
   stats = stats.filter(s => !s.lan);
   const years = new Map();
   for (const s of stats) {
-    const year = new Date(s.at * 1000).getFullYear();
-    const e = years.get(year) || { year, bytes: 0 };
-    e.bytes += Number(s.bytes) || 0;
+    const date = new Date(s.at * 1000), year = date.getFullYear();
+    const e = years.get(year) || { year, bytes: 0, months: Array(12).fill(0) };
+    const bytes = Number(s.bytes) || 0;
+    e.bytes += bytes;
+    e.months[date.getMonth()] += bytes;
     years.set(year, e);
   }
   const list = [...years.values()].sort((a, b) => b.year - a.year);

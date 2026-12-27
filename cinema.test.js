@@ -8,10 +8,16 @@ import {buildWrapped} from './stats.js';
 const script = readFileSync(new URL('./public/cinema.js', import.meta.url), 'utf8');
 
 // Exercise the real page router and renderer without an account or an external server.
-async function page(hash, response, profile={}, sample) {
+async function page(hash, response, profile={}, sample, onChart) {
   const events = {};
+  const records = {
+    set innerHTML(html) {
+      root.innerHTML = root.innerHTML.replace(/(<section class="server-records"[^>]*>)[\s\S]*?<\/section>/, (_, start) => start + html + '</section>');
+    },
+  };
   const root = {
-    querySelector: () => null, querySelectorAll: () => [],
+    querySelector: selector => selector==='.server-records' ? records : null,
+    querySelectorAll: selector => selector==='.chart' && onChart ? [onChart(root.innerHTML)] : [],
     addEventListener: (name, fn) => { events[name] = fn; },
     style: {setProperty() {}}, classList: {toggle() {}},
   };
@@ -19,7 +25,7 @@ async function page(hash, response, profile={}, sample) {
   window.parent = window;
   const user = {id:'1', name:'Viewer', server:'Cinema', years:[2026,2025], ...profile};
   runInNewContext(script, {
-    live: {connect: async () => user, load: async () => response},
+    live: {connect: async () => user, load: typeof response==='function' ? response : async () => response},
     document: {getElementById: () => root, addEventListener() {}},
     sample, window, location: {hash},
     matchMedia: () => ({matches:true}), cancelAnimationFrame() {},
@@ -28,6 +34,7 @@ async function page(hash, response, profile={}, sample) {
   await setImmediate();
   return {
     html: () => root.innerHTML,
+    changeYear: value => events.change({target:{matches:sel=>sel==='.year select',value:String(value)}}),
     click: (cmd, value) => events.click({target:{closest: () => ({dataset:{cmd,value}})}}),
   };
 }
@@ -54,7 +61,8 @@ test('main navigation pairs icons with labels and marks one current page for eac
     assert.deepEqual(links.map(link=>link[3]),labels);
     assert.deepEqual(links.filter(link=>link[2].includes('aria-current="page"')).map(link=>link[1]),[current]);
     assert.doesNotMatch(nav,/undefined/);
-    assert.equal(html().includes('aria-label="Year"'),current!=='data');
+    assert.match(html(),/aria-label="Year"/);
+    assert.equal(html().includes('<option value="" selected>All time</option>'),current==='data');
   }
 });
 
@@ -79,10 +87,168 @@ test('Data keeps all eight comparisons and four server records with dynamic valu
   assert.match(html(),/12 new shows and 93 new episodes/);
 });
 
+test('equal yearly totals highlight only the year in the readout', async () => {
+  const years = [2026,2025,2024].map(year=>({year,bytes:1e12}));
+  const {html} = await page('#data',{bandwidth:{bytes:3e12,years}});
+  const active = buttons(html(),'bar').filter(b=>b.includes('class="bar active"'));
+  assert.equal(active.length,1);
+  const readout = html().match(/class="readout"[^>]*>([^<]+)/)[1];
+  assert.ok(active[0].includes(`aria-label="${readout}"`));
+});
+
+test('selecting 2024 replaces the 2026 peak and restores the selection after previews', async () => {
+  const years = [{year:2026,bytes:105.4e12},{year:2025,bytes:92e12},{year:2024,bytes:61.84e12}];
+  const events = {}, readout = {};
+  let bars;
+  await page('#data',{bandwidth:{bytes:259.24e12,years}}, {}, null, html=>{
+    readout.textContent = html.match(/class="readout"[^>]*>([^<]+)/)[1];
+    bars = buttons(html,'bar').map(button=>{
+      const attrs = Object.fromEntries([...button.matchAll(/(aria-[a-z]+)="([^"]+)"/g)].map(([,k,v])=>[k,v]));
+      const classList = new Set(button.match(/class="([^"]+)"/)[1].split(' '));
+      classList.remove = classList.delete;
+      return {classList, closest(){return this}, getAttribute:k=>attrs[k], setAttribute:(k,v)=>{attrs[k]=String(v)}};
+    });
+    return {
+      nextElementSibling:readout,
+      querySelector:sel=>sel==='.bar.active'?bars.find(b=>b.classList.has('active')):null,
+      addEventListener:(name,fn)=>events[name]=fn,
+    };
+  });
+  const [selected,other,peak] = bars;
+  const check = bar=>{
+    assert.deepEqual(bars.filter(b=>b.classList.has('active')),[bar]);
+    assert.equal(readout.textContent,bar.getAttribute('aria-label'));
+  };
+  check(peak);
+  events.click({target:selected});
+  check(selected);
+  assert.equal(readout.textContent,'2024 · 61.84 TB');
+  assert.equal(selected.getAttribute('aria-pressed'),'true');
+  events.pointerover({target:other});
+  check(other);
+  events.pointerleave();
+  check(selected);
+  events.focusin({target:peak});
+  check(peak);
+  events.focusout();
+  check(selected);
+  events.click({target:other});
+  events.pointerleave();
+  check(other);
+  assert.equal(selected.getAttribute('aria-pressed'),'false');
+  events.click({target:other});
+  events.pointerleave();
+  check(peak);
+  assert.equal(other.getAttribute('aria-pressed'),'false');
+});
+
+test('Data switches the total, monthly chart, all eight fun facts and records together', async () => {
+  const sample = loadSample();
+  const {html,click,changeYear} = await page('#data',null,{},sample);
+  assert.match(html(),/55.15 <span>TB/);
+  assert.match(html(),/5,000<\/strong><p>plays all-time/);
+  assert.equal(buttons(html(),'data-year').length,5);
+  const facts = () => [...html().matchAll(/class="box record"><strong>([^<]+)/g)].slice(0,8).map(m=>m[1]);
+  const all = facts();
+  await click('bar','2024');
+  assert.match(html(),/<option value="2024" selected>2024/);
+  assert.match(html(),/Data streamed remotely by everyone in 2024/);
+  assert.match(html(),/11.4 <span>TB/);
+  assert.match(html(),/Monthly breakdown · 2024/);
+  assert.equal(buttons(html(),'bar').length,17);
+  assert.deepEqual(buttons(html(),'bar').filter(b=>b.includes('aria-pressed="true"')).map(buttonValue),['2024']);
+  assert.match(html(),/Fun facts · 2024/);
+  assert.deepEqual(facts(),['7,914,707','2,425','456','51.6','89','19','2,849','7,598']);
+  assert.match(html(),/Server records · 2024/);
+  assert.match(html(),/0<\/strong><p>plays recorded in 2024\. Data totals and play counts can start on different dates/);
+  assert.match(html(),/105<\/strong><p>new movies added in 2024/);
+  assert.doesNotMatch(html(),/Busiest|plays all-time|longest session|Oppenheimer/);
+  const annual = facts();
+  await click('unit','1');
+  assert.match(html(),/11,400 <span>GB/);
+  assert.deepEqual(facts(),annual);
+  await changeYear(2025);
+  assert.match(html(),/2,500<\/strong><p>plays in 2025/);
+  assert.match(html(),/Mad Max/);
+  assert.doesNotMatch(html(),/Fun facts · 2024|Oppenheimer/);
+  await click('data-year','');
+  assert.match(html(),/55,150 <span>GB/);
+  assert.doesNotMatch(html(),/Monthly breakdown/);
+  assert.deepEqual(facts(),all);
+  await click('data-year','2024');
+  assert.deepEqual(facts(),annual);
+  await click('bar','2024');
+  assert.deepEqual(facts(),all);
+  const direct = await page('#data/2024',null,{},sample);
+  assert.match(direct.html(),/11.4 <span>TB/);
+});
+
+test('Data explains remote viewing, changes of unit and what the records count', async () => {
+  const {html,click} = await page('#data/2025',null,{},loadSample());
+  assert.match(html(),/computer running Plex.*over the internet.*remote stream.*your own Wi-Fi/);
+  assert.match(html(),/Choose a year to update the whole page/);
+  assert.match(html(),/Taller bars mean more data/);
+  assert.match(html(),/same home network as the Plex server/);
+  assert.match(html(),/streams playing at once/);
+  assert.doesNotMatch(html(),/people watching at the same time|start on different dates/);
+  assert.match(html(),/same movie twice counts as two plays/);
+  for(const [unit,name] of ['megabytes','gigabyte','terabyte','petabyte'].entries()){
+    await click('unit',String(unit));
+    const total = html().match(/<strong aria-live="polite">([\d.,]+) <span>([A-Z]+)<\/span>/);
+    assert.ok(html().includes(name+' ('+total[2]+')'));
+    assert.ok(html().includes('Here’s what '+total[1]+' '+total[2]+' looks like'));
+    assert.match(html(),/Each comparison is an estimate/);
+  }
+});
+
+test('late server records and legacy all-time responses cannot overwrite a selected year', async () => {
+  const pending = new Map();
+  const years = [{year:2026,bytes:5e12},{year:2025,bytes:3e12},{year:2024,bytes:2e12}];
+  const {html,click,changeYear} = await page('#data',async (route,year)=>{
+    assert.equal(route,'data');
+    if(year===null) return {bandwidth:{bytes:10e12,years},records:{totalPlays:700}};
+    return new Promise(resolve=>pending.set(year,resolve));
+  });
+  const first = click('bar','2024');
+  assert.match(html(),/2 <span>TB/);
+  assert.match(html(),/Loading server records/);
+  assert.doesNotMatch(html(),/plays all-time/);
+  const second = changeYear(2025);
+  pending.get(2025)({year:2025,records:{totalPlays:321}});
+  await second;
+  pending.get(2024)({year:2024,records:{totalPlays:99}});
+  await first;
+  assert.match(html(),/321<\/strong><p>plays in 2025/);
+  assert.match(html(),/3 <span>TB/);
+  const legacy = changeYear(2026);
+  pending.get(2026)({records:{totalPlays:700}});
+  await legacy;
+  assert.match(html(),/Server records unavailable for 2026/);
+  assert.doesNotMatch(html(),/700<\/strong>/);
+  await changeYear('');
+  assert.match(html(),/700<\/strong><p>plays all-time/);
+});
+
+test('missing yearly bandwidth keeps the year selector and scoped records without lifetime facts', async () => {
+  const {html,changeYear} = await page('#data',async (route,year)=>({
+    year,bandwidth:{bytes:1e12,years:[{year:2026,bytes:1e12}]},records:{totalPlays:year?1:240},
+  }));
+  await changeYear(2025);
+  assert.match(html(),/No remote streaming data available for 2025/);
+  assert.match(html(),/1<\/strong><p>play in 2025/);
+  assert.doesNotMatch(html(),/Fun facts|bar active|plays all-time/);
+  await changeYear('');
+  assert.match(html(),/Fun facts/);
+});
+
 test('server records remain available without Plex bandwidth statistics', async () => {
-  const {html} = await page('#data', {bandwidth:null,records:{totalPlays:0}});
-  assert.doesNotMatch(html(), /Fun facts/);
-  assert.match(html(), /0<\/strong><p>plays all-time/);
+  const response={bandwidth:null,bandwidthError:'Add PLEX_TOKEN',records:{totalPlays:0}};
+  const {html} = await page('#data', response);
+  assert.doesNotMatch(html(), /Fun facts|start on different dates|PLEX_TOKEN/);
+  assert.match(html(), /Plex streaming totals are unavailable/);
+  assert.match(html(), /0<\/strong><p>plays recorded all-time/);
+  const admin = await page('#data',response,{isAdmin:true});
+  assert.match(admin.html(),/Add PLEX_TOKEN/);
 });
 
 test('production home and scrolling chapters use the viewer’s Plex artwork', async () => {
