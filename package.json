@@ -1,11 +1,12 @@
 {
-  "name": "plex-re-view",
+  "name": "re-view",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "demo": "node dev/demo.js"
+    "demo": "node dev/demo.js",
+    "demo:dual": "node dev/dual.js"
   }
 }

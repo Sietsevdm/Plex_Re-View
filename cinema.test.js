@@ -5,10 +5,11 @@ import {setImmediate} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {buildWrapped} from './stats.js';
 
-const script = readFileSync(new URL('./public/cinema.js', import.meta.url), 'utf8');
+const script = ['profiles','traffic','cinema']
+  .map(name => readFileSync(new URL('./public/'+name+'.js', import.meta.url), 'utf8')).join('\n');
 
 // Exercise the real page router and renderer without an account or an external server.
-async function page(hash, response, profile={}, sample, onChart) {
+async function page(hash, response, profile={}, sample, onChart, setLink) {
   const events = {};
   const records = {
     set innerHTML(html) {
@@ -25,7 +26,7 @@ async function page(hash, response, profile={}, sample, onChart) {
   window.parent = window;
   const user = {id:'1', name:'Viewer', server:'Cinema', years:[2026,2025], ...profile};
   runInNewContext(script, {
-    live: {connect: async () => user, load: typeof response==='function' ? response : async () => response},
+    live: {connect: async () => user, load: typeof response==='function' ? response : async () => response, setLink},
     document: {getElementById: () => root, addEventListener() {}},
     sample, window, location: {hash},
     matchMedia: () => ({matches:true}), cancelAnimationFrame() {},
@@ -35,6 +36,8 @@ async function page(hash, response, profile={}, sample, onChart) {
   return {
     html: () => root.innerHTML,
     changeYear: value => events.change({target:{matches:sel=>sel==='.year select',value:String(value)}}),
+    changeScope: value => events.change({target:{matches:sel=>sel==='.source-picker select',value}}),
+    choose: (pair,value) => events.change({target:{matches:sel=>sel==='[data-pair]',dataset:{pair},value}}),
     click: (cmd, value) => events.click({target:{closest: () => ({dataset:{cmd,value}})}}),
   };
 }
@@ -64,6 +67,122 @@ test('main navigation pairs icons with labels and marks one current page for eac
     assert.match(html(),/aria-label="Year"/);
     assert.equal(html().includes('<option value="" selected>All time</option>'),current==='data');
   }
+});
+
+test('multi-server home and empty recaps respond to the selected scope without exposing admin controls', async () => {
+  const calls=[];
+  const load=async (route,year,user,scope)=>{
+    calls.push([route,year,user,scope]);
+    return {...recap(2),plays:scope==='silo'?0:2,profiles:{plex:'Viewer',silo:'Viewer <2>'},
+      split:{plex:5400,silo:4200,plexPlays:1,siloPlays:1,duplicates:1}};
+  };
+  const {html,changeScope,click}=await page('#admin',load,{siloEnabled:true});
+  assert.deepEqual(calls,[['home',2026,'1','all']]);
+  assert.match(html(),/All servers/);
+  assert.match(html(),/Viewer &#60;2&#62;/);
+  assert.match(html(),/1 imported copy skipped/);
+  assert.doesNotMatch(html(),/Profile links|Manage links|data-cmd="admin"/);
+  await changeScope('silo');
+  assert.match(html(),/No plays<br>on Silo/);
+  await click('scope','all');
+  assert.deepEqual(calls.map(c=>c[3]),['all','silo','all']);
+  assert.match(html(),/Overall rank/);
+});
+
+test('admin profile selection requires both choices, displays linked hours and supports undo', async () => {
+  const key='silo:44:default';
+  const directory={
+    plex:[{id:'4',name:'Noor',username:'noor.1',seconds:7200,plays:3}],
+    silo:[{id:key,name:'Noor',username:'<noor.2>',seconds:3600,plays:1}],
+    links:{},viewers:[],
+  };
+  const calls=[];
+  const load=async route=>{assert.equal(route,'links');return directory};
+  const setLink=async (year,change)=>{
+    calls.push({year,...change});
+    return change.link?{...directory,links:{4:key},viewers:[{id:'4',seconds:10800,plays:4}]}:directory;
+  };
+  const {html,choose,click}=await page('#admin',load,{isAdmin:true,siloEnabled:true},null,null,setLink);
+  assert.match(html(),/Noor \(&#60;noor\.2&#62;\)/);
+  assert.match(html(),/data-cmd="pair" disabled/);
+  choose('plex','4');
+  await click('pair');
+  assert.equal(calls.length,0);
+  choose('silo',key);
+  assert.match(html(),/3 h<\/b> · 4 plays in 2026 before duplicate checks/);
+  await click('pair');
+  assert.match(html(),/3 h combined · #1 on the leaderboard/);
+  assert.match(html(),/Linked profiles · 1/);
+  await click('undo-link');
+  assert.match(html(),/Linked profiles · 0/);
+  assert.deepEqual(calls,[true,false].map(link=>({year:2026,plexId:'4',siloId:key,link})));
+});
+
+test('a concurrent link change prompts a reload instead of showing an unsaved pairing', async () => {
+  const directory={
+    plex:[{id:'4',name:'Noor',seconds:1200,plays:1}],
+    silo:[{id:'silo:23:a',name:'Noor',seconds:2400,plays:1}],
+    links:{},viewers:[],
+  };
+  const setLink=async ()=>{throw Object.assign(new Error('Profile links changed.'),{status:409})};
+  const {html,choose,click}=await page('#admin',directory,{isAdmin:true,siloEnabled:true},null,null,setLink);
+  choose('plex','4');
+  choose('silo','silo:23:a');
+  await click('pair');
+  assert.match(html(),/Profile links changed/);
+  assert.match(html(),/Reload profiles/);
+  assert.doesNotMatch(html(),/are now linked/);
+  await click('retry');
+  assert.match(html(),/Linked profiles · 0/);
+});
+
+test('a slow Silo response cannot replace a newer Plex selection', async () => {
+  const request = Promise.withResolvers();
+  const load=async (_,year,user,scope)=>scope==='silo'?request.promise:recap(2);
+  const {html,changeScope}=await page('',load,{siloEnabled:true});
+  const earlier=changeScope('silo');
+  await changeScope('plex');
+  request.resolve({...recap(2),warning:'Earlier request'});
+  await earlier;
+  assert.match(html(),/<option value="plex" selected>/);
+  assert.doesNotMatch(html(),/Earlier request/);
+});
+
+test('switching data years refreshes Silo transfer totals and the eight facts, with all-time retained on Plex', async () => {
+  const load=async (route,year,user,server)=>{
+    assert.equal(route,'data');
+    return {year,bandwidth:{bytes:1e12,years:[{year:2026,bytes:1e12}]},
+      silo:{year,bytes:year===2026?2e12:3e12},activity:{viewers:3,plays:20,seconds:36000,plex:3600,silo:32400},
+      warning:server==='all'?'Some <records> unavailable':null};
+  };
+  const {html,click,changeYear,changeScope}=await page('#data',load,{siloEnabled:true});
+  assert.match(html(),/Some &#60;records&#62; unavailable/);
+  assert.match(html(),/Explore Silo/);
+  assert.doesNotMatch(html(),/All time/);
+  await click('scope','silo');
+  assert.match(html(),/2 <span>TB/);
+  await changeYear(2025);
+  assert.match(html(),/3 <span>TB/);
+  assert.match(html(),/Fun facts · 2025/);
+  assert.equal(html().match(/class="box record"/g)?.length,8);
+  await changeScope('plex');
+  assert.match(html(),/All time/);
+  assert.match(html(),/No remote streaming data available for 2025/);
+});
+
+test('the multi-server leaderboard identifies the viewer and routes Silo IDs through the admin-only viewer page', async () => {
+  const id='silo:10:profile%20A';
+  const board={viewers:[{id:'1',name:'Viewer',plays:2,seconds:7200,split:{plex:3600,silo:3600}},
+    {id,name:'Mila',plays:1,seconds:3600,split:{plex:0,silo:3600}}]};
+  const {html}=await page('#leaderboard',board,{isAdmin:true,siloEnabled:true});
+  assert.match(html(),/Viewer \(you\)/);
+  assert.match(html(),/Linked profiles share one spot/);
+  assert.ok(html().includes('data-value="'+id+'"'));
+  const params=[];
+  const load=async (...args)=>{params.push(args);return recap(2)};
+  const profile=await page('#user/'+encodeURIComponent(id),load,{isAdmin:true,siloEnabled:true});
+  assert.deepEqual(params,[['user',2026,id,'all']]);
+  assert.match(profile.html(),/<option value="plex" disabled>/);
 });
 
 test('Data keeps all eight comparisons and four server records with dynamic values', async () => {

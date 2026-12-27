@@ -1,5 +1,5 @@
 // The same canvas is displayed in the preview and exported at story resolution.
-async function drawReviewCard({ canvas, d, persona, server, hero, poster, accent = '#ffb31a' }) {
+async function drawReviewCard({ canvas, d, persona, server, hero, poster, logo, rankLabel='Server rank', accent = '#ffb31a' }) {
   const display = '"RV Display", Impact, "Arial Narrow", sans-serif';
   const body = '"RV Inter", Inter, Arial, sans-serif';
   await Promise.allSettled([
@@ -68,28 +68,8 @@ async function drawReviewCard({ canvas, d, persona, server, hero, poster, accent
   fade.addColorStop(.95, paper);
   rect(0, 0, w, artHeight, fade);
 
-  // Circular replay mark with an inset play triangle.
-  ctx.save();
-  ctx.translate(pad + 33, 99);
-  ctx.strokeStyle = ctx.fillStyle = accent;
-  ctx.lineWidth = 7;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.arc(0, 0, 30, -Math.PI * .74, Math.PI * .99, false);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(-20, -35);
-  ctx.lineTo(-22, -19);
-  ctx.lineTo(-6, -18);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(-6, -11);
-  ctx.lineTo(12, 0);
-  ctx.lineTo(-6, 11);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-  line('Plex Re-View', pad + 87, 115, 32, 390, { weight: 700, tracking: -1 });
+  if (logo?.naturalWidth) ctx.drawImage(logo, pad, 64, 70, 70);
+  line('Re-View', pad + (logo?.naturalWidth ? 87 : 0), 115, 32, 390, { weight: 700, tracking: -1 });
   line(server, w - pad, 111, 24, 420, { align: 'right' });
 
   line('STARRING', pad, 338, 21, 500, label);
@@ -98,7 +78,7 @@ async function drawReviewCard({ canvas, d, persona, server, hero, poster, accent
 
   const metrics = [
     [hours(d.totalSeconds), 'Hours watched'], [number(d.plays), 'Plays'],
-    [number(d.streak), 'Day streak'], ['#' + d.server.rank, 'Server rank'],
+    [number(d.streak), 'Day streak'], ['#' + d.server.rank, rankLabel],
   ];
   metrics.forEach(([value, title], i) => {
     const x = 165 + i * 250;

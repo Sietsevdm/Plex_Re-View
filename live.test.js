@@ -17,9 +17,9 @@ function browser(reply) {
       removeItem: key => storage.delete(key),
     },
     setTimeout: fn => fn(),
-    fetch(path, { method }) {
-      calls.push(method + ' ' + path);
-      return reply(path);
+    fetch(path, options) {
+      calls.push(options.method + ' ' + path);
+      return reply(path, options);
     },
   });
   return { live, calls, storage, location };
@@ -33,7 +33,7 @@ test('Plex sign-in redirects home and waits for PIN confirmation before loading 
   const redirect = new URL(location.href);
   assert.equal(redirect.origin + redirect.pathname, 'https://app.plex.tv/auth');
   assert.deepEqual(Object.fromEntries(new URLSearchParams(redirect.hash.slice(2))), {
-    clientID: 'test', code: 'A+B', forwardUrl: 'https://review.example/', 'context[device][product]': 'Plex Re-View',
+    clientID: 'test', code: 'A+B', forwardUrl: 'https://review.example/', 'context[device][product]': 'Re-View',
   });
   assert.equal(storage.get('rvLogin'), '1');
   assert.deepEqual(await live.connect(), viewer);
@@ -57,6 +57,25 @@ test('permission errors retain the server status and message', async () => {
   await assert.rejects(live.connect(), { status: 403, message: 'Access denied' });
   assert.equal(storage.has('rvLogin'), false);
   await assert.rejects(live.load('admin', 2025), { status: 403, message: 'Access denied' });
+});
+
+test('server filters stay in the query, profile mutations use JSON and links always span both servers', async () => {
+  const change={plexId:'5',siloId:'silo:2:home',link:true};
+  const {live,calls}=browser((path,options)=>{
+    if(options.method==='POST'){
+      assert.equal(options.headers['Content-Type'],'application/json');
+      assert.deepEqual(JSON.parse(options.body),change);
+    }
+    return Response.json({ok:true});
+  });
+  await live.load('user',2026,change.siloId,'silo');
+  await live.load('data',null,undefined,'plex');
+  await live.load('links',2025,'5','all');
+  await live.setLink(2025,change);
+  assert.deepEqual(calls,[
+    'GET /api/wrapped?year=2026&server=silo&user=silo%3A2%3Ahome', 'GET /api/data?server=plex',
+    'GET /api/admin/links?year=2025', 'POST /api/admin/links?year=2025',
+  ]);
 });
 
 test('only the individual viewer route sends a user parameter', async () => {

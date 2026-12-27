@@ -11,7 +11,7 @@
   let pickerMode='map', openPeek=-1;
   const visited = new Map();
   function seenChapters(){
-    const key=state.user+'-'+state.year;
+    const key=state.user+'-'+state.year+(state.scope||'');
     if(!visited.has(key)) visited.set(key,new Set());
     return visited.get(key);
   }
@@ -20,7 +20,7 @@
     seen.delete(index);
     seen.add(index);
   }
-  let account = demo?.me, payload, requestId = 0;
+  let account = demo?.me, payload, servers, requestId = 0;
   const pages = {
     home:['My Re-View','home'], leaderboard:['Leaderboard','trophy'],
     data:['Data','chart'], admin:['Admin','settings'],
@@ -31,7 +31,10 @@
   const me = () => demo ? demo.years[state.year].stories[state.viewer].user : account;
   const admin = () => !!account?.isAdmin && state.viewer === account.id;
   const wrapped = () => demo ? demo.years[state.year].stories[state.user] : payload;
-  const serverName = () => esc(account.server);
+  const serverName = () => servers?servers.scopeName():esc(account.server);
+  const linking = () => servers && admin() && state.page==='admin' && state.adminTab==='links';
+  const hasSilo = () => servers && state.scope!=='plex';
+  const rankLabel = () => state.scope==='all'?'Overall rank':'Server rank';
   const localTime = demo ? {timeZone:'Europe/Amsterdam'} : {};
   const imageURL = path => path?.startsWith('/library/') ? '/api/img?src='+encodeURIComponent(path) : '';
   const mediaURL = (item,kind) => item?.artRef ? '/api/img?ref='+encodeURIComponent(item.artRef)+'&kind='+kind : imageURL(item?.[kind]);
@@ -52,6 +55,8 @@
   const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const times = Array.from({length:24},(_,i)=>String(i).padStart(2,'0')+':00');
   const iconPaths = {
+    link:'M10 13a5 5 0 0 0 7.54.54l3-3A5 5 0 0 0 13.46 3.46l-1.72 1.72M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.08 7.08l1.72-1.72',
+    layers:'m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5',
     map:'M3 4a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM17 20a2 2 0 1 1 4 0 2 2 0 1 1-4 0ZM7 4h9a4 4 0 0 1 0 8H8a4 4 0 0 0 0 8h9',
     more:'M5 12h.2M12 12h.2M19 12h.2',
     home:'M3 10 12 2l9 8v11h-6v-7H9v7H3Z',
@@ -82,7 +87,7 @@
     const fill = ['play','pause'].includes(id);
     return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${fill?'currentColor':'none'}" stroke="${fill?'none':'currentColor'}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85"><path d="${iconPaths[id]}"/></svg>`;
   }
-  const mark = `<svg viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linejoin="round" stroke-linecap="round"><path d="M7.5 8A14 14 0 1 1 4 18M7.5 1.9V9h7.1"/><path d="M14.8 12.6v11l9-5.5z" fill="currentColor" stroke-width="2.2"/></svg>`;
+  const mark = '<img src="/logo.svg?v=3" alt="">';
   const button = (cmd,label,symbol='',style='action',extra='') => `<button type="button" class="${style}" data-cmd="${cmd}" ${extra}>${symbol?icon(symbol):''}${label}</button>`;
   const round = (cmd,label,symbol,style='round',extra='') => button(cmd,'',symbol,style,`aria-label="${esc(label)}" ${extra}`);
   const brand = () => button('home',mark+'Re-View','','brand','aria-label="Re-View home"');
@@ -125,15 +130,15 @@
       return button(id,name,symbol,'',id===current?'aria-current="page"':'');
     }).join('');
     const data=state.page==='data';
-    const options=data?[null,...dataYears()]:account.years;
+    const options=data?(hasSilo()?dataYears():[null,...dataYears()]):account.years;
     const selected=data?state.dataYear:state.year;
     const year = `<label class="year">${icon('calendar')}<select aria-label="Year">${options.map(y=>`<option value="${y??''}"${y===selected?' selected':''}>${y??'All time'}</option>`).join('')}</select>${icon('down')}</label>`;
     return `<header class="mast">${brand()}<nav aria-label="Main">${nav}</nav>
-      <div class="row tools">${year}
+      <div class="row tools">${servers&&!linking()?servers.scopePicker():''}${year}
         <div class="account">
           ${button('account',avatar(me().name,me().thumb)+icon('down'),'','row',`aria-label="${esc(me().name)} account" aria-expanded="false"`)}
           <div class="popover" hidden><div class="identity"><b>${esc(me().name)}</b><small>${serverName()} · ${admin()?'Admin':'Viewer'}</small></div>
-          ${demo?button('profiles','Switch demo viewer','user',''):''}${button('logout','Sign out','logout','')}</div>
+          ${servers&&admin()?button('links','Profile links','link',''):''}${demo?button('profiles','Switch demo viewer','user',''):''}${button('logout','Sign out','logout','')}</div>
         </div>
       </div></header>`;
   }
@@ -143,7 +148,7 @@
       <small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></section>`:''}</div>
     <div class="cluster">${button('top','Back to top','up','textlink')}${button('logout','Sign out','logout','textlink')}</div></footer>`;
   function stats(list){
-    const compact = {'Hours watched':'Hours','Day streak':'Streak','Server rank':'Rank'};
+    const compact = {'Hours watched':'Hours','Day streak':'Streak','Server rank':'Rank','Overall rank':'Rank'};
     return `<div class="stats" style="--n:${list.length}">${list.map(([symbol,n,label])=>`<div class="stat">${icon(symbol)}<div><b data-number="${n}">${n}</b><small class="wide-label">${label}</small><small class="short-label">${compact[label]||label}</small></div></div>`).join('')}</div>`;
   }
   function bars(title,data,names,format=s=>hours(s)+' h',yearFilter=false){
@@ -232,12 +237,12 @@
       <div class="between"><b>#${i+1} ${tv?'TV show':'Movie'} · ${state.year}</b>${round('unpeek','Close quick view','close','peek-close')}</div>
       <h3>${esc(item.title)}</h3><span>${many(item.plays,tv?'episode':'play')} · ${bingeTime(item.seconds)}</span>
       <span class="jacket-line"><i style="width:${share}"></i></span>
-      <p>${share} of your ${tv?'TV':'movie'} watch time</p>
+      <p>${share} of your ${tv?'TV':'movie'} watch time</p>${servers?.splitLabels(item.split)||''}
       ${button('poster','View details','arrow','action minor',`data-value="${i}"`)}
     </aside>`);
     parent.querySelector('.quick').scrollIntoView({block:'nearest',behavior:'instant'});
   }
-  const headline = () => `<h1 class="display">Your year<br>on <span class="gold">Plex.</span></h1>`;
+  const headline = () => `<h1 class="display">Your year<br><span class="gold">${state.scope==='all'?'in streaming.':state.scope==='silo'?'on Silo.':'on Plex.'}</span></h1>`;
   // The static preview and older servers only have ranked lists and a single backdrop.
   function features(d){
     if(d.backdrops) return d.backdrops.map(item=>({plays:d[item.kind].top[0]?.plays,...item}));
@@ -323,13 +328,16 @@
     const spotlight = top ? `<button type="button" class="title-art" data-cmd="feature" data-value="${top.kind}" data-caption="${esc(top.title)}" aria-label="${esc(featureTitle(top))}" aria-live="${state.rotate?'off':'polite'}">${featureLabel(top)}</button>` : '';
     const controls = featureStrip(items);
     const photos = items.map(item=>`<div data-scene-art="${item.kind}" class="${item===top?'current':''}">${heroImage(item)}</div>`).join('');
-    const other = state.page==='user'?`<div class="return pad between">${button('admin','All users','back','textlink')}<b>Viewing ${who}’s Re-View</b></div>`:'';
+    const other = state.page==='user'?`<div class="return pad between">${button(servers?'overview':'admin','All users','back','textlink')}<b>Viewing ${who}’s Re-View</b></div>`:'';
     const latest = demo ? account.years.find(y=>demo.years[y].stories[state.user].plays) : account.years.find(y=>y!==d.year);
-    const intro = d.plays ? headline()+spotlight+introActions() : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):demo?button('profiles','Switch demo viewer','user','action primary'):''}`;
+    const empty = servers&&state.scope!=='all'
+      ? big('No plays<br>on '+serverName())+`<p>${who} has no activity here in ${d.year}.</p>${button('scope','Show all servers','layers','action primary','data-value="all"')}`
+      : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):demo?button('profiles','Switch demo viewer','user','action primary'):''}`;
+    const intro = d.plays ? headline()+spotlight+introActions() : empty;
     const hero = `<section class="hero pad${d.plays?'':' login'}"><div class="photo">${photos}</div><div class="shade"></div>
       <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}</div>${controls}</section>`;
     if(!d.plays) return other+hero;
-    const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,'Server rank']]);
+    const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]]);
     const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
     if(!d[state.media].top.length) state.media = d.shows.top.length?'shows':'movies';
     const shelf = !d[state.media].top.length ? '' : `<section class="shelf"><div class="between"><h2>Your top 5</h2>${Object.keys(choices).length>1?tabs('media',choices,state.media,'Top titles',true):''}</div>${topTitles(d)}</section>`;
@@ -337,7 +345,7 @@
     const p = d.previous, device = d.platforms[0], twin = d.twin, traits = personality(d);
     const compare = p ? metric('Watch time in '+p.year,hours(p.totalSeconds)+' h',many(p.plays,'play')+(p.samePeriod?' · 1 Jan – '+esc(p.until):''))+
       metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
-    return `${other}${hero}<div class="pad">${strip}${chapterShelf(d)}${shelf}
+    return `${other}${hero}<div class="pad">${strip}${servers?.sourceRow(d)||''}${chapterShelf(d)}${shelf}
       <section class="lower"><h2>Explore your year</h2><div class="chapterlist">
         ${chapter('chart','Viewing habits',many(d.activeDays,'active day'),`<div class="grid2">${bars('By hour',d.hours,times)}${bars('By month',d.months,months)}${compare}${metric('Time watched',(d.totalSeconds/86400).toFixed(1)+' days',many(d.plays,'play')+' · '+many(d.shows.count,'TV show'))}${metric('Favourite day',weekdays[peak(d.weekdays)],'Peak hour at '+times[peak(d.hours)]+', busiest month in '+months[peak(d.months)])}</div>`)}
         ${chapter('flame','Memorable days',hours(d.binge.seconds)+' h in one day',`<div class="grid2">${metric('Biggest binge',hours(d.binge.seconds)+' hours',day(d.binge.day)+' · '+esc(d.binge.top?.title))}${metric('Longest streak',many(d.streak,'day'),'Ending '+day(d.streakEnd))}${bookends(d)}</div>`)}
@@ -405,23 +413,27 @@
       content = shame?'<p class="note">How often the server converted video for a device. Ranked by percentage, with at least five plays.</p>':'';
       content += list(viewers,(v,i)=>{
         const mine = v.id===state.viewer;
+        if(servers&&!shame&&v.split) return servers.rankedViewer(v,i,mine,viewers[0].seconds);
         const sub = shame?fmt(v.transcodes)+' of '+many(v.plays,'play')+' transcoded':
           [v.topShow&&'Top show · '+v.topShow,v.topMovie&&'Top movie · '+v.topMovie].filter(Boolean).join('   /   ')||many(v.plays,'play');
         return `<li class="${mine?'current':''}">${rank(i)}${avatar(v.name,v.thumb)}${desc(v.name+(mine?' (you)':''),sub)}${labelValue(shame?pct(v.transcodes,v.plays):hours(v.seconds)+' h')}</li>`;
       },shame?'No viewers with at least five plays.':'No viewers this year.');
     }
-    return `<div class="route">${pageHead('Leaderboard',serverName()+' · '+state.year)}${tabs('board',boardTabs,state.board,'Ranking') }${content}</div>`;
+    const action=servers&&admin()?button('links','Profile links','link','action minor'):'';
+    const note=servers&&state.board==='viewers'?servers.scoreNote(board):'';
+    return `<div class="route">${pageHead('Leaderboard',serverName()+' · '+state.year,action)}${tabs('board',boardTabs,state.board,'Ranking') }${note}${content}</div>`;
   }
   function adminPage(a){
+    if(linking()) return servers.linksPage(a);
     const active = a.viewers.filter(v=>v.plays).length;
     return `<div class="route">
-      ${pageHead('Server overview',serverName()+' · Admin',button('refresh','Refresh data','refresh','action minor'))}
+      ${pageHead('Server overview',serverName()+' · Admin',button('refresh','Refresh data','refresh','action minor'))}${servers?.adminTabs()||''}
       <div class="refresh-status" role="status"></div>
       ${stats([['clock',hours(a.seconds),'Hours streamed'],['play',fmt(a.plays),'Plays'],['twin',active+'/'+a.totalUsers,'Active viewers'],['user',active?hours(a.seconds/active):'0','Hours per viewer']])}
       <h2>Watch time by month</h2>${bars('Hours streamed',a.months,months)}
       <h2>Devices</h2>${list(a.platforms,(t,i)=>`<li>${rank(i)}<span class="device">${icon('screen')}</span>${desc(t.title,many(t.plays,'play'))}${labelValue(hours(t.seconds)+' h')}</li>`)}
       <h2>All users</h2>${list(a.viewers,v=>`<li>${avatar(v.name,v.thumb)}${desc(v.name,v.plays?many(v.plays,'play'):'No plays')}${labelValue(hours(v.seconds)+' h')}${v.plays?button('viewer','View','play','action minor',`data-value="${esc(v.id)}" aria-label="View ${esc(v.name)}’s Re-View"`):''}</li>`)}
-      <p class="note">Tautulli history is cached for 10 minutes. ${demo?'Refresh reloads the sample data in this preview.':'Refresh to get the latest viewing activity.'}</p></div>`;
+      <p class="note">${servers?'Viewing':'Tautulli'} history is cached for 10 minutes. ${demo?'Refresh reloads the sample data in this preview.':'Refresh to get the latest viewing activity.'}</p></div>`;
   }
   const units = ['MB','GB','TB','PB'];
   const unitHelp = [
@@ -435,6 +447,7 @@
   const factNumber = v => Number(v).toLocaleString('en-GB',v>=100?{maximumFractionDigits:0}:{maximumSignificantDigits:3});
   const record = ([value,text]) => `<div class="box record"><strong>${value}</strong><p>${text}</p></div>`;
   function dataPage(source){
+    if(hasSilo()) return window.ReViewTraffic(source,{state,stats,pageHead,button,tabs,units,unitHelp,volume,fmt,hours,icon,bars,dataFacts,esc,months});
     const {bandwidth:b,bandwidthError}=source;
     const year=state.dataYear, n=factNumber;
     const years=[...(b?.years||[])].reverse();
@@ -449,7 +462,7 @@
         ${tabs('unit',units,state.unit,'Data unit')}</div>
         <p class="unit-help">${unitHelp[state.unit]}</p></div>`:
       `<p class="note">${esc(problem||empty)}</p>`;
-    let breakdown='', factsHtml='';
+    let breakdown='';
     if(b?.bytes && years.length){
       const max=Math.max(...years.map(y=>y.bytes));
       const comparison=year?'':list(years,y=>`<li class="year-row"><button data-cmd="data-year" data-value="${y.year}">
@@ -461,25 +474,27 @@
         ${bars('Choose a year to update the whole page',years.map(y=>y.bytes),years.map(y=>y.year),inUnits,true)}
         ${!year?comparison:period?.months?.length===12&&size?bars('Monthly breakdown · '+year,period.months,months,inUnits):''}`;
     }
-    if(size){
-      const floppies = size/1.44e6, songs = size/4e6;
-      const facts = [
-        [n(floppies),`floppy disks. Stacked up that's ${n(floppies*3.3e-6)} km of plastic.`],
-        [n(size/4.7e9),'DVDs. Your shelves are relieved this was streamed.'],
-        [n(size/25e9),'Blu-ray discs, if you prefer your nostalgia in HD.'],
-        [n(size*8/56000/31557600),'years to download it all over a 56k dial-up modem. Beeeeep-krrrrr.'],
-        [n(size/128e9),'phones with 128 GB, filled to the brim. "Storage almost full."'],
-        [n(songs*3.5/525600),`years of non-stop music, at about 4 MB per song (${n(songs)} songs).`],
-        [n(size/4e9),'full-HD movies at roughly 4 GB each. Popcorn not included.'],
-        [n(size/1.5e9),'months of a typical 1.5 GB-a-month phone plan. Your ISP sends its regards.']
-      ];
-      factsHtml=`<h2>Fun facts${year?' · '+year:''}</h2><p>Here’s what ${inUnits(size)} looks like in everyday terms. Each comparison is an estimate.</p>
-        <div class="grid4 space">${facts.map(record).join('')}</div>`;
-    }
     return `<div class="route data-page">${pageHead('Data streamed',serverName()+' · '+(year||'All time'))}
       <p class="data-intro">The <b>server</b> is the computer running Plex. When it sends video over the internet, that’s a <b>remote stream</b>. If a friend runs Plex, watching on your own Wi-Fi counts too.</p>
-      ${total}${breakdown}${factsHtml}
+      ${total}${breakdown}${dataFacts(size,year,inUnits)}
       <section class="server-records" aria-live="polite">${serverRecords(source)}</section></div>`;
+  }
+  function dataFacts(size,year,inUnits){
+    if(!size) return '';
+    const n=factNumber;
+    const floppies = size/1.44e6, songs = size/4e6;
+    const facts = [
+      [n(floppies),`floppy disks. Stacked up that's ${n(floppies*3.3e-6)} km of plastic.`],
+      [n(size/4.7e9),'DVDs. Your shelves are relieved this was streamed.'],
+      [n(size/25e9),'Blu-ray discs, if you prefer your nostalgia in HD.'],
+      [n(size*8/56000/31557600),'years to download it all over a 56k dial-up modem. Beeeeep-krrrrr.'],
+      [n(size/128e9),'phones with 128 GB, filled to the brim. "Storage almost full."'],
+      [n(songs*3.5/525600),`years of non-stop music, at about 4 MB per song (${n(songs)} songs).`],
+      [n(size/4e9),'full-HD movies at roughly 4 GB each. Popcorn not included.'],
+      [n(size/1.5e9),'months of a typical 1.5 GB-a-month phone plan. Your ISP sends its regards.']
+    ];
+    return `<h2>Fun facts${year?' · '+year:''}</h2><p>Here’s what ${inUnits(size)} looks like in everyday terms. Each comparison is an estimate.</p>
+      <div class="grid4 space">${facts.map(record).join('')}</div>`;
   }
   function serverRecords(source){
     const year=state.dataYear, n=factNumber;
@@ -504,7 +519,7 @@
       `<p class="note">Server records unavailable${year?' for '+year:''}.</p>`);
   }
   function signedOut(error=''){
-    return `<div class="mast signin"><div class="brand">${mark}Re-View</div></div><section class="hero pad login">${art('assets/dunes.jpg')}<div class="intro">${kicker('Your year on Plex')}${big('Plex<br><span class="gold">Re-View</span>')}
+    return `<div class="mast signin"><div class="brand">${mark}Re-View</div></div><section class="hero pad login">${art('assets/dunes.jpg')}<div class="intro">${kicker('Your year in streaming')}${big('Your<br><span class="gold">Re-View</span>')}
       <p>Relive your favourite shows, movie nights and “just one more” episodes.</p>
       ${button(demo?'profiles':'login','Sign in with Plex','play','action primary')}${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}</div></section>`;
   }
@@ -597,7 +612,7 @@
       return scene;
     }
     const days = d.elapsedDays;
-    add('Total watch time',number(hours(d.totalSeconds),'hours'),`That’s <b>${(d.totalSeconds/86400).toFixed(1)} days</b> of screen time across ${many(d.plays,'play')}.`,d.totalSeconds>=2700000?'At this point, Plex should be paying you.':'Your couch remembers every minute.');
+    add('Total watch time',number(hours(d.totalSeconds),'hours'),`That’s <b>${(d.totalSeconds/86400).toFixed(1)} days</b> of screen time across ${many(d.plays,'play')}.${servers?.splitLabels(d.split)||''}`,d.totalSeconds>=2700000?'At this point, you deserve a film credit.':'Your couch remembers every minute.');
     add('Your breakdown',number(d.activeDays,'days'),`You pressed play on ${d.activeDays} of ${days} days in ${d.year}.`,'',stats([['shows',fmt(d.shows.plays),'Episodes'],['list',fmt(d.shows.count),'Shows'],['movies',fmt(d.movies.plays),'Movies']]));
     const prev = d.previous;
     if(prev){
@@ -637,7 +652,7 @@
     const [main,...more] = personality(d);
     add('Viewer personality',big(main[1]),main[2],more.length?'Also a bit of '+more.map(t=>t[1]).join(' · '):'','',d.movies.top[3]);
     add(esc(d.user.name)+' · '+d.year,big('Your Re-View'),'','',
-      stats([['clock',hours(d.totalSeconds),'Hours'],['play',fmt(d.plays),'Plays'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,'Server rank']])+summary(d)+
+      stats([['clock',hours(d.totalSeconds),'Hours'],['play',fmt(d.plays),'Plays'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]])+summary(d)+
       `<div class="cluster">${button('card','Share card','share','action primary')}${button('leaderboard','Leaderboard','trophy')}</div>`);
     return entries;
   }
@@ -791,13 +806,13 @@
       try{await image.decode();return image}catch{return null}
     }
     try{
-      const [hero,poster] = await Promise.all([load(backdropURL(d)),load(posterURL(fav))]);
-      const opts = {canvas,d,persona:personality(d)[0][1],server:account.server,hero,poster,accent:theme.accent};
+      const [hero,poster,logo] = await Promise.all([load(backdropURL(d)),load(posterURL(fav)),load('/logo.svg?v=3')]);
+      const opts = {canvas,d,persona:personality(d)[0][1],server:servers?.scopeName()||account.server,rankLabel:rankLabel(),hero,poster,logo,accent:theme.accent};
       await drawReviewCard(opts);
       if(!canvas.isConnected) return;
       const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
       if(!canvas.isConnected||!blob) return;
-      cardFile = new File([blob],'plex-re-view-'+d.year+'.png',{type:'image/png'});
+      cardFile = new File([blob],'re-view-'+d.year+'.png',{type:'image/png'});
       const save = $('[data-cmd=download]');
       if(embedded){
         save.textContent='View image';
@@ -1010,7 +1025,8 @@
     else{
       const content = state.page==='admin'&&admin()?adminPage(demo?year.admin:payload):
         state.page==='leaderboard'?leaderboard(demo?year.board:payload):state.page==='data'?dataPage(demo?demo.data:payload):home(d);
-      body=header()+'<main>'+content+'</main>'+footer();
+      const warning=payload?.warning?`<p class="pad source-warning" role="status">${esc(payload.warning)}</p>`:'';
+      body=header()+'<main>'+warning+content+'</main>'+footer();
     }
     root.innerHTML=body;
     if(embedded) root.querySelectorAll('button,select,summary').forEach(el=>el.classList.add('cursor-interaction'));
@@ -1035,7 +1051,8 @@
   function showLogin(error=''){
     stopRotation();
     requestId++;
-    account=null;payload=null;cardFile=null;
+    account=null;payload=null;cardFile=null;servers=null;
+    root.classList.toggle('multi-server',false);
     visited.clear();missingLogos.clear();openPeek=-1;
     state={...defaults,page:'logout'};
     cancelAnimationFrame(raf);
@@ -1044,21 +1061,24 @@
   }
   function loadError(error){
     if(error.status===401) return showLogin('Your session expired. Sign in again to continue.');
+    const directory=linking();
     root.innerHTML=(account?header():'')+`<section class="loading" role="alert">
-      <h2>Couldn’t load your Re-View</h2><p>${esc(error.message)}</p>
-      ${button('retry','Try again','refresh','action primary')}</section>`;
+      <h2>${directory?'Profile links unavailable':'Couldn’t load your Re-View'}</h2><p>${esc(error.message)}</p>
+      ${button('retry',directory?'Reload profiles':'Try again','refresh','action primary')}
+      ${directory?button('overview','Server overview','settings','action minor'):''}</section>`;
   }
   async function selectDataYear(year,focus,reset=false){
     if(state.page!=='data'||(year!==null&&!dataYears().includes(year))) return;
+    if(hasSilo()&&year===null) return;
     state.dataYear=year;
     if(demo) return render({animate:false,focus,reset});
-    if(!payload) return loadPage(focus);
+    if(!payload||hasSilo()) return loadPage(focus);
     // The full bandwidth series is already available. Only records need a new request.
     const id=++requestId;
     payload={...payload,year,records:null,loadingRecords:true};
     render({animate:false,focus,reset});
     try{
-      const result=await live.load('data',year);
+      const result=await live.load('data',year,undefined,state.scope);
       if(id!==requestId) return;
       if((result.year??null)===year) payload.records=result.records;
     }catch(error){
@@ -1077,15 +1097,44 @@
     cancelAnimationFrame(raf);
     reveal.disconnect();
     payload=null;
-    const message=state.page==='data'?'Loading streaming data…':'Loading your '+state.year+' Re-View…';
+    if(state.page==='data'&&hasSilo()&&!state.dataYear) state.dataYear=state.year;
+    const message=state.page==='data'?'Loading streaming data…':linking()?'Loading profiles…':'Loading your '+state.year+' Re-View…';
     root.innerHTML=header()+'<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>'+message+'</p></section>';
     top();
     try{
-      const data=await live.load(state.page,state.page==='data'?state.dataYear:state.year,state.user);
+      const data=await live.load(linking()?'links':state.page,state.page==='data'?state.dataYear:state.year,state.user,state.scope);
       if(id!==requestId) return;
       payload=data;
       render({reset:true,focus});
     }catch(error){if(id===requestId) loadError(error)}
+  }
+  function changeScope(next){
+    if(!servers||linking()||!['all','plex','silo'].includes(next)||next===state.scope) return;
+    if(next==='plex'&&state.user.startsWith('silo:')) return;
+    state.scope=next;
+    state.breakdown=false;
+    return loadPage('.source-picker select');
+  }
+  async function changeLink(cmd,value,control){
+    if(!linking()||!payload) return;
+    const change=servers.pending(cmd,value,payload.links);
+    if(!change) return;
+    const id=++requestId;
+    const controls=root.querySelectorAll('.links-page button, .links-page select');
+    controls.forEach(el=>{el.disabled=true});
+    control.textContent='Saving…';
+    try{
+      const result=await live.setLink(state.year,change);
+      if(id!==requestId) return;
+      visited.clear();
+      payload=result;
+      state.scope='all';
+      servers.changed(change,cmd==='undo-link');
+      render({animate:false,reset:true,focus:cmd==='undo-link'?'[data-pair=plex]':'[data-cmd=undo-link]'});
+    }catch(error){
+      // Reload the directory on retry. Another admin may already have changed it.
+      if(id===requestId) loadError(error);
+    }
   }
   async function route(){
     const id=++requestId;
@@ -1097,11 +1146,20 @@
         if(!profile) return showLogin();
         account=profile;
         state={...defaults,year:account.years[0],viewer:account.id,user:account.id};
+        if(account.siloEnabled){
+          state.scope='all';
+          servers=window.ReViewProfiles({state,admin,button,tabs,avatar,icon,fmt,many,hours,esc,rank,labelValue,pageHead,list});
+          root.classList.toggle('multi-server',true);
+        }
       }catch(error){if(id===requestId) showLogin(error.message);return}
     }
-    const [page,idParam]=location.hash.slice(1).split('/');
-    const other=page==='user'&&admin()&&/^\d+$/.test(idParam);
+    const [page,param='']=location.hash.slice(1).split('/');
+    let idParam='';
+    try{idParam=decodeURIComponent(param)}catch{/* Invalid hash, return home. */}
+    const other=page==='user'&&admin()&&(/^\d+$/.test(idParam)||(servers&&/^silo:[^/]+$/.test(idParam)));
     const target=other?'user':Object.hasOwn(pages,page)&&(page!=='admin'||admin())?page:'home';
+    if(target==='admin') state.adminTab=servers&&idParam!=='overview'?'links':'overview';
+    if(other&&idParam.startsWith('silo:')&&state.scope==='plex') state.scope='all';
     Object.assign(state,{page:target,user:other?idParam:state.viewer,panel:'',scene:0,index:0,bingeIndex:0});
     paused=true;elapsed=0;
     return loadPage();
@@ -1203,6 +1261,12 @@
     }
   },true);
   root.addEventListener('change',e=>{
+    if(servers&&e.target.matches('.source-picker select')) return changeScope(e.target.value);
+    if(linking()&&e.target.matches('[data-pair]')){
+      const key=e.target.dataset.pair;
+      servers.select(key,e.target.value);
+      return render({animate:false,focus:`[data-pair="${key}"]`});
+    }
     if(!e.target.matches('.year select')) return;
     if(state.page==='data') return selectDataYear(Number(e.target.value)||null,'.year select');
     state.year=Number(e.target.value);
@@ -1257,6 +1321,27 @@
       menu.hidden=!menu.hidden;t.setAttribute('aria-expanded',String(!menu.hidden));return;
     }
     hideAccount();
+    if(servers){
+      if(cmd==='scope') return changeScope(value);
+      if(cmd==='toggle-split'){
+        state.breakdown=!state.breakdown;
+        $('.watch-detail').hidden=!state.breakdown;
+        t.setAttribute('aria-expanded',String(state.breakdown));
+        return;
+      }
+      if(admin()){
+        if(cmd==='links'||cmd==='overview'||cmd==='admin-tab'){
+          return go(cmd==='overview'||value==='overview'?'admin/overview':'admin');
+        }
+        if(cmd==='combined-board'||cmd==='combined-view'){
+          state.scope='all';
+          state.breakdown=cmd==='combined-view';
+          if(cmd==='combined-board') return go('leaderboard');
+          return go(value===state.viewer?'home':'user',value);
+        }
+        if(['pair','unpair','undo-link'].includes(cmd)) return changeLink(cmd,value,t);
+      }
+    }
     if(cmd==='motion'){
       setMotion(!motion);
       return remember();
@@ -1376,7 +1461,7 @@
       return;
     }
     if(cmd==='share'&&cardFile){
-      try{await navigator.share({files:[cardFile],title:'My Plex Re-View'})}
+      try{await navigator.share({files:[cardFile],title:'My Re-View'})}
       catch(err){if(err.name!=='AbortError'&&$('.status')) $('.status').textContent='Use Save image to share this card.'}
     }
   });

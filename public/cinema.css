@@ -87,7 +87,7 @@
     }
   }
   & .brand{gap:9px;font-size:clamp(20px,2.3cqw,29px);font-weight:760;letter-spacing:-.06em;white-space:nowrap;line-height:1;justify-self:start}
-  & .brand svg{color:var(--gold);width:1.4em;height:1.4em}
+  & .brand img{width:1.4em;height:1.4em;object-fit:contain;flex:none}
   & .mast .brand{font-size:clamp(20px,2.25cqw,25px);gap:7px;flex:none;text-shadow:inherit}
   & .mast nav{display:flex;align-items:stretch;gap:24px;height:100%}
   & .mast nav button{
