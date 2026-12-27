@@ -141,7 +141,7 @@ export function librarySessions() {
       const result = await readLibrary(grant.provider, get, row => seasonsFor(catalog, row), signal);
       if (denied.signal.aborted) return fail(401);
       if (result.partial && !result.rows.length) return fail();
-      return { ...result, id:grant.id, checkedAt:Date.now() };
+      return { ...result, id:grant.id };
     } catch (error) {
       if (error.issue) return { id:grant.id, issue:error.issue };
       return fail(error.code);
@@ -172,8 +172,13 @@ export function librarySessions() {
           return grant.cache.result;
         delete grant.cache;
         grant.pending = scan(grant, catalog).then(result => {
-          if (!result.issue && !result.partial && !grant.stop.signal.aborted)
+          // A failed refresh must not replace the last successful check or
+          // extend its age. This timestamp belongs to this session grant.
+          if (!result.issue && !result.partial && !grant.stop.signal.aborted) {
+            grant.checkedAt = Date.now();
             grant.cache = { result, catalog, until:Date.now() + 300000 };
+          }
+          result.checkedAt = grant.checkedAt;
           return result;
         }).finally(() => { delete grant.pending; });
         return grant.pending;

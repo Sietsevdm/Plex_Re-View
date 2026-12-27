@@ -29,6 +29,27 @@ test('builds a user year', () => {
   assert.deepEqual(w.server, { rank: 1, users: 2, seconds: 14500 });
 });
 
+test('the fingerprint uses local video start dates, watch seconds and known progress for this viewer and year', () => {
+  const movie = rows[2];
+  const play = (time, duration, percent_complete) => ({
+    ...movie, started:t('2025-03-'+time), play_duration:duration, percent_complete,
+  });
+  const history = [
+    play('01T18:00',3600,89.9),play('01T23:30',7200,90),
+    play('02T20:00',10799,'100'),play('03T21:00',600,null),
+    play('03T22:00',0,100),play('03T23:00',-30,100),
+    {...play('03T02:00',10800,95),media_type:'track'},
+    {...play('03T02:00',10800,95),user_id:2}, rows[3],
+  ];
+  assert.deepEqual(buildWrapped(history, 1, 2025).highlights.fingerprint,{
+    seconds:10800+10799+600,bingeSeconds:10800,lateSeconds:5400,
+    repeatFinishes:1,identifiedFinishes:2,titles:1,identifiedPlays:4,finishes:2,knownProgress:3,
+  });
+  assert.equal(buildWrapped(history, 1, 2024).highlights.fingerprint.repeatFinishes,0);
+  assert.equal(buildWrapped(history, 1, 2023).highlights.fingerprint,undefined);
+  assert.equal(buildWrapped(rows, 2, 2025).highlights.fingerprint,undefined);
+});
+
 test('empty year', () => {
   const w = buildWrapped(rows, '3', 2025);
   assert.equal(w.plays, 0);

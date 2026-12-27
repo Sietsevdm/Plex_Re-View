@@ -1,8 +1,9 @@
 // Loaded only by the self-hosted app. Authentication stays in the server's HTTP-only cookies.
 const live = (() => {
   let siloEnabled = false;
-  async function api(path, method = 'GET', data, signal) {
+  async function api(path, method = 'GET', data, signal, headers) {
     const options = { method, cache: 'no-store' };
+    if (headers) options.headers = headers;
     if (signal) options.signal = signal;
     if (data) {
       options.headers = { 'Content-Type': 'application/json' };
@@ -85,14 +86,14 @@ const live = (() => {
     }
   }
 
-  async function load(page, year, server) {
+  async function load(page, year, server, compareToken) {
     const params = new URLSearchParams();
     if (year != null) params.set('year', year);
     if (server) params.set('server', server);
     if (page === 'data') return api(params.size ? 'data?' + params : 'data');
     if (page === 'leaderboard' || page === 'admin') return api(`${page}?${params}`);
     if (page !== 'home') throw new Error('Unknown Re-View page.');
-    return api('wrapped?' + params);
+    return api('wrapped?' + params, 'GET', null, null, compareToken ? { 'X-Review-Compare': compareToken } : null);
   }
 
   return {
@@ -104,6 +105,8 @@ const live = (() => {
     linkSilo: (linkToken, signal) => api('link/silo/start', 'POST', { linkToken }, signal),
     unlink: linkToken => api('link/unlink', 'POST', { linkToken }),
     saveSettings: data => api('settings', 'POST', data),
+    health: (healthToken, refresh = false) => api('health', 'POST', {healthToken, refresh}),
+    genres: refs => api('genres', 'POST', {refs}),
     watchpath: (year, guideToken, refresh = false) => api('watchpath', 'POST', {year, guideToken, refresh}),
     pollSilo: (signal, flowId) => api('auth/silo/poll', 'POST', approval(flowId), signal),
     selectSilo: (profile, signal, flowId) => api('auth/silo/select', 'POST', { ...profile, ...approval(flowId) }, signal),

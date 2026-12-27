@@ -59,14 +59,15 @@ async function app(t, { history = rows, respond } = {}) {
     return new Response(null, { status: 404 });
   });
   await import('./server.js?test=' + encodeURIComponent(t.name));
-  async function get(url, user = 2, status = 200, method = 'GET') {
+  async function get(url, user = 2, status = 200, method = 'GET', body) {
     const value = user + '.' + (Date.now() + 60000);
     const cookie = user ? 'rv=' + value + '.' + createHmac('sha256', 'test-secret').update('rv' + value).digest('base64url') : '';
     const res = {
       writeHead(code, headers) { this.status = code; this.headers = new Headers(headers); },
       end(body) { this.body = body; },
     };
-    await handler({ method, url, headers: { cookie } }, res);
+    const req = body ? [Buffer.from(JSON.stringify(body))] : [];
+    await handler(Object.assign(req,{ method, url, headers: { cookie, ...(body && {'content-type':'application/json'}) } }), res);
     assert.equal(res.status, status, url);
     responses.set(url, res.headers);
     if (res.headers.get('content-type').includes('json')) {
@@ -81,6 +82,36 @@ async function app(t, { history = rows, respond } = {}) {
 
 const image = (ref, kind = 'thumb') => '/api/img?' + new URLSearchParams({ ref, kind });
 const recap = '/api/wrapped?year=2025';
+
+test('credits resolve only the signed-in viewer’s recap references and cache verified TMDB details', async t => {
+  let lookups=0;
+  const { get } = await app(t, {respond:url=>{
+    if(url.pathname==='/3/movie/438631'){
+      lookups++;
+      return Response.json({genres:[{name:'Adventure'},{name:'Drama'},null,{name:' '}]});
+    }
+  }});
+  const d=await get(recap);
+  const ref=d.movies.top.find(t=>t.title==='Dune').artRef;
+  const post=(refs,viewer=2,code=200)=>get('/api/genres',viewer,code,'POST',{refs});
+  await post([ref],null,401);
+  await post(['Dune'],2,400);
+  await post(Array(11).fill(ref),2,400);
+  assert.deepEqual(await post([ref],1),{genres:[[]]});
+  assert.equal(lookups,0);
+  assert.deepEqual(await post([ref]),{genres:[['Adventure','Drama']]});
+  await post([ref]);
+  assert.equal(lookups,1);
+});
+
+test('credits can use matching library metadata without TMDB and ignore recycled Plex keys', async () => {
+  const art=createArtwork({sign:s=>s,tautulliUrl:()=> 'data:application/json,' + encodeURIComponent(JSON.stringify({
+    response:{data:{rating_key:'7',title:'Arrival',year:2016,media_type:'movie',genres:['Mystery',{tag:'Drama'}]}},
+  }))});
+  const register=art.register('me'), item={type:'movie',title:'Arrival',year:2016,art:'/library/metadata/7/art'};
+  const refs=[register(item),register({...item,year:2026}),register({...item,title:'Other'}),register({...item,type:'tv'})];
+  assert.deepEqual(await art.genres('me',refs),[['Mystery','Drama'],[],[],[]]);
+});
 
 test('the app loads the atmosphere script before the chapter player', async t => {
   const { get, responses } = await app(t);

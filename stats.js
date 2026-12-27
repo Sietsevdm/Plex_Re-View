@@ -251,23 +251,59 @@ function namedMedia(row) {
 function highlights(sorted, poster) {
   const calendar = Array.from({length:12}, () => []);
   const totals = new Map(), returning = new Map(), recovered = [];
+  // Only movie and episode plays with a known, positive duration belong in
+  // the fingerprint. Keep the denominators so unknown progress stays unknown.
+  const fingerprint = {seconds:0, bingeSeconds:0, lateSeconds:0, repeatFinishes:0,
+    identifiedFinishes:0, titles:0, identifiedPlays:0, finishes:0, knownProgress:0};
+  const videoDays = new Map(), titles = new Set(), hours = new Set(), filmsToday = new Set();
+  let today, tripleBill = false, loop = false, encore = false;
   let nightSeconds = 0, directPlays = 0;
   for (const row of sorted) {
-    calendar[when(row).getMonth()].push(row);
-    nightSeconds += afterMidnight(row);
+    const date = when(row), late = afterMidnight(row), seconds = secs(row);
+    calendar[date.getMonth()].push(row);
+    nightSeconds += late;
     if (/^direct[ _-]?play$/i.test(row.transcode_decision)) directPlays++;
-    const item = namedMedia(row), percent = progress(row);
-    if (!item?.key || !Number.isFinite(percent)) continue;
-    const episode = item.kind === 'shows';
+    const episode = row.media_type === 'episode';
+    if ((!episode && row.media_type !== 'movie') || !Number.isFinite(seconds) || seconds <= 0) continue;
+    const day = dayKey(date), percent = progress(row);
+    if (day !== today) {
+      today = day;
+      filmsToday.clear();
+    }
+    videoDays.set(day,(videoDays.get(day)||0)+seconds);
+    hours.add(date.getHours());
+    fingerprint.seconds += seconds;
+    fingerprint.lateSeconds += late;
+    const item = namedMedia(row);
+    if (item?.key) {
+      titles.add(item.identity);
+      fingerprint.identifiedPlays++;
+    }
+    if (!Number.isFinite(percent)) continue;
+    fingerprint.knownProgress++;
+    if (percent >= 90) fingerprint.finishes++;
+    if (!item?.key) continue;
     const { parent_media_index: season, media_index: number } = row;
     if (episode && (season == null || number == null || !/^\d+$/.test(season) || !/^\d+$/.test(number))) continue;
     const code = episode ? `S${pad(Number(season))}E${pad(Number(number))}` : '';
     const key = JSON.stringify([item.identity, code]);
-    const record = totals.get(key) || { item, code, completions:0 };
+    const record = totals.get(key) || { item, code, completions:0, finishDays:0 };
     totals.set(key, record);
-    if (!episode && percent < 50) record.stopped ??= when(row).getTime();
+    if (!episode && percent < 50) record.stopped ??= date.getTime();
     if (percent < 90) continue;
-    if (record.stopped < when(row).getTime() && !record.recovered) {
+    fingerprint.identifiedFinishes++;
+    if (record.completions) fingerprint.repeatFinishes++;
+    if (record.lastDay !== day) {
+      record.lastDay = day;
+      record.finishDays++;
+      if (episode) loop ||= record.finishDays >= 3;
+      else {
+        filmsToday.add(item.identity);
+        tripleBill ||= filmsToday.size >= 3;
+        encore ||= !!record.recovered;
+      }
+    }
+    if (record.stopped < date.getTime() && !record.recovered) {
       recovered.push(item);
       record.recovered = true;
     }
@@ -278,10 +314,22 @@ function highlights(sorted, poster) {
       returning.set(item.identity, show);
     }
   }
+  fingerprint.titles = titles.size;
+  for (const seconds of videoDays.values()) {
+    if (seconds >= 3 * 3600) fingerprint.bingeSeconds += seconds;
+  }
   const comfort = [...returning.values()].sort((a,b) => b.repeats-a.repeats)[0];
   const card = item => ({title:item.title,...poster(item)});
+  // Locked names and conditions never travel with a recap or the client bundle.
+  const secrets = [];
+  if (tripleBill) secrets.push({id:6, name:'Triple Bill', rule:'Finish three different movies on the same day.'});
+  if (loop) secrets.push({id:7, name:'Déjà View', rule:'Finish the same episode on three different days.'});
+  if (encore) secrets.push({id:8, name:'Undead Encore', rule:'Stop a movie before halfway, come back to finish it, then finish it again on a later day.'});
+  if (hours.size === 24) secrets.push({id:9, name:'Around the Clock', rule:'Start a movie or episode in every hour of the day over the course of the year.'});
   return {
     nightSeconds, directPlays,
+    ...(fingerprint.seconds ? {fingerprint} : {}),
+    ...(secrets.length ? {secrets} : {}),
     calendar: calendar.map(rows => {
       const best = top(rows, namedMedia, 1)[0];
       return {

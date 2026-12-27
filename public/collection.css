@@ -7,6 +7,12 @@
   & .tone-1{--metal:#b893ff}
   & .tone-2{--metal:#ff8566}
   & .tone-3,& .tone-4{--metal:#74d7fa}
+  & .tone-6,& .tone-7,& .tone-8,& .tone-9{--metal:#6ee6cc}
+  & .secret-awards{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px}
+  & .secret-awards strong{margin-right:6px;color:var(--soft);font-size:13px;font-weight:550}
+  & .secret-award{display:flex;align-items:center;gap:8px;background:#131a1c;border:1px solid var(--line);border-radius:var(--round);padding:7px 12px;font-size:13px;font-weight:600}
+  & .secret-award:is(:hover,[aria-pressed=true]){color:var(--metal);border-color:var(--metal);background:#102729}
+  & .secret-award .medal{width:24px;margin:0}
   & .award{
     position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:22px 6px 18px;
     background:radial-gradient(ellipse at 50% 10%,color-mix(in srgb,var(--metal) 9%,transparent),transparent 90%),var(--tile);
@@ -34,6 +40,30 @@
   & .award-progress progress::-webkit-progress-value{background:var(--metal)}
   & .award-progress progress::-moz-progress-bar{background:var(--metal)}
   & .award-chapter{margin:0;padding:0;border:0}
+  & .fingerprint .display{font-size:clamp(34px,5cqw,76px)}
+  & .fingerprint-panel{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;
+    gap:clamp(14px,3cqw,48px);margin-top:20px;padding:clamp(16px,2.4cqw,36px);
+    border:1px solid var(--line);border-radius:var(--round);
+    background:radial-gradient(ellipse 42% 100% at 25% 50%,color-mix(in srgb,var(--gold) 9%,transparent),transparent),#111318eb
+  }
+  & .fingerprint figure{text-align:center}
+  & .fingerprint figcaption,& .fingerprint-key small{display:block;color:var(--soft);font-size:12px}
+  & .fingerprint .radar{width:min(100%,520px);height:auto;overflow:visible}
+  & .radar-grid{stroke:#ffffff42;fill:none;stroke-width:1}
+  & .radar-grid path{stroke-dasharray:3 4}
+  & .radar-grid polygon:first-child{stroke:#ffffff78}
+  & .radar-line{fill:none;stroke:var(--gold);stroke-width:3;stroke-linejoin:round;filter:drop-shadow(0 0 9px color-mix(in srgb,var(--gold) 42%,transparent))}
+  & .radar-line polygon{fill:var(--gold);fill-opacity:.22}
+  & .radar circle{fill:var(--gold);stroke:#fff8df;stroke-width:1.75}
+  & .radar text{text-anchor:middle;fill:var(--paper);font-size:16px;font-weight:550;letter-spacing:-.03em}
+  & .radar tspan{fill:var(--gold);font-size:19px;font-weight:750}
+  & .fingerprint-key dl>div{position:relative;padding:11px 65px 11px 0;border-bottom:1px solid var(--line)}
+  & .fingerprint-key dl>div:first-child{padding-top:0}
+  & .fingerprint-key dt{font-size:clamp(14px,1.3cqw,17px);font-weight:650;letter-spacing:-.02em}
+  & .fingerprint-key dd{font-size:clamp(12px,1cqw,14px);color:var(--soft)}
+  & .fingerprint-key dd b{position:absolute;right:0;top:50%;transform:translateY(-50%);color:var(--gold);font-size:clamp(17px,1.65cqw,22px);font-variant-numeric:tabular-nums}
+  & .fingerprint-key small{margin-top:13px}
   /* Keep the main subjects clear of the player controls. */
   & .chapter-art:is([data-motion=owl],[data-motion=phoenix],[data-motion=cat],[data-motion=lion]){
     width:min(93.75cqw,143svh,1480px);
@@ -100,6 +130,11 @@
 @keyframes rv-meet-other{0%{opacity:0;transform:translateX(22px)}65%{transform:translateX(-4px)}100%{opacity:1;transform:none}}
 @container cinema (max-width:890px){
   #rv-cinema{
+    & .fingerprint-panel{grid-template-columns:minmax(0,1fr);gap:17px}
+    & .fingerprint .radar{width:min(100%,385px)}
+    & .fingerprint-key dl>div{padding-block:7px}
+    & .fingerprint-key dl>div:first-child{padding-top:7px;border-top:1px solid var(--line)}
+    & .fingerprint-key small{text-align:center}
     & .awards{grid-template-columns:repeat(3,minmax(0,1fr))}
     & .award{padding:14px 4px;gap:6px}
     & .award-progress{width:27%}
@@ -133,6 +168,16 @@
 }
 @container cinema (max-width:670px){
   #rv-cinema{
+    & .fingerprint-panel{padding:14px 12px;margin-top:10px}
+    & .fingerprint-key dl>div{padding-right:0}
+    & .fingerprint-key dd b{top:8px;transform:none;font-size:15px}
+    & .scene .fingerprint .display{font-size:clamp(25px,7cqw,39px);margin:0}
+    & .scene .fingerprint-key dl>div{padding-block:5px}
+    & .scene .fingerprint-key dd{line-height:1.35}
+    & .scene .fingerprint-key dd b{top:6px}
+    & .scene .fingerprint .radar{width:min(100%,324px)}
+    & .secret-awards strong{width:100%}
+    & .secret-award{padding:6px 9px;gap:5px;font-size:12px}
     & .month-posters{grid-template-columns:repeat(4,1fr);gap:12px}
     & .month-tile .cover,& .month-tile.muted>span{aspect-ratio:4/5}
     & .reel-readout{margin-top:13px}

@@ -5,7 +5,7 @@ import {setImmediate} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {buildWrapped} from './stats.js';
 
-const script = ['profiles','traffic','settings','collection','watchpath','card','cinema']
+const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','cinema']
   .map(name => readFileSync(new URL('./public/'+name+'.js', import.meta.url), 'utf8')).join('\n');
 
 // Exercise the real page router and renderer without an account or an external server.
@@ -41,6 +41,7 @@ async function page(hash, response, profile={}, sample, onChart, capture) {
     html: () => root.innerHTML,
     changeYear: value => events.change({target:{matches:sel=>sel==='.year select',value:String(value)}}),
     changeScope: value => events.change({target:{matches:sel=>sel==='.source-picker select',value}}),
+    compareYear: (compare,value) => events.change({target:{matches:()=>false,dataset:{compare},value:String(value)}}),
     navigate: hash => {location.hash=hash;return events.hashchange()},
     click: (cmd, value, element={}) => events.click({target:{closest: () => ({dataset:{cmd,value},...element})}}),
     cardOption: (card,value)=>events.change({target:{matches:()=>false,dataset:{card},value:String(value),checked:value}}),
@@ -844,6 +845,64 @@ function recap(count) {
 const scenePhoto=html=>html.match(/<div class="photo"><img [^>]*>/)?.[0];
 const photoSource=html=>scenePhoto(html)?.match(/src="([^"]+)"/)?.[1];
 
+test('Then vs now selects any two years on the same account and keeps the original recap year',async()=>{
+  const calls=[];
+  const view=await page('#compare',async (route,year,scope,key)=>{
+    calls.push([route,year,scope,key]);
+    return {...recap(3),year};
+  },{years:[2026,2025,2024],siloEnabled:true,compareToken:'demo'});
+  assert.deepEqual(calls,[['home',2025,'all','demo'],['home',2026,'all','demo']]);
+  assert.doesNotMatch(view.html(),/<select aria-label="Year">/);
+  await view.compareYear('from',2024);
+  assert.match(view.html(),/data-compare="from"[^>]*>[^]*?<option value="2024" selected/);
+  await view.click('compare-swap');
+  await view.changeScope('silo');
+  assert.deepEqual(calls.slice(-2),[['home',2026,'silo','demo'],['home',2024,'silo','demo']]);
+  // Selecting the opposite year flips the pair and does not request the same year twice.
+  await view.compareYear('from',2024);
+  assert.match(view.html(),/data-compare="to"[^>]*><option value="2026" selected/);
+  await view.navigate('');
+  assert.deepEqual(calls.at(-1),['home',2026,'silo',undefined]);
+});
+
+test('closing credits include ranked titles, weighted genres and discovered badges, with replay and exit',async()=>{
+  const d=recap(4);
+  d.shows.top[0].genres=['Mystery','Mystery','<Drama>'];
+  d.movies.top[0].genres=['Action','<Drama>'];
+  d.highlights.secrets=[{id:6,name:'Surprise & delight',rule:'A discovery'}];
+  const {html,click}=await page('',d);
+  await click('credits');
+  assert.match(html(),/The closing credits/);
+  assert.match(html(),/Silo/);
+  assert.equal(buttons(html(),'roll-step').length,5);
+  await click('roll-next');
+  assert.match(html(),/Film &#38; Co/);
+  await click('roll-next');
+  assert.match(html(),/&#60;Drama&#62;<\/b><span>2.7 h/);
+  assert.match(html(),/Mystery<\/b><span>1.5 h/);
+  assert.doesNotMatch(html(),/<Drama>/);
+  await click('roll-next');
+  assert.match(html(),/Surprise &#38; delight/);
+  assert.doesNotMatch(html(),/Midnight Director/);
+  await click('roll-next');
+  assert.match(html(),/Thanks for watching/);
+  await click('roll-replay');
+  assert.match(html(),/TV shows/);
+  await click('back');
+  assert.match(html(),/class="feature-links"/);
+});
+
+test('a TV-only year skips the film credits and can return to the chapter picker',async()=>{
+  const {html,click}=await page('',recap(1));
+  await click('browse');
+  await click('credits');
+  assert.equal(buttons(html(),'roll-step').length,4);
+  await click('roll-next');
+  assert.match(html(),/No genre information/);
+  await click('back');
+  assert.match(html(),/path-steps/);
+});
+
 test('recap backgrounds alternate both top fives in chapter order across jumps and scrolling',async()=>{
   const rows=Array.from({length:12},(_,i)=>({
     user_id:1,started:new Date(2026,2,i+1,19).getTime()/1000,duration:7200-i*200,platform:'TV',
@@ -869,7 +928,7 @@ test('recap backgrounds alternate both top fives in chapter order across jumps a
   const scenes=html().split(/<section class="screen" data-scene="\d+">/).slice(1);
   assert.equal(photoSource(scenes[streak]),chosen);
   const generic=scenes.filter(scenePhoto);
-  assert.deepEqual(generic.map(photoSource),[0,1,2,3,4,5,6,7,8,9,0].map(src));
+  assert.deepEqual(generic.map(photoSource),[0,1,2,3,4,5,6,7,8,9,0,1].map(src));
   for(const entry of generic){
     const tag=scenePhoto(entry);
     assert.match(tag,/loading="lazy"/);

@@ -43,6 +43,10 @@ const files = new Map([
   ['/collection.js', 'text/javascript; charset=utf-8'],
   ['/settings.css', 'text/css; charset=utf-8'],
   ['/settings.js', 'text/javascript; charset=utf-8'],
+  ['/compare.css', 'text/css; charset=utf-8'],
+  ['/compare.js', 'text/javascript; charset=utf-8'],
+  ['/credits.css', 'text/css; charset=utf-8'],
+  ['/credits.js', 'text/javascript; charset=utf-8'],
   ['/watchpath.js', 'text/javascript; charset=utf-8'],
   ['/profiles.js', 'text/javascript; charset=utf-8'],
   ['/traffic.js', 'text/javascript; charset=utf-8'],
@@ -159,15 +163,15 @@ async function plex(path, opts = {}) {
 }
 
 const cache = new Map();
-function cached(key, ms, fn) {
+function cached(key, ms, fn, refresh = false) {
   const hit = cache.get(key);
-  if (hit && hit.until > Date.now()) return hit.p;
+  if (hit && hit.until > Date.now() && (!refresh || hit.pending)) return hit.p;
   const p = fn();
-  const entry = { until: Date.now() + ms, p };
+  const entry = { until: Date.now() + ms, p, pending:true };
   cache.set(key, entry);
   const drop = () => { if (cache.get(key) === entry) cache.delete(key); };
   if (key.startsWith('watchpath:')) setTimeout(drop, ms).unref();
-  p.catch(drop);
+  p.then(() => { entry.pending = false; }, drop);
   return p;
 }
 
@@ -629,6 +633,37 @@ async function checkPlex(req, res, url) {
   } finally { attempt.busy = false; }
 }
 
+// Health and the franchise shelf check the same identities and data. A
+// settings refresh also retries the public catalog and both history sources.
+const healthToken = (req, viewer, pair) => sign('health:' + linkToken(req, viewer, pair));
+async function progressFor(req, { viewer, self, pair, revision }, refresh, health = false) {
+  const plexId = viewer.provider === 'plex' ? viewer.id : pair?.[0] === self ? self : undefined;
+  const siloId = viewer.provider === 'silo' ? viewer.id : pair?.[1];
+  if (plexId && !await findUser(plexId)) throw httpErr(401, 'Please sign in again.');
+  const ids = [plexId, siloId].filter(Boolean);
+  const cookie = getCookie(req, 'rv', true);
+  const catalogRequest = watchpath.catalog(health && refresh);
+  const [catalog, access, history] = await Promise.all([
+    catalogRequest, catalogRequest.then(data => libraries.read(cookie, ids, data, refresh)),
+    lifetimeHistory({tautulli, silo, plexId, siloId, cached, details:health, refresh:health && refresh}),
+  ]);
+  if (!access.current() || revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+    throw httpErr(409, 'Your account link changed. Refresh your recap.');
+  const sources = {};
+  for (const id of ids) {
+    const source = id.startsWith('silo:') ? 'silo' : 'plex';
+    const entry = access.results.find(item => item.id === id);
+    const configured = watchpath.url && (source === 'plex' ? PLEX_URL : siloLogin);
+    const status = entry ? entry.issue || (entry.partial ? 'partial' : 'library')
+      : !configured ? 'history' : catalog?.unavailable ? 'catalog' : 'signin';
+    sources[source] = health ? {
+      link:source === viewer.provider ? 'signed-in' : 'linked', status,
+      checkedAt:entry?.checkedAt, ...history.sources[source],
+    } : status;
+  }
+  return { catalog, ids, history, libraries:access.libraries, sources };
+}
+
 // --- routes ---
 const routes = {
   'POST /api/link/silo/start': signInSilo,
@@ -667,6 +702,8 @@ const routes = {
       id: String(user.user_id),
       provider: viewer.provider,
       linked: !!pair,
+      healthToken: healthToken(req, viewer, pair),
+      compareToken: sign('compare:' + linkToken(req, viewer, pair)),
       ...(pair && watchpath.url && siloLogin && (viewer.provider === 'plex' || PLEX_URL) && { reconnectLibrary:true }),
       ...(reconnectPlex && { reconnectPlex:true }),
       ...((siloLogin || pair || reconnectPlex) && { linkToken: linkToken(req, viewer, pair) }),
@@ -685,6 +722,10 @@ const routes = {
   'GET /api/wrapped': async (req, res, url) => {
     const snapshot = pairingRevision;
     const { viewer, self, pair, pairs, revision, artworkOwner } = await identity(req);
+    // Both sides of a comparison must belong to the same session and link.
+    const comparing = req.headers['x-review-compare'];
+    if (comparing && comparing !== sign('compare:' + linkToken(req, viewer, pair)))
+      throw httpErr(409, 'Your sign-in or account link changed. Reload Re-View to compare years.');
     // A personal recap is never an admin operation. Old clients may still
     // supply a user parameter, but it can only refer to the current viewer.
     if (url.searchParams.getAll('user').some(id => id !== self)) throw httpErr(403, 'Recaps are private.');
@@ -693,7 +734,7 @@ const routes = {
     const scope = scopeOf(url);
     const [view, prior] = await Promise.all([
       dataset(year, scope, pairs),
-      dataset(year - 1, scope, pairs).catch(e => {
+      comparing ? null : dataset(year - 1, scope, pairs).catch(e => {
         if (scope === 'plex') throw e;
         return null;
       }),
@@ -726,10 +767,26 @@ const routes = {
       ...recap,
       ...(watchpath.url && { watchpath: { url:watchpath.url, loading:true },
         guideToken:sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),year])) }),
-      warning: view.warning || (prior?.warning || !prior ? 'Last year’s comparison is unavailable.' : undefined),
+      warning: view.warning || (!comparing && (prior?.warning || !prior) ? 'Last year’s comparison is unavailable.' : undefined),
       elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
       previous: last.plays ? { year: year - 1, samePeriod, until, totalSeconds: last.totalSeconds, plays: last.plays, topShow: last.shows.top[0]?.title, topMovie: last.movies.top[0]?.title } : null,
+    };
+  },
+
+  'POST /api/health': async (req, res, url) => {
+    const owner = await identity(req);
+    const { healthToken:expected, refresh = false } = await accountAction(req, url, ['healthToken','refresh']);
+    if (typeof refresh !== 'boolean') throw httpErr(400, 'Invalid refresh option.');
+    if (expected !== healthToken(req, owner.viewer, owner.pair))
+      throw httpErr(409, 'Your account changed. Please refresh.');
+    const { sources } = await progressFor(req, owner, refresh, true);
+    // Whitelist service states only. The shelf's personal rows, IDs, title
+    // references, server addresses and credentials never leave this route.
+    return {
+      plex:sources.plex || (owner.pair ? { link:'linked', status:'missing' } : { link:'unlinked' }),
+      silo:sources.silo || { link:siloLogin ? 'unlinked' : 'off' },
+      watchpath:watchpath.health(),
     };
   },
 
@@ -738,34 +795,17 @@ const routes = {
   // selection or provider URL from the browser.
   'POST /api/watchpath': async (req, res, url) => {
     if (!watchpath.url) throw httpErr(404, 'Watchpath is disabled.');
-    const { viewer, self, pair, revision, artworkOwner } = await identity(req);
+    const owner = await identity(req);
+    const { viewer, pair, artworkOwner } = owner;
     const {year,guideToken,refresh = false} = await accountAction(req, url, ['year','guideToken','refresh']);
     if (typeof refresh !== 'boolean') throw httpErr(400, 'Invalid refresh option.');
     if (!Number.isInteger(year) || guideToken !== sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),year])))
       throw httpErr(409, 'Your recap changed. Please refresh.');
-    const plexId = viewer.provider === 'plex' ? viewer.id : pair?.[0] === self ? self : undefined;
-    const siloId = viewer.provider === 'silo' ? viewer.id : pair?.[1];
-    if (plexId && !await findUser(plexId)) throw httpErr(401, 'Please sign in again.');
-    const ids = [plexId, siloId].filter(Boolean);
-    const cookie = getCookie(req, 'rv', true);
-    const catalogRequest = watchpath.catalog();
-    const [catalog, access, history] = await Promise.all([
-      catalogRequest, catalogRequest.then(data => libraries.read(cookie, ids, data, refresh)),
-      lifetimeHistory({tautulli, silo, plexId, siloId, cached}),
-    ]);
-    if (!access.current() || revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
-      throw httpErr(409, 'Your account link changed. Refresh your recap.');
-    const library = access.libraries;
+    const { catalog, ids, history, libraries:library, sources } = await progressFor(req, owner, refresh);
     const guide = watchpath.summary(catalog, history.rows, ids, year, artwork.register(artworkOwner), library, history.partial);
-    const sources = {};
-    for (const id of ids) {
-      const source = id.startsWith('silo:') ? 'silo' : 'plex';
-      const entry = access.results.find(item => item.id === id);
-      const configured = source === 'plex' ? PLEX_URL : siloLogin;
-      sources[source] = entry ? entry.issue || (entry.partial ? 'partial' : 'library') : configured ? 'signin' : 'history';
-    }
+    const complete = library.filter(l => !l.partial);
     return { ...(guide || { url:watchpath.url, year, unfinished:[], suggestions:[] }), sources,
-      provider:viewer.provider, checkedAt:library.length ? Math.min(...library.map(l => l.checkedAt)) : undefined };
+      provider:viewer.provider, checkedAt:complete.length ? Math.min(...complete.map(l => l.checkedAt)) : undefined };
   },
 
   'GET /api/leaderboard': async (req, res, url) => {
@@ -813,6 +853,18 @@ const routes = {
     artwork.clear();
     artworkWarnings.clear();
     return { ok: true };
+  },
+
+  'POST /api/genres': async (req, res, url) => {
+    const { viewer, revision, artworkOwner } = await identity(req);
+    const { refs } = await accountAction(req, url, ['refs']);
+    if (!Array.isArray(refs) || !refs.length || refs.length > 10 ||
+        refs.some(ref => typeof ref !== 'string' || !/^[\w-]{43}$/.test(ref)))
+      throw httpErr(400, 'Invalid credit titles.');
+    const genres = await artwork.genres(artworkOwner, refs);
+    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+      throw httpErr(409, 'Your account link changed. Refresh your recap.');
+    return { genres };
   },
 
   // Keep the images same-origin for share cards. Old clients can still request a Plex path.

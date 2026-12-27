@@ -32,6 +32,19 @@ const siloGB = [
 
 function tautulli(cmd, q) {
   if (cmd === 'get_users') return users;
+  if (cmd === 'get_metadata') {
+    const item = library.find(t => t.rating_key === q.get('rating_key'));
+    if (!item) return null;
+    const genres = [
+      'Science Fiction|Adventure', 'History|Drama', 'Science Fiction|Drama', 'Action|Science Fiction',
+      'Science Fiction|Drama', 'Family|Comedy', 'Science Fiction|Action', 'Action|Comedy', 'Comedy|Drama',
+      'Fantasy|Animation', 'Thriller|Drama', 'Action|Adventure', 'Thriller|Adventure', 'Drama|Action',
+      'Animation|Family', 'Crime|Drama', 'Action|Adventure', 'Mystery|Science Fiction', 'Science Fiction|Adventure',
+      'Thriller|Drama', 'Drama|Adventure', 'Drama|Comedy', 'Drama|History', 'Drama', 'Crime|Action',
+      'Crime|Drama', 'Comedy', 'Comedy|Drama', 'Mystery|Fantasy', 'Crime|Drama', 'Comedy', 'Mystery|Science Fiction',
+    ];
+    return { ...item, genres:genres[Number(item.rating_key) - 1]?.split('|') };
+  }
   if (cmd === 'get_server_friendly_name') return 'Couchflix';
   if (cmd === 'search') {
     const matches = library.filter(t => t.title === q.get('query'));
@@ -165,6 +178,17 @@ function handle(req, res) {
   }
   if (req.method !== 'GET') return missing();
   if (pathname.startsWith('/watchpath/')) return watchpathDemo(res, pathname);
+  if (pathname === '/identity') return json({MediaContainer:{machineIdentifier:'local-demo'}});
+  if (pathname === '/library/sections') return json({MediaContainer:{Directory:[{type:'movie',key:1}]}});
+  if (pathname === '/library/sections/1/all') {
+    const id = Number(req.headers['x-plex-token']?.match(/^demo-(\d+)$/)?.[1]);
+    if (!id) return missing();
+    const Metadata = library.filter(t=>!t.seasons).map(t=>({
+      title:t.title, ratingKey:t.rating_key,
+      viewCount:plex.filter(r=>r.user_id===id && r.rating_key===t.rating_key && r.percent_complete>=90).length,
+    }));
+    return json({ MediaContainer:{ Metadata, size:Metadata.length } });
+  }
   if (pathname === '/' || pathname === '/login') {
     const id = Number(q.get('user') || 1);
     if (!users.some(u => u.user_id === id)) return missing();
@@ -243,6 +267,7 @@ function start() {
     console.log(`Demo login: ${upstream}/ (Sietse, admin) or ${upstream}/?user=2 (Mila)`);
     console.log(`Try linking: ${app}/ in a fresh browser. Both demo logins use Alex. Sam has demo PIN 1234.`);
     console.log(`Instant Plex login as Alex: ${upstream}/?user=5`);
+    console.log(`Recap features with a mock Plex library: ${app}/demo-recap`);
   });
 }
 
@@ -261,11 +286,28 @@ if (process.argv[2] === '--app' && process.send) {
     if (url.pathname === '/live.js') {
       return res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }).end(localScript);
     }
+    // Exercise normal Plex sign-in against the local simulator, so Settings
+    // can show a completed library check alongside a history-only link.
+    if (url.pathname === '/demo-recap') return approvalPage(res,'Re-View',`<p>Loading your sample year…</p>
+      <script>
+        (async()=>{
+          const post = {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'};
+          const {code}=await (await fetch('/api/auth/pin',post)).json();
+          const approved=await fetch('/demo-plex?preview=1&code='+encodeURIComponent(code),post);
+          if(!approved.ok) throw new Error();
+          sessionStorage.setItem('rvLogin','1');
+          location.replace('/#extras');
+        })().catch(()=>document.querySelector('p').textContent='Reload to restart the local preview.');
+      </script>`);
     if (url.pathname !== '/demo-plex') return serve(req, res);
     const pin = [...pins.values()].find(p => p.code === url.searchParams.get('code'));
     if (!pin || pin.authToken) return res.writeHead(410).end('Start another demo sign-in in Re-View.');
     if (req.method === 'POST') {
       pin.authToken = opaque();
+      if (url.searchParams.get('preview') === '1') {
+        pin.viewer=users[0];
+        return res.writeHead(204).end();
+      }
       return res.writeHead(303, { Location: app + '/' }).end();
     }
     return approvalPage(res, 'Plex', '<p>Sign in as Alex with a fictional Plex account.</p><form method="post"><button>Approve</button></form>');
@@ -284,8 +326,14 @@ if (process.argv[2] === '--app' && process.send) {
         const token = options.headers['X-Plex-Token'];
         const pin = token && [...pins.values()].find(p => p.authToken === token);
         if (!pin) return new Response(null, { status: 401 });
+        const viewer=pin.viewer || alexPlex;
+        return Response.json({ id: viewer.user_id, username: viewer.username });
+      }
+      if (pathname === '/api/v2/resources') {
+        const pin = [...pins.values()].find(p => p.authToken && p.authToken === options.headers['X-Plex-Token']);
+        if (!pin) return new Response(null, { status: 401 });
         pins.delete(pin.id);
-        return Response.json({ id: alexPlex.user_id, username: alexPlex.username });
+        return Response.json([{clientIdentifier:'local-demo',accessToken:'demo-'+(pin.viewer||alexPlex).user_id}]);
       }
       const pin = pins.get(Number(/^\/api\/v2\/pins\/(\d+)$/.exec(pathname)?.[1]));
       return pin ? Response.json(pin) : new Response(null, { status: 404 });

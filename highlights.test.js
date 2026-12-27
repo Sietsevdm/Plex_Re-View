@@ -26,6 +26,8 @@ test('empty highlights contain no plays, posters or progress from another viewer
     rescued:{count:0,titles:[]}, nightSeconds:0, directPlays:0,
   });
   assert.equal(achievements(d),'');
+  assert.equal(fingerprint(d),'');
+  assert.deepEqual(Array.from(earned(d)),[]);
   assert.equal(chapters(d,{}).length,0);
 });
 
@@ -175,12 +177,98 @@ test('Direct Play requires an explicit playback method on every play', () => {
 const window = {};
 runInNewContext(readFileSync(new URL('./public/collection.js',import.meta.url),'utf8'),{window});
 const esc = s => String(s).replace(/[<>"'&]/g,c=>'&#'+c.charCodeAt(0)+';');
-const {achievements,chapters,posterYear} = window.ReViewCollection({
+const {achievements,chapters,posterYear,fingerprint,earned} = window.ReViewCollection({
   button:(cmd,text,_,type,attrs)=>'<button data-cmd="'+cmd+'" '+attrs+'>'+text+'</button>',
   cover:item=>'<span>'+esc(item.title)+'</span>',
   esc, icon:()=>'', kicker:String, big:String, number:String,
   hours:seconds=>String(seconds/hour), months:'January February March April May June July August September October November December'.split(' '),
   many:(n,t)=>n+' '+t+(n===1?'':'s'),fmt:String,pct:(n,t)=>Math.round(n*100/(t||1))+'%',
+});
+
+test('fingerprint uses one title per series but counts rewatches of individual numbered episodes', () => {
+  const d = recap([
+    episode(0,1),episode(0,2,{started:start+hour}),episode(0,1,{started:start+2*hour}),
+    episode(1,1,{parent_media_index:2,percent_complete:90}),episode(2,null),film(3,{percent_complete:89}),
+  ]);
+  assert.deepEqual(d.highlights.fingerprint,{
+    seconds:6*hour,bingeSeconds:3*hour,lateSeconds:0,repeatFinishes:1,identifiedFinishes:4,
+    titles:2,identifiedPlays:6,finishes:5,knownProgress:6,
+  });
+  const scene = chapters(d,{}).find(c=>c.label==='Your viewing fingerprint');
+  assert.equal(scene.detail,'50% bingeing');
+  for (const html of [scene.html,fingerprint(d)]) {
+    assert.match(html,/<svg class="radar"/);
+    assert.match(html,/at least 3 hours/);
+    assert.match(html,/midnight and 5 am/);
+    assert.match(html,/90% of the runtime/);
+    assert.deepEqual([...html.matchAll(/<dt>([^<]+)<\/dt>\s*<dd><b>([^<]+)<\/b>/g)].map(m=>m.slice(1)),[
+      ['Bingeing','50%'],['Late nights','0%'],['Rewatches','25%'],['Variety','33%'],['Completion','83%'],
+    ]);
+  }
+});
+
+test('missing progress and unidentified items never become false zeroes on the radar', () => {
+  const d = recap([film(0,{title:null,percent_complete:null})]);
+  const html = fingerprint(d);
+  assert.equal((html.match(/<b>—<\/b>/g)||[]).length,3);
+  assert.equal((html.match(/<circle /g)||[]).length,2);
+  assert.match(html,/No data/);
+  assert.doesNotMatch(html,/NaN|undefined|Infinity|<g class="radar-line"><polygon/);
+  const zero = fingerprint(recap([film(0,{percent_complete:0})]));
+  assert.match(zero,/<dt>Completion<\/dt>\s*<dd><b>0%/);
+  assert.match(zero,/<dt>Rewatches<\/dt>\s*<dd><b>—/);
+  assert.equal(fingerprint(recap([film(0,{duration:0})])),'');
+});
+
+test('fingerprint and secret awards follow the source filter, counting linked mirrors just once', () => {
+  const id = 'silo:2:home';
+  const a = film(0), b = film(0,{rating_key:12,title:'Second',started:start+hour});
+  const c = film(0,{rating_key:'silo:3',title:'Third',started:start+2*hour,user_id:id});
+  const byScope = scope => recap(combine([a,b],[{...a,user_id:id,rating_key:'silo:1'},c],
+    [{user_id:'1'}],[{user_id:id}],new Map([['1',id]]),scope).rows);
+  const both = byScope('all');
+  assert.equal(both.highlights.fingerprint.bingeSeconds,3*hour);
+  assert.equal(both.highlights.fingerprint.repeatFinishes,0);
+  assert.equal(both.highlights.fingerprint.titles,3);
+  assert.deepEqual(Array.from(earned(both)),['Double Agent','Triple Bill']);
+  for(const scope of ['plex','silo']){
+    const single = byScope(scope);
+    assert.equal(single.highlights.fingerprint.bingeSeconds,0);
+    assert.equal(single.highlights.secrets,undefined);
+    assert.doesNotMatch(achievements(single,6),/Triple Bill|three different movies|Secret achievements/);
+  }
+});
+
+test('only discovered secrets reach the viewer, award detail, chapter summary and credits', () => {
+  const plays = [
+    episode(0,1),episode(0,1,{started:start+hour}),episode(1,1),episode(2,1,{percent_complete:89}),
+    episode(2,1,{user_id:2}),episode(-1,1),film(3,{percent_complete:25}),film(4),film(4,{started:start+hour}),
+  ];
+  const before = recap(plays);
+  assert.equal(before.highlights.secrets,undefined);
+  assert.deepEqual(Array.from(earned(before)),[]);
+  assert.doesNotMatch(achievements(before,7),/Secret achievements/);
+  const after = recap([...plays,episode(5,1),film(6)].reverse());
+  assert.deepEqual(Array.from(earned(after)),['Déjà View','Undead Encore']);
+  const page = achievements(after,7);
+  assert.match(page,/data-value="7" aria-pressed="true"/);
+  assert.match(page,/Finish the same episode on three different days/);
+  assert.match(achievements(after,8,true),/finish it again on a later day/);
+  assert.match(chapters(after,{}).find(c=>c.label==='Achievements').description,/Déjà View · Undead Encore/);
+  assert.doesNotMatch(JSON.stringify(after)+page,/Triple Bill|Around the Clock/);
+  assert.doesNotMatch(readFileSync(new URL('./public/collection.js',import.meta.url),'utf8'),
+    /Triple Bill|Déjà View|Undead Encore|Around the Clock|three different movies|three different days/);
+});
+
+test('Around the Clock needs a valid start in all 24 local hours, independent of progress reports', () => {
+  const plays = Array.from({length:24},(_,i)=>film(0,{
+    started:new Date(2026,0,i+1,i).getTime()/1000,percent_complete:null,
+  }));
+  assert.deepEqual(Array.from(earned(recap(plays))),['Around the Clock']);
+  const last = plays.pop();
+  for(const patch of [{media_type:'track'},{duration:0},{user_id:3}]){
+    assert.equal(recap([...plays,{...last,...patch}]).highlights.secrets,undefined);
+  }
 });
 
 test('all six awards unlock exactly at their goals and show capped progress', () => {
@@ -230,7 +318,7 @@ test('illustrated repeat chapters keep separate episode counts and one poster pe
 test('chapters depend on actual viewing, with escaped title text and selectable month details', () => {
   const first = recap([film(40,{title:'<Film>'})]);
   const sparse = chapters(first,{});
-  assert.deepEqual(Array.from(sparse,c=>c.label),['Your year in posters','The Night Owl','Achievements']);
+  assert.deepEqual(Array.from(sparse,c=>c.label),['Your year in posters','The Night Owl','Your viewing fingerprint','Achievements']);
   const poster = posterYear(first.highlights.calendar,0);
   assert.match(poster,/February · 1 h/);
   assert.equal((poster.match(/class="month-tile muted"/g)||[]).length,11);
