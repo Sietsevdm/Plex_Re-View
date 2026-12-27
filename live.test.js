@@ -195,6 +195,16 @@ test('Silo linking and unlinking send no directory or account IDs, only a sessio
   assert.equal(storage.size,0);
 });
 
+test('recap and memories use the same session proof and server filter without tokens in URLs', async () => {
+  const {live,calls}=browser((path,options)=>{
+    assert.equal(options.headers['X-Review-Viewer'],'my-session');
+    return Response.json({});
+  });
+  await live.load('home',2026,'plex',undefined,'my-session');
+  await live.onThisDay('plex','my-session');
+  assert.deepEqual(calls,['GET /api/wrapped?year=2026&server=plex','GET /api/on-this-day?scope=plex']);
+});
+
 test('only the signed-in viewer can load a recap and server filters remain available', async () => {
   const { live, calls } = browser(() => Response.json({ ok: true }));
   assert.deepEqual(await live.load('home', 2026), { ok: true });

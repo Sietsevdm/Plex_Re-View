@@ -4,6 +4,8 @@ From the repository root, run `node dev/cinema/preview.js` and open [the preview
 
 ## Try the design
 
+- Choose **60s cut** to play highlights or **Play Re-View** for the full recap. Use the homepage arrows to compare backdrop framing and accent colours.
+- In **Chapter highlights**, try the three cast and crew tabs, select a country on the map, explore the marathon timeline or check your personality. **On this day** appears below the top five. These examples use a fictional local history and sample credits.
 - Switch between **Server** and **Graveyard** at the same level. Use **Motion** to compare each scene with the still artwork. Pausing playback also pauses the effects. In scrolling mode, only visible illustrations animate. If your device requests reduced motion, animations start turned off.
 - Compare [all five graveyard scenes](http://127.0.0.1:41827/#graveyard-preview). Choose a count to see the cemetery fill up. The recap uses the number of movie plays stopped before halfway, with an empty clearing at zero. Viewers who only watched TV skip the chapter.
 - Compare [all five transcode illustrations](http://127.0.0.1:41827/#transcode-preview). Choose a range to preview how the chapter looks when that share of 500 sample plays requires transcoding. The regular recap chooses the artwork automatically.
@@ -24,6 +26,8 @@ All data is fictional. `sample.js` contains a snapshot of the demo generator and
 Four generated panoramas cover the demo favourites. The [original desert image](../../public/assets/dunes.jpg) appears in the demo when Dune Part Two is in the spotlight. The [three additional backdrops](backdrops.md), [chapter illustrations](chapters.md) and alternate posters are generated samples. All titles in Bookends, Taste twin and Biggest binge have poster art. The binge posters show up to three distinct titles ranked by time watched on that day. The headline includes the entire day's viewing. Other titles use typographic covers when no art is available. The fonts are served locally with their licenses under [`public/assets/`](../../public/assets/).
 
 In the app, [one optional TMDB credential](../../README.md#artwork-for-everyone) enables TMDB posters and backdrops for all viewers. Each missing image falls back to Plex. If neither source has a backdrop, Re-View tries the title’s poster. The production container excludes this preview directory. The preview has no connection to TMDB, Plex or Tautulli.
+
+The offline credits use posters in place of headshots. The gallery shows the same sample credits with TMDB portraits. The interactive map uses [Natural Earth country boundaries](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.1/geojson/ne_110m_admin_0_countries.geojson). To rebuild it, download that GeoJSON file and run `node dev/cinema/countries.js ne_110m_admin_0_countries.geojson` from the repository root.
 
 ## The Year in Film
 

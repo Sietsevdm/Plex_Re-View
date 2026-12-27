@@ -167,6 +167,8 @@
       <span class="readout" aria-live="polite">${initial>=0?read(initial):selected?state.dataYear+' · No data':''}</span></div>`;
   }
   function personality(d){
+    const profile=d.highlights?.personality;
+    if(profile) return [[true,profile.name,profile.reason]];
     const list = [
       [peak(d.hours)<5,'The Night Owl','Your prime time begins when everyone else is asleep.'],
       [d.binge?.seconds>=28800,'The Binge Machine','“One more episode” sounds a lot like a plan for the whole evening.'],
@@ -186,7 +188,7 @@
     ];
     return `<dl class="summary-lines">${lines.filter(x=>x[1]).map(([label,v])=>`<div><dt>${label}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
   }
-  const introActions = () => `<div class="cluster">${button('play','Play Re-View','play','action primary')}${button('card','Share card','share')}</div>`;
+  const introActions = () => `<div class="cluster cuts">${button('play','Play Re-View','play','action primary','aria-label="Play Re-View · Full recap"')}${button('cut','60s cut','movies','action short-cut','aria-label="The Director’s Cut · 60-second highlights"')}${button('card','Share card','share')}</div>`;
   // Sample the rendered poster locally. Neutral or unavailable art keeps the gold accent.
   function posterAccent(img){
     const canvas=document.createElement('canvas');
@@ -310,6 +312,7 @@
     caption.dataset.caption=item.title;
     caption.setAttribute('aria-label',featureTitle(item));
     caption.innerHTML=featureLabel(item);
+    window.ReViewProjector?.refresh(root);
     scheduleRotation();
   }
   function setRotation(on){
@@ -347,7 +350,8 @@
     const links=`<div class="feature-links">
       ${account.years.length>1?shortcut('compare','Then vs now','Compare your viewing habits across two years.','chart'):''}
       ${d.plays?shortcut('credits','The closing credits','Roll the credits on your '+d.year+' favourites.','movies'):''}</div>`;
-    if(!d.plays) return hero+`<div class="pad">${account.years.length>1?links:''}${guide}</div>`;
+    const memories=`<div data-anniversary>${studio.anniversary(d.memories)}</div>`;
+    if(!d.plays) return hero+`<div class="pad">${memories}${account.years.length>1?links:''}${guide}</div>`;
     const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]]);
     const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
     if(!d[state.media].top.length) state.media = d.shows.top.length?'shows':'movies';
@@ -357,7 +361,7 @@
     const compare = p ? metric('Watch time in '+p.year,hours(p.totalSeconds)+' h',many(p.plays,'play')+(p.samePeriod?' · 1 Jan – '+esc(p.until):''))+
       metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
     return `${hero}<div class="pad">${strip}${servers?.sourceRow(d)||''}${chapterShelf(d)}${shelf}
-      ${links}
+      ${memories}${links}
       ${collection.fingerprint(d)}
       ${collection.achievements(d,state.award)}
       ${guide}
@@ -794,6 +798,8 @@
   ].map((item,tier)=>({...item,motion:'server',tier}));
   const number = (value,suffix='') => `<h1 class="display big"><span class="gold" data-number="${value}">${value}</span> ${suffix}</h1>`;
   const collection=window.ReViewCollection({button,cover,esc,icon,kicker,big,number,hours,months,many,fmt,pct});
+  const studio=window.ReViewStudio({esc,icon,button,tabs,kicker,big,many,cover,day});
+  if(demo) window.ReViewStudioSample?.(demo,studio);
   const credits=window.ReViewCredits({esc,icon,cover,hours,many,button,round,brand,kicker,backdropImage,earned:collection.earned});
   const compareYears=window.ReViewCompare({esc,icon,cover,fmt,button,
     backdrop:d=>backdropImage(d.backdrops?.[0]||d.backdrop||mostWatched(d))});
@@ -880,6 +886,7 @@
       entries.push({label:kind==='shows'?'Top show':'Top movie',cover:top[0],poster:true,html:spotlight(top[0],kind,0,true)});
       if(top.length>1) add('Top '+kind,big(kind==='shows'?'The usual suspects':'Now showing'),'','',titleList(top,kind),top[1]);
     }
+    entries.push(...studio.chapters(d,state));
     add('Daily rhythm',big(times[peak(d.hours)]),'Your peak hour. '+weekdays[peak(d.weekdays)]+' was your favourite day to watch.','',bars('Watch time by hour',d.hours,times));
     const m=peak(d.months);
     add('Busiest month',big(months[m]),hours(d.months[m])+' hours in a single month.','',bars('Watch time by month',d.months,months));
@@ -905,8 +912,11 @@
     entries.push(...extra.filter(x=>x.label==='Back from the Grave'),...extra.filter(x=>x.label!=='Back from the Grave'));
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
     if(d.twin) entries.push({label:'Taste twin',cover:sharedItem(d.twin,0),html:twinScene(d.twin)});
-    const [main,...more] = personality(d);
-    add('Viewer personality',big(main[1]),main[2],more.length?'Also a bit of '+more.map(t=>t[1]).join(' · '):'');
+    if(d.highlights?.personality) entries.push(studio.persona(d.highlights.personality,d.year));
+    else {
+      const [main,...more] = personality(d);
+      add('Viewer personality',big(main[1]),main[2],more.length?'Also a bit of '+more.map(t=>t[1]).join(' · '):'');
+    }
     add(esc(d.user.name)+' · '+d.year,big('Your Re-View'),'','',
       stats([['clock',hours(d.totalSeconds),'Hours'],['play',fmt(d.plays),'Plays'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]])+summary(d)+
       `<div class="cluster">${button('credits','Roll credits','movies','action primary')}${button('card','Share card','share')}${button('leaderboard','Leaderboard','trophy')}</div>`);
@@ -919,7 +929,7 @@
     const layout=illustration?' illustrated':s.poster?' withposter':'';
     const background=art?'':s.backdrop?
       photo(backdropImage(s.backdrop,live?'fetchpriority="high"':'loading="lazy"')):wash(s.cover);
-    return `${background}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
+    return `${background}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.content?s.content():s.html}</section>`;
   }
   const previewLabels={'Biggest binge':'Biggest binge','Transcode shame':'Transcode','The graveyard':'Graveyard'};
   const artPreviews = {
@@ -951,6 +961,7 @@
   }
   function playerScenes(d){
     const all=scenes(d);
+    if(state.cut) return studio.cut(all);
     return demo&&state.highlights?all.filter(s=>Object.hasOwn(previewLabels,s.label)):all;
   }
   function chapterInfo(d,s,i,n){
@@ -982,14 +993,18 @@
   function chapterShelf(d){
     const all=scenes(d);
     const choices=[d.shows.top.length?'Top show':'Top movie','Biggest binge','Transcode shame','The graveyard'];
-    const moments=choices.map(label=>all.findIndex(s=>s.label===label)).filter(i=>i>=0);
+    const featured=['The Director’s Chair','Around the World','The Midnight Marathon','Your viewing personality'];
+    const moments=[...featured,...choices].map(label=>all.findIndex(s=>s.label===label)).filter(i=>i>=0);
     return `<section class="moments"><div class="between"><h2>Chapter highlights</h2>
       ${button('browse','All '+all.length+' chapters'+icon('next'),'map','textlink')}</div>
       <div class="stills">${moments.map(i=>{
         const s=all[i], {detail,src,glyph}=chapterInfo(d,s,i,all.length);
-        const posters=s.label==='Biggest binge'?(d.binge.titles||[]).slice(0,3).map(posterURL).filter(Boolean):[];
+        const shots=s.label==='The Midnight Marathon'?d.highlights.marathon.titles:s.label==='Biggest binge'?d.binge.titles:null;
+        const posters=s.label==='The Director’s Chair'
+          ?(d.spotlight.directors?.length?d.spotlight.directors.slice(0,3).map(p=>p.profilePath||posterURL(p.items[0])):d.highlights.titles.slice(0,3).map(posterURL)).filter(Boolean)
+          :(shots||[]).slice(0,3).map(posterURL).filter(Boolean);
         const montage=posters.length>1;
-        const artwork=montage?posters.map(url=>`<span>${tileImage(url,glyph)}</span>`).join(''):
+        const artwork=s.preview?s.preview():montage?posters.map(url=>`<span>${tileImage(url,glyph)}</span>`).join(''):
           tileImage(wideURL(s.cover)||src||posters[0],glyph,posterURL(s.cover));
         const hue=s.label==='Transcode shame'?'#74b9ff':s.label==='The graveyard'?'#b9a2ff':s.label==='Biggest binge'?'#ffb654':'#6fd5c9';
         return `<button type="button" class="still" data-cmd="moment" data-value="${i}" style="--jacket:${hue}">
@@ -1023,18 +1038,18 @@
     state.scene=Math.max(0,Math.min(all.length-1,state.scene));
     const s=all[state.scene], last=state.scene===all.length-1;
     if(last||state.panel==='chapters') paused=true;
-    const top=`<div class="between">${brand()}<div class="row">${button('chapters',state.panel==='chapters'?'Resume':state.highlights?'All chapters':'Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>`;
+    const top=`<div class="between">${brand()}${state.cut?kicker('The Director’s Cut'):''}<div class="row">${button('chapters',state.highlights||state.cut?'All chapters':'Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>`;
     if(state.panel==='chapters') return chapterPicker(d,all);
-    if(!state.highlights) markVisited(state.scene);
+    if(!state.highlights) markVisited(state.cut?scenes(d).findIndex(scene=>scene.label===s.label):state.scene);
     const timeline = all.map((x,i)=>{
       const active=i===state.scene;
       const style=active?'active':i<state.scene?'visited':'';
       const attrs=`data-value="${i}"${active?' aria-current="step"':''}`;
       return state.highlights?button('goto',previewLabels[x.label],'',style,attrs):round('goto',x.label,'',style,attrs);
     }).join('');
-    return `<section class="screen">${top}${sceneFrame(s,true)}
+    return `<section class="screen playback">${top}${sceneFrame(s,true)}
       <div><div class="segments${state.highlights?' highlights':''}">${timeline}</div><div class="transport">
-        <span class="badge">${pad(state.scene+1)} / ${pad(all.length)}</span>
+        <span class="badge">${state.cut?'60s cut · <time data-left></time>':pad(state.scene+1)+' / '+pad(all.length)}</span>
         <div class="row">${round('prev','Previous chapter','prev','round',state.scene===0?'disabled':'')}
         ${last?round('play','Replay','refresh','round primary'):round('pause',paused?'Play':'Pause',paused?'play':'pause','round primary')}
         ${round('next','Next chapter','next','round',last?'disabled':'')}</div>
@@ -1135,6 +1150,38 @@
     setTimeout(()=>URL.revokeObjectURL(url),10000);
   }
   const duration = 8500;
+  async function loadSpotlight(d){
+    if(demo||!d.spotlight||d.spotlight.pending||d.spotlight.counts||d.spotlight.error) return;
+    const titles=d.highlights.titles.filter(t=>t.artRef).slice(0,20);
+    const id=requestId;
+    d.spotlight={pending:true};
+    try{
+      const {titles:rows}=await live.spotlight(titles.map(t=>t.artRef));
+      if(id!==requestId||payload!==d) return;
+      d.spotlight=studio.rank(titles,rows);
+    }catch(error){
+      if(id!==requestId||payload!==d) return;
+      if(error.status===401) return showLogin();
+      if(error.status===409){clearSession();return route()}
+      d.spotlight={error:true};
+    }
+    for(const node of root.querySelectorAll('[data-studio]')) node.outerHTML=studio.metadata(node.dataset.studio,d,state);
+  }
+  async function loadMemories(d){
+    const id=requestId;
+    try{
+      const data=await live.onThisDay(state.scope,account.healthToken);
+      if(id!==requestId||payload!==d) return;
+      d.memories=data;
+      const node=$('[data-anniversary]');
+      if(node) node.innerHTML=studio.anniversary(data);
+    }catch(error){
+      if(id!==requestId||payload!==d) return;
+      if(error.status===401) return showLogin();
+      if(error.status===409){clearSession();return route()}
+      // Memories are optional. A provider outage should never interrupt a recap.
+    }
+  }
 
   function rollStep(index,focus=''){
     const last=credits.count(wrapped())-1;
@@ -1168,18 +1215,25 @@
     const segment=$('.segments .active');
     if(!segment) return;
     const roll=state.panel==='credits'&&motion&&theme.animated&&!reduced.matches?$('.credit-roll'):null;
+    const countdown=state.panel==='story'&&state.cut?$('.playback [data-left]'):null;
+    const span=countdown?60000/(playerScenes(wrapped()).length-1):duration;
     let last = performance.now();
     const update = now => {
       if(!root.isConnected) return;
-      if(!document.hidden&&!paused) elapsed += Math.max(0,Math.min(100,now-last));
+      if(!document.hidden&&!paused) elapsed += Math.max(0,Math.min(countdown?1000:100,now-last));
       last=now;
-      segment.style.setProperty('--progress',pct(elapsed,duration));
+      segment.style.setProperty('--progress',pct(Math.min(elapsed,span),span));
+      if(countdown){
+        const remaining=Math.max(0,Math.ceil((60000-state.scene*span-elapsed)/1000));
+        const time=Math.floor(remaining/60)+':'+pad(remaining%60);
+        if(countdown.textContent!==time) countdown.textContent=time;
+      }
       // Fade just the picture and credits. Controls stay visible during scene changes.
       if(roll) roll.classList.toggle('roll-ending',!paused&&elapsed>=duration-500);
       if(!paused){
-        if(elapsed>=duration){
+        if(elapsed>=span){
           if(state.panel==='credits') rollStep(state.reel+1);
-          else jump(state.scene+1);
+          else jump(state.scene+1,countdown?elapsed-span:0);
         }
         else raf=requestAnimationFrame(update);
       }
@@ -1283,7 +1337,7 @@
     if(Number.isInteger(s.unit)&&units[s.unit]) state.unit=s.unit;
     if(typeof s.motion==='boolean') motion=s.motion&&!reduced.matches;
     pickerMode=s.picker==='list'?'list':'map';
-    if(Array.isArray(s.visited)) visited.set(state.viewer+'-'+state.year,new Set(s.visited.filter(i=>Number.isInteger(i)&&i>=0&&i<25)));
+    if(Array.isArray(s.visited)) visited.set(state.viewer+'-'+state.year,new Set(s.visited.filter(i=>Number.isInteger(i)&&i>=0&&i<64)));
     if(Object.hasOwn(artPreviews,s.start)&&Object.hasOwn(artPreviews,s.preview)&&Number.isInteger(s.frame)&&artPreviews[s.preview].levels[s.frame]){
       state.panel='workloads';state.preview=s.preview;state.index=s.frame;
     }
@@ -1291,6 +1345,8 @@
       state.panel='story';
       if(s.pickerOpen) state.panel='chapters';
       state.highlights=root.dataset.start==='chapter-preview'&&s.highlights===true;
+      state.cut=!state.highlights&&!s.pickerOpen&&s.cut===true;
+      state.role=s.role;state.country=s.country;state.person=s.person;state.playIndex=s.playIndex;
       state.scene=s.scene;
       if(Number.isInteger(s.bingeIndex)&&wrapped().binge?.titles?.[s.bingeIndex]) state.bingeIndex=s.bingeIndex;
     }
@@ -1327,7 +1383,8 @@
       const chapter=playerScenes(wrapped())[state.scene].label;
       modelContent.section=chapter;
       if(chapter==='Biggest binge') modelContent.title=wrapped().binge.titles?.[state.bingeIndex||0]?.title;
-      Object.assign(privateContent,{scene:state.scene,highlights:!!state.highlights,bingeIndex:state.bingeIndex||0});
+      Object.assign(privateContent,{scene:state.scene,highlights:!!state.highlights,bingeIndex:state.bingeIndex||0,
+        cut:!!state.cut,role:state.role,person:state.person,country:state.country,playIndex:state.playIndex});
     }
     lastSaved=JSON.stringify(privateContent);
     window.openai.setWidgetState({modelContent,privateContent}).catch(()=>{});
@@ -1369,6 +1426,8 @@
     if(embedded) root.querySelectorAll('button,select,summary').forEach(el=>el.classList.add('cursor-interaction'));
     syncMotion();
     scheduleRotation();
+    window.ReViewProjector?.mount(root);
+    if(!demo&&d?.spotlight&&['story','chapters','scroll'].includes(state.panel)) void loadSpotlight(d);
     bindCharts();
     if(state.panel==='scroll'){
       root.querySelectorAll('.scene').forEach(section=>reveal.observe(section));
@@ -1380,12 +1439,40 @@
     if(state.panel==='story'||state.panel==='credits') timeline();
     if(save) remember();
   }
-  function jump(index){
-    state.scene=index;state.panel='story';elapsed=0;
+  function jump(index,carry=0){
+    const blend=state.panel==='story'&&index!==state.scene&&motion&&theme.animated&&!reduced.matches;
+    const previous=blend?$('.playback > :is(.photo,.wash),.playback .chapter-art'):null;
+    // Illustrations are positioned inside the text layout. Keep their screen
+    // coordinates during the dissolve, even when the next scene has no art.
+    let artStyle;
+    if(previous?.classList.contains('chapter-art')){
+      const box=previous.getBoundingClientRect(),screen=$('.playback').getBoundingClientRect();
+      const {maskImage,maskComposite}=getComputedStyle(previous);
+      artStyle={width:box.width+'px',height:box.height+'px',top:(box.top-screen.top)+'px',
+        left:(box.left-screen.left)+'px',maskImage,maskComposite};
+    }
+    state.scene=index;state.panel='story';elapsed=carry;
     render({focus:':is([data-cmd=pause],[data-cmd=next],[data-cmd=credits]):not(:disabled)'});
+    const screen=blend&&$('.playback');
+    if(!screen) return;
+    screen.classList.add('projecting');
+    if(previous){
+      const dissolve=document.createElement('div');
+      dissolve.className='dissolve';
+      dissolve.setAttribute('aria-hidden','true');
+      if(artStyle){
+        previous.className='old-art';
+        previous.querySelector('canvas')?.remove();
+        Object.assign(previous.style,artStyle);
+      }else previous.className=previous.classList.contains('wash')?'old-wash':'old-photo';
+      dissolve.append(previous);
+      screen.append(dissolve);
+      dissolve.addEventListener('animationend',e=>{if(e.target===dissolve) dissolve.remove()});
+    }
   }
   // One response belongs to one route. Discard slower requests after switching years or users.
   function clearSession(){
+    window.ReViewProjector?.clear(root);
     clearDevice();
     stopRotation();
     requestId++;
@@ -1514,16 +1601,21 @@
     root.innerHTML=header()+'<section class="loading" role="status"><div class="brand">'+mark+'Re-View</div><p>'+message+'</p></section>';
     top();
     try{
-      const data=state.page==='compare'?await comparisonData():await live.load(state.page,state.page==='data'?state.dataYear:state.year,state.scope);
+      const data=state.page==='compare'?await comparisonData():await live.load(state.page,state.page==='data'?state.dataYear:state.year,state.scope,undefined,account.healthToken);
       if(id!==requestId) return;
       payload=data;
+      if(state.page==='home'){
+        if(account.tmdbEnabled&&data.highlights?.titles?.some(t=>t.artRef)&&live.spotlight) data.spotlight={};
+        if(live.onThisDay) void loadMemories(data);
+        state.role=state.country=state.person=state.playIndex=undefined;
+      }
       render({reset:true,focus});
       if(state.page==='home'&&location.hash==='#extras'&&!focus) $('.feature-links')?.scrollIntoView({block:'start'});
       if(data.guideToken) void loadGuide();
     }catch(error){
       if(id!==requestId) return;
-      // On retry, read the new session before requesting another pair.
-      if(state.page==='compare'&&error.status===409) clearSession();
+      // On retry, re-read the session before requesting any more personal data.
+      if((state.page==='compare'||state.page==='home')&&error.status===409) clearSession();
       return loadError(error);
     }
     if(offerLink&&id===requestId) offerAccountLink();
@@ -1585,7 +1677,7 @@
     const target=page==='compare'||Object.hasOwn(pages,page)&&(page!=='admin'||admin())?page:'home';
     if(state.scope==='plex'&&['home','compare'].includes(target)&&state.viewer.startsWith('silo:')) state.scope='all';
     if(target==='compare'&&state.page!=='compare') resetComparison();
-    Object.assign(state,{page:target,panel:'',scene:0,index:0,bingeIndex:0});
+    Object.assign(state,{page:target,panel:'',scene:0,index:0,bingeIndex:0,cut:false});
     paused=true;elapsed=0;
     return loadPage('',offerLink&&!linked&&!linkError&&!unlinked);
   }
@@ -1598,7 +1690,7 @@
     }
     paused=true;elapsed=0;
     if(page==='compare') resetComparison();
-    Object.assign(state,{page,panel:'',scene:0,index:0,feature:'',highlights:false,bingeIndex:0});
+    Object.assign(state,{page,panel:'',scene:0,index:0,feature:'',highlights:false,cut:false,bingeIndex:0});
     render({reset:true});
   }
   let returnTo='', beforePanel='', scrollBefore=0, homeFocus='', chapterScroll=0;
@@ -1608,7 +1700,7 @@
       expanded=[...root.querySelectorAll('details')].map(e=>e.open);
       scrollBefore=window.scrollY;
       const {cmd,value}=opener?.dataset||{};
-      homeFocus=cmd==='moment'?`[data-cmd=moment][data-value="${value}"]`:cmd==='browse'?'[data-cmd=browse]':'[data-cmd=play]';
+      homeFocus=cmd==='moment'?`[data-cmd=moment][data-value="${value}"]`:cmd==='browse'?'[data-cmd=browse]':cmd==='cut'?'[data-cmd=cut]':'[data-cmd=play]';
     }
     beforePanel=state.panel;
     if(['scroll','chapters'].includes(beforePanel)) chapterScroll=window.scrollY;
@@ -1621,7 +1713,7 @@
     const from = state.panel;
     state.panel=['card','credits'].includes(from)&&['story','scroll','chapters'].includes(beforePanel)?beforePanel:'';
     if(from==='credits') elapsed=0;
-    if(!state.panel){state.highlights=false;state.bingeIndex=0}
+    if(!state.panel){state.highlights=state.cut=false;state.bingeIndex=0}
     const target=from==='poster'&&returnTo!=='feature'?`[data-cmd=poster][data-value="${state.index}"]`:
       (['story','chapters','scroll'].includes(from)?homeFocus:returnTo?`[data-cmd="${returnTo}"]`:'');
     beforePanel='';
@@ -1639,7 +1731,13 @@
     state.index=(state.index+delta+count)%count;
     render({focus:delta>0?'[data-cmd=posternext]':'[data-cmd=posterprev]'});
   }
-  document.addEventListener('visibilitychange',scheduleRotation);
+  document.addEventListener('visibilitychange',()=>{
+    scheduleRotation();
+    if(state.panel==='story'||state.panel==='credits'){
+      if(document.hidden) cancelAnimationFrame(raf);
+      else timeline();
+    }
+  });
   function setMotion(on){
     motion=on;
     const control=$('[data-cmd=motion]');
@@ -1654,6 +1752,7 @@
   });
   root.addEventListener('load',e=>{
     const img=e.target;
+    if(img.matches?.('.photo img,.roll-backdrop img,.wash img,.chapter-art img')) window.ReViewProjector?.refresh(root);
     if(img.matches?.('.title-logo')) img.classList.add('ready');
     if(img.matches?.('.jacket .cover img')){
       try{posterAccent(img)}catch{/* Colour sampling may be blocked by browser privacy settings. */}
@@ -1661,6 +1760,7 @@
   },true);
   root.addEventListener('error',e=>{
     const img=e.target;
+    if(img.matches?.('.portrait img')){img.remove();return}
     if(!img.matches?.('.photo img,.roll-backdrop img,.avatar img,.wash img,.cover img,.chapter-art img,.title-logo,.still-art img,.step-art img')) return;
     if(img.matches('.title-logo')) missingLogos.add(img.getAttribute('src'));
     const illustration=img.closest('.chapter-art');
@@ -1678,6 +1778,7 @@
     }
     const layer=img.closest('[data-scene-art]');
     img.remove();
+    window.ReViewProjector?.refresh(root);
     // No backdrop or poster for this title. Keep the other title on screen.
     const reel=$('.reel');
     if(layer && reel){
@@ -1687,7 +1788,15 @@
       if(other) selectFeature(other.parentElement.dataset.sceneArt);
     }
   },true);
+  function chooseCountry(node,code){
+    if(state.panel==='story'&&!paused) togglePlay();
+    state.country=code;
+    node.closest('[data-studio]').outerHTML=studio.metadata('world',wrapped(),state);
+    $('[data-origin]')?.focus({preventScroll:true});
+    remember();
+  }
   root.addEventListener('change',e=>{
+    if(e.target.matches('[data-origin]')) return chooseCountry(e.target,e.target.value);
     if(e.target.dataset?.compare) return changeComparison(e.target.dataset.compare,Number(e.target.value));
     if(e.target.matches('.viewer-settings input')){
       window.updateReviewSettings(e.target.form);
@@ -1755,9 +1864,33 @@
     if(pin) return authorizeProfile(pin);
   });
   root.addEventListener('click',async e=>{
+    const country=e.target.closest('[data-country]');
+    if(country?.dataset?.country) return chooseCountry(country,country.dataset.country);
     const t=e.target.closest('button');
     if(!t||t.disabled) return;
     const {cmd,value}=t.dataset;
+    if(cmd==='retry-spotlight'){
+      const d=wrapped();
+      if(d.spotlight?.pending) return;
+      if(state.panel==='story'&&!paused) togglePlay();
+      d.spotlight={};
+      const section=t.closest('[data-studio]');
+      section.outerHTML=studio.metadata(section.dataset.studio,d,state);
+      return loadSpotlight(d);
+    }
+    if(cmd==='role'||cmd==='person'||cmd==='marathon'){
+      if(state.panel==='story'&&!paused) togglePlay();
+      if(cmd==='marathon'){
+        state.playIndex=Number(value);
+        t.closest('.marathon').outerHTML=studio.timeline(wrapped().highlights.marathon,state);
+      }else{
+        if(cmd==='role'){state.role=value;state.person=null}
+        else state.person=Number(value);
+        t.closest('[data-studio]').outerHTML=studio.metadata('chair',wrapped(),state);
+      }
+      $(`[data-cmd="${cmd}"][data-value="${value}"]`)?.focus({preventScroll:true});
+      return remember();
+    }
     if(cmd==='refresh-guide') return loadGuide(true);
     if(cmd==='refresh-health') return checkHealth(true);
     if(cmd==='compare-swap') return changeComparison();
@@ -1794,7 +1927,7 @@
       return;
     }
     if(cmd==='moment'||cmd==='browse'){
-      paused=true;elapsed=0;state.highlights=false;state.bingeIndex=0;
+      paused=true;elapsed=0;state.highlights=state.cut=false;state.bingeIndex=0;
       state.scene=cmd==='moment'?Number(value):([...seenChapters()].at(-1)??0);
       return openPanel(cmd==='moment'?'story':'chapters',t);
     }
@@ -1919,7 +2052,8 @@
     if(cmd==='poster'){state.index=Number(value);return openPanel('poster')}
     if(cmd==='posterprev'||cmd==='posternext') return stepPoster(cmd==='posternext'?1:-1);
     if(cmd==='back') return closePanel();
-    if(cmd==='play'){
+    if(cmd==='play'||cmd==='cut'){
+      if(state.panel!=='story') state.cut=cmd==='cut';
       paused=reduced.matches||!theme.animated;elapsed=0;state.scene=0;state.bingeIndex=0;
       if(state.panel==='story') return jump(0);
       return openPanel('story');
@@ -1961,9 +2095,9 @@
       return;
     }
     if(cmd==='chapters'){
-      if(state.highlights){
+      if(state.highlights||state.cut){
         const label=playerScenes(wrapped())[state.scene].label;
-        state.highlights=false;
+        state.highlights=state.cut=false;
         state.scene=scenes(wrapped()).findIndex(s=>s.label===label);
       }
       if(state.panel==='scroll'){
@@ -1980,7 +2114,7 @@
     if(cmd==='card'){
       paused=true;
       let chapterIndex=value==null?-1:Number(value);
-      if(state.highlights&&chapterIndex>=0){
+      if((state.highlights||state.cut)&&chapterIndex>=0){
         const d=wrapped(), label=playerScenes(d)[chapterIndex]?.label;
         chapterIndex=shareChapters(d).findIndex(s=>s.label===label);
       }

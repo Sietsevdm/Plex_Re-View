@@ -1,7 +1,7 @@
 import { createTmdb } from './tmdb.js';
 
 const libraryImage = /^\/library\/metadata\/(\d+)\/(thumb|art)(?:\/\d+)?$/;
-const tmdbImage = /^https:\/\/image\.tmdb\.org\/t\/p\/(?:w500|w1280)\/[\w-]+\.(?:jpe?g|webp|png)$/i;
+const tmdbImage = /^https:\/\/image\.tmdb\.org\/t\/p\/(?:w185|w500|w1280)\/[\w-]+\.(?:jpe?g|webp|png)$/i;
 const limit = 16 * 1024 * 1024;
 
 // A proxy miss can be an HTTP 200 containing JSON, HTML, or no bytes at all.
@@ -37,13 +37,18 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
   const tmdb = createTmdb({ token, apiKey });
   const enabled = !!(token || apiKey);
   const items = new Map();
+  const portraits = new Map();
   const identities = new Map();
   // Only items returned in a viewer's authorized recap or leaderboard can trigger
   // lookups. Keep titles, GUIDs and credentials out of browser image URLs.
-  const register = viewer => item => {
-    // Invalidate Plex fallbacks cached by the earlier, title-only lookup.
-    const ref = sign('art:v2:' + JSON.stringify([viewer, enabled, item]));
-    const entry = items.get(ref) || { viewer, item };
+  const register = viewer => (item, timing) => {
+    // Include timing in the reference for personal highlights only. The same
+    // title can appear in another year, server scope or public leaderboard.
+    if (!enabled) timing = undefined;
+    const identity = [viewer, enabled, item];
+    if (timing) identity.push(timing);
+    const ref = sign('art:v2:' + JSON.stringify(identity));
+    const entry = items.get(ref) || { viewer, item, timing };
     items.delete(ref);
     items.set(ref, entry);
     if (items.size > 8192) items.delete(items.keys().next().value);
@@ -139,6 +144,12 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
   }
 
   async function get(viewer, ref, kind) {
+    if (kind === 'person') {
+      const photo = portraits.get(ref);
+      if (!photo || photo.viewer !== viewer) return null;
+      const data = await image(photo.url);
+      return data && { ...data, source:'tmdb' };
+    }
     const entry = items.get(ref);
     if (!entry || entry.viewer !== viewer || !['art', 'thumb', 'logo'].includes(kind)) return null;
     const { item } = entry;
@@ -180,10 +191,101 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
       return local.length || !info || !enabled ? local : names(await tmdb.genres(info));
     }));
   }
+  function portrait(viewer, url) {
+    if (!tmdbImage.test(url)) return;
+    const ref = sign('portrait:' + JSON.stringify([viewer, url]));
+    portraits.delete(ref);
+    portraits.set(ref, { viewer, url });
+    if (portraits.size > 8192) portraits.delete(portraits.keys().next().value);
+    return '/api/img?ref=' + ref + '&kind=person';
+  }
+
+  async function spotlight(viewer, refs) {
+    const result = new Map();
+    if (!enabled) return refs.map(() => null);
+    const deadline = Date.now() + 10000;
+    const queue = [...new Set(refs)].filter(ref => {
+      const entry = items.get(ref);
+      return entry?.viewer === viewer && entry.timing?.seconds > 0;
+    });
+    // At most four concurrent requests in this batch. Finish the current
+    // bounded request if the deadline elapses, then leave missing rows null.
+    async function worker() {
+      while (queue.length && Date.now() < deadline) {
+        const ref = queue.shift();
+        const entry = items.get(ref);
+        if (!entry) continue;
+        const { item, timing } = entry;
+        const totals = new Map();
+        for (const {season, seconds} of timing.episodes) {
+          if (Number.isSafeInteger(season) && season >= 0)
+            totals.set(season, (totals.get(season) || 0) + seconds);
+        }
+        const seasons = [...totals.keys()].sort((a,b) => totals.get(b) - totals.get(a)).slice(0,4);
+        let info = await tmdb.spotlight(item, seasons, deadline);
+        if (['ambiguous-title','no-match'].includes(info.reason) && Date.now() < deadline) {
+          const resolved = await identify(item);
+          if (resolved && Date.now() < deadline) info = await tmdb.spotlight(resolved, seasons, deadline);
+        }
+        if (!info.reason) result.set(ref, weightedCredits(info, timing));
+      }
+    }
+    await Promise.all(Array.from({ length:Math.min(queue.length, 4) }, worker));
+    // Rank the whole batch before trimming. Someone with several short
+    // credits can outrank the leads of any single title. Stable ties follow
+    // the requested title order and TMDB billing, never network completion.
+    const titles = [...new Set(refs)].map(ref => result.get(ref)).filter(Boolean);
+    for (const role of ['directors','actors','actresses']) {
+      const sums = new Map();
+      for (const title of titles) {
+        title.coverage[role] = title[role].size > 0;
+        for (const [id, person] of title[role]) sums.set(id, (sums.get(id) || 0) + person.seconds);
+      }
+      const top = [...sums.keys()].sort((a,b) => sums.get(b) - sums.get(a)).slice(0,5);
+      for (const title of titles) {
+        title[role] = top.map(id => title[role].get(id)).filter(Boolean)
+          .map(({id, name, seconds, photo}) => ({ id, name, seconds, profilePath:portrait(viewer, photo) }));
+      }
+    }
+    return refs.map(ref => result.get(ref) || null);
+  }
   function clear() {
     tmdb.clear();
     identities.clear();
     for (const entry of items.values()) delete entry.search;
   }
-  return { enabled, register, get, genres, plexImage, clear };
+  return { enabled, register, get, genres, spotlight, plexImage, clear };
+}
+
+// A person can play several characters, or appear as a regular and a guest.
+// Credit each watched second once per person and role. Keep separate coverage
+// totals so a co-directed film doesn't count twice against viewing time.
+function weightedCredits(info, timing) {
+  const roles = { directors:new Map(), actors:new Map(), actresses:new Map() };
+  let castSeconds = 0, directorSeconds = 0;
+  function add(people, seconds, directing) {
+    const seen = new Set();
+    for (const person of people || []) {
+      if (seen.has(person.id)) continue;
+      seen.add(person.id);
+      const role = directing ? roles.directors : person.gender === 1 ? roles.actresses : roles.actors;
+      const current = role.get(person.id) || { ...person, seconds:0 };
+      current.seconds += seconds;
+      role.set(person.id, current);
+    }
+    return seen.size ? seconds : 0;
+  }
+  if (info.series) {
+    for (const { season, episode, seconds } of timing.episodes) {
+      const seasonData = info.series.get(season);
+      const credit = seasonData?.episodes.get(episode);
+      if (!credit) continue;
+      castSeconds += add([...seasonData.cast, ...credit.guests], seconds);
+      directorSeconds += add(credit.directors, seconds, true);
+    }
+  } else {
+    castSeconds = add(info.cast, timing.seconds);
+    directorSeconds = add(info.directors, timing.seconds, true);
+  }
+  return { countries:info.countries, castSeconds, directorSeconds, coverage:{}, ...roles };
 }

@@ -5,7 +5,7 @@ import {setImmediate} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {buildWrapped} from './stats.js';
 
-const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','cinema']
+const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','cinema']
   .map(name => readFileSync(new URL('./public/'+name+'.js', import.meta.url), 'utf8')).join('\n');
 
 // Exercise the real page router and renderer without an account or an external server.
@@ -613,8 +613,8 @@ test('shared rankings show active viewers without exposing profile IDs or routes
     assert.doesNotMatch(html(),/data-cmd="viewer"|View Mila|Profile links/);
     const params=[];
     const load=async (...args)=>{params.push(args);return recap(2)};
-    const profile=await page('#user/'+encodeURIComponent(id),load,{isAdmin,siloEnabled:true});
-    assert.deepEqual(params,[['home',2026,'all']]);
+    const profile=await page('#user/'+encodeURIComponent(id),load,{isAdmin,siloEnabled:true,healthToken:'my-session'});
+    assert.deepEqual(params,[['home',2026,'all',undefined,'my-session']]);
     assert.doesNotMatch(profile.html(),/Viewing Mila|All users/);
   }
 });
@@ -1379,6 +1379,75 @@ test('direct play keeps the sysadmin message and TV-only viewers skip the gravey
 function loadSample() {
   return runInNewContext(readFileSync(new URL('./dev/cinema/sample.js',import.meta.url),'utf8')+'\nsample');
 }
+
+function studioSample() {
+  const window={};
+  for(const file of ['./public/studio.js','./dev/cinema/studio-sample.js']){
+    runInNewContext(readFileSync(new URL(file,import.meta.url),'utf8'),{window});
+  }
+  const studio=window.ReViewStudio({});
+  const sample=loadSample();
+  window.ReViewStudioSample(sample,studio);
+  return {sample,studio};
+}
+
+test('the 60s cut includes all four studio chapters and preserves the current chapter in the full picker', async () => {
+  const {sample}=studioSample();
+  const {html,click}=await page('',null,{},sample);
+  assert.match(html(),/On this day/);
+  await click('cut');
+  assert.match(html(),/The Director’s Cut/);
+  const steps=buttons(html(),'goto');
+  assert.equal(steps.length,11);
+  for(const title of ['The Director’s Chair','Around the World','The Midnight Marathon','Your viewing personality']){
+    const matches=steps.filter(step=>step.includes(title));
+    assert.equal(matches.length,1,title);
+    await click('goto',buttonValue(matches[0]));
+    assert.ok(html().includes('>'+title+'<'));
+    assert.doesNotMatch(html(),/src=""|NaN|undefined/);
+  }
+  await click('chapters');
+  const chapters=buttons(html(),'goto');
+  assert.ok(chapters.length>steps.length);
+  assert.match(chapters.find(b=>b.includes('aria-current="step"')),/Your viewing personality/);
+  await click('goto',buttonValue(chapters.at(-1)));
+  assert.match(html(),/Finish/);
+  assert.doesNotMatch(html(),/60s cut/);
+});
+
+test('studio rankings deduplicate credits, keep roles separate and report partial origin coverage', () => {
+  const {studio}=studioSample();
+  const person={id:1,name:'A',seconds:1200};
+  const data=studio.rank([{seconds:2400},{seconds:3000},{seconds:600}],[
+    {directors:[person,person],actors:[{...person,seconds:2400}],countries:['CA','US','CA']},
+    {directors:[{...person,seconds:1800},{id:2,name:'B',seconds:3000}],countries:['US']},
+    null,
+  ]);
+  assert.equal(data.total,3);
+  assert.equal(data.counts.countries,2);
+  assert.equal(data.countries[0].code,'US');
+  assert.equal(data.countries[0].seconds,5400);
+  assert.equal(data.countries[1].seconds,2400);
+  assert.equal(data.directors.find(p=>p.id===1).seconds,3000);
+  assert.equal(data.actors[0].seconds,2400);
+  assert.equal(data.actresses.length,0);
+  assert.equal(studio.anniversary({items:[]}), '');
+});
+
+test('empty TMDB results let viewers retry both studio chapters without breaking the short cut', async () => {
+  const {sample,studio}=studioSample();
+  const viewer=sample.years[2026].stories[sample.me.id];
+  viewer.spotlight=studio.rank(viewer.highlights.titles,[]);
+  const {html,click}=await page('',null,{},sample);
+  await click('cut');
+  const steps=buttons(html(),'goto');
+  for(const name of ['The Director’s Chair','Around the World']){
+    await click('goto',buttonValue(steps.find(step=>step.includes(name))));
+    assert.match(html(),/TMDB returned no/);
+    assert.equal(buttons(html(),'retry-spotlight').length,1);
+    assert.equal(buttons(html(),'goto').length,steps.length);
+  }
+});
 
 test('the demo workload picker shows all five frames without changing the viewer’s history', async () => {
   const sample = loadSample();

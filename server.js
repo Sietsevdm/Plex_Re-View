@@ -1,7 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { buildWrapped, buildLeaderboard, bandwidthByYear, emptySplit } from './stats.js';
+import { buildWrapped, buildLeaderboard, buildOnThisDay, bandwidthByYear, emptySplit } from './stats.js';
 import { createSilo } from './silo.js';
 import { createSiloLogin } from './silo-login.js';
 import { combine, defaultSettings, profileStore, settingsStore } from './sources.js';
@@ -56,6 +56,11 @@ const files = new Map([
   ['/compare.js', 'text/javascript; charset=utf-8'],
   ['/credits.css', 'text/css; charset=utf-8'],
   ['/credits.js', 'text/javascript; charset=utf-8'],
+  ['/countries.js', 'text/javascript; charset=utf-8'],
+  ['/studio.css', 'text/css; charset=utf-8'],
+  ['/studio.js', 'text/javascript; charset=utf-8'],
+  ['/projector.css', 'text/css; charset=utf-8'],
+  ['/projector.js', 'text/javascript; charset=utf-8'],
   ['/watchpath.js', 'text/javascript; charset=utf-8'],
   ['/profiles.js', 'text/javascript; charset=utf-8'],
   ['/traffic.js', 'text/javascript; charset=utf-8'],
@@ -657,6 +662,11 @@ async function checkPlex(req, res, url) {
 // Health and the franchise shelf check the same identities and data. A
 // settings refresh also retries the public catalog and both history sources.
 const healthToken = (req, viewer, pair) => sign('health:' + linkToken(req, viewer, pair));
+// The same session/link proof binds both homepage reads to the active viewer.
+function checkViewer(req, viewer, pair) {
+  if (req.headers['x-review-viewer'] !== healthToken(req, viewer, pair))
+    throw httpErr(409, 'Your sign-in or account link changed. Refresh your recap.');
+}
 async function progressFor(req, { viewer, self, pair, revision }, refresh, health = false) {
   const plexId = viewer.provider === 'plex' ? viewer.id : pair?.[0] === self ? self : undefined;
   const siloId = viewer.provider === 'silo' ? viewer.id : pair?.[1];
@@ -683,6 +693,22 @@ async function progressFor(req, { viewer, self, pair, revision }, refresh, healt
     } : status;
   }
   return { catalog, ids, history, libraries:access.libraries, sources };
+}
+
+// Accept only opaque references already issued by this server and recheck
+// the viewer after metadata requests that may outlive a logout or unlink.
+function titleBatch(limit, load) {
+  return async (req, res, url) => {
+    const { viewer, revision, artworkOwner } = await identity(req);
+    const { refs } = await accountAction(req, url, ['refs']);
+    if (!Array.isArray(refs) || !refs.length || refs.length > limit ||
+        refs.some(ref => typeof ref !== 'string' || !/^[\w-]{43}$/.test(ref)))
+      throw httpErr(400, 'Invalid credit titles.');
+    const data = await load(artworkOwner, refs);
+    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+      throw httpErr(409, 'Your account link changed. Refresh your recap.');
+    return data;
+  };
 }
 
 // --- routes ---
@@ -715,7 +741,8 @@ const routes = {
       linkedNames(viewer, pair, user),
       viewer.provider === 'silo' ? 'Silo' : cached('server', 3600e3, () => tautulli('get_server_friendly_name')),
     ]);
-    if (revision !== linkVersions.get(viewer.id)) throw httpErr(409, 'Your account link changed. Please refresh.');
+    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+      throw httpErr(409, 'Your account link changed. Please refresh.');
     const y = new Date().getFullYear();
     const reconnectPlex = !!(watchpath.url && PLEX_URL && viewer.provider === 'plex');
     return {
@@ -743,6 +770,7 @@ const routes = {
     const snapshot = pairingRevision;
     const { viewer, self, pair, pairs, revision, artworkOwner } = await identity(req);
     // Both sides of a comparison must belong to the same session and link.
+    if (req.headers['x-review-viewer']) checkViewer(req, viewer, pair);
     const comparing = req.headers['x-review-compare'];
     if (comparing && comparing !== sign('compare:' + linkToken(req, viewer, pair)))
       throw httpErr(409, 'Your sign-in or account link changed. Reload Re-View to compare years.');
@@ -759,9 +787,8 @@ const routes = {
         return null;
       }),
     ]);
-    // History requests can outlive an unlink in another tab. Never send
-    // the old combined history after the viewer has separated the accounts.
-    if (revision !== linkVersions.get(viewer.id))
+    // History requests can outlive an unlink or sign-out in another tab.
+    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
       throw httpErr(409, 'Your account link changed. Refresh your recap.');
     // Insights can omit a brand-new household profile with no activity.
     const { user, profiles } = view.profile(target) || (viewer.provider === 'silo' && self === viewer.id
@@ -792,6 +819,32 @@ const routes = {
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
       previous: last.plays ? { year: year - 1, samePeriod, until, totalSeconds: last.totalSeconds, plays: last.plays, topShow: last.shows.top[0]?.title, topMovie: last.movies.top[0]?.title } : null,
     };
+  },
+
+  'GET /api/on-this-day': async (req, res, url) => {
+    const { viewer, self, pair, revision, artworkOwner } = await identity(req);
+    if (url.searchParams.has('user')) throw httpErr(403, 'Recaps are private.');
+    const scopes = ['scope','server'].flatMap(key => url.searchParams.getAll(key));
+    const scope = scopes[0] ?? 'all';
+    if (url.searchParams.size !== scopes.length || scopes.length > 1 ||
+        !['all','plex','silo'].includes(scope) || (scope === 'silo' && !silo))
+      throw httpErr(400, 'Unknown server.');
+    checkViewer(req, viewer, pair);
+    const plexId = scope !== 'silo' && !self.startsWith('silo:') ? self : undefined;
+    const siloId = scope === 'plex' ? undefined : viewer.provider === 'silo' ? viewer.id : pair?.[1];
+    if (viewer.provider === 'plex' && !await findUser(viewer.id)) throw httpErr(401, 'Please sign in again.');
+    // Reuse the bounded per-viewer histories from connection health and
+    // Watchpath. Neither an unlinked profile nor a server-wide year is read.
+    const history = await lifetimeHistory({ tautulli, silo, plexId, siloId, cached });
+    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+      throw httpErr(409, 'Your account link changed. Refresh your recap.');
+    // The history reader returns copies. Assign only this verified linked
+    // profile to the recap owner. The single longest play wins each day, so
+    // mirrored events cannot inflate the result or duplicate a card.
+    if (siloId && self !== siloId) {
+      for (const row of history.rows) if (row.user_id === siloId) row.user_id = self;
+    }
+    return { items:buildOnThisDay(history.rows, self, new Date(), artwork.register(artworkOwner)), partial:history.partial };
   },
 
   'POST /api/health': async (req, res, url) => {
@@ -875,23 +928,17 @@ const routes = {
     return { ok: true };
   },
 
-  'POST /api/genres': async (req, res, url) => {
-    const { viewer, revision, artworkOwner } = await identity(req);
-    const { refs } = await accountAction(req, url, ['refs']);
-    if (!Array.isArray(refs) || !refs.length || refs.length > 10 ||
-        refs.some(ref => typeof ref !== 'string' || !/^[\w-]{43}$/.test(ref)))
-      throw httpErr(400, 'Invalid credit titles.');
-    const genres = await artwork.genres(artworkOwner, refs);
-    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
-      throw httpErr(409, 'Your account link changed. Refresh your recap.');
-    return { genres };
-  },
+  'POST /api/spotlight': titleBatch(20, async (owner, refs) => ({
+    enabled:artwork.enabled, titles:await artwork.spotlight(owner, refs),
+  })),
+
+  'POST /api/genres': titleBatch(10, async (owner, refs) => ({ genres:await artwork.genres(owner, refs) })),
 
   // Keep the images same-origin for share cards. Old clients can still request a Plex path.
   'GET /api/img': async (req, res, url) => {
     const { artworkOwner } = await identity(req);
     const { ref, kind, src } = Object.fromEntries(url.searchParams);
-    if (!ref && (kind === 'logo' || !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src))) throw httpErr(400, 'Bad image');
+    if (!ref && (kind === 'logo' || kind === 'person' || !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src))) throw httpErr(400, 'Bad image');
     const result = ref ? await artwork.get(artworkOwner, ref, kind) : await artwork.plexImage(src);
     if (!result) throw httpErr(404, 'No image');
     const fallback = artwork.enabled && result.fallback;
