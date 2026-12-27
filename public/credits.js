@@ -23,7 +23,7 @@ window.ReViewCredits = ({esc, icon, cover, hours, many, button, round, brand, ki
   }
 
   const line = (i,title,detail) => `<div class="roll-line" style="--i:${i}"><small>${pad(i+1)}</small><b>${esc(title)}</b><span>${detail}</span></div>`;
-  const stack = items => `<div class="roll-stack" aria-hidden="true">${items.slice(0,3).map(t=>cover(t)).join('')}</div>`;
+  const stack = items => `<div class="roll-stack">${items.slice(0,3).map(t=>cover(t)).join('')}</div>`;
 
   function acts(d) {
     const shows=d.shows.top.slice(0,5), movies=d.movies.top.slice(0,5), cast=top(d);
@@ -44,7 +44,7 @@ window.ReViewCredits = ({esc, icon, cover, hours, many, button, round, brand, ki
         line(0,'Days you watched',many(d.activeDays,'day')) + line(1,'Longest streak',many(d.streak,'day')) +
         line(2,'Biggest binge',hours(d.binge.seconds)+' h')});
     chapters.push({name:'The end',label:'Thanks for watching',art:movies[0]||shows[0],
-      content:`<strong>${esc(d.user.name)}</strong><p>${d.year} · ${hours(d.totalSeconds)} hours in the audience</p>`});
+      content:`<strong>${esc(d.user.name)}</strong><p>${d.year} · ${hours(d.totalSeconds)} hours in the audience</p>${button('after','After the credits','star','action primary')}`});
     return chapters;
   }
 

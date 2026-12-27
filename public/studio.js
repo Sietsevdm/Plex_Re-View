@@ -1,5 +1,5 @@
 // The studio chapters use the same signed artwork and player as the rest of the recap.
-window.ReViewStudio = ({esc,icon,button,tabs,kicker,big,many,cover,day})=>{
+window.ReViewStudio = ({esc,icon,button,tabs,kicker,big,many,cover,historyButton,day})=>{
   const roles={directors:'Directors',actors:'Actors',actresses:'Actresses'};
   const region=new Intl.DisplayNames('en',{type:'region'});
   const length=seconds=>{
@@ -54,7 +54,7 @@ window.ReViewStudio = ({esc,icon,button,tabs,kicker,big,many,cover,day})=>{
         </div>
       </div>
       <div class="chair-cast" style="--count:${Math.min(3,people.length)}">${people.map((p,i)=>{
-        const portrait=p.profilePath?`<span class="portrait"><b>${esc(p.name.split(' ').map(w=>w[0]).slice(0,2).join(''))}</b><img alt="" src="${esc(p.profilePath)}"></span>`:cover(p.items[0]);
+        const portrait=p.profilePath?`<span class="portrait"><b>${esc(p.name.split(' ').map(w=>w[0]).slice(0,2).join(''))}</b><img alt="" src="${esc(p.profilePath)}"></span>`:cover(p.items[0],null,true);
         return button('person',`${portrait}<span><b>${esc(p.name)}</b><small>${length(p.seconds)}</small></span><i>${i+1}</i>`,'','cast-choice',
           `data-value="${p.id}" aria-pressed="${p===current}"`);
       }).join('')}</div>
@@ -128,9 +128,9 @@ window.ReViewStudio = ({esc,icon,button,tabs,kicker,big,many,cover,day})=>{
         <div><p>${day(m.day)}</p><small>${esc(m.start)} – ${esc(m.end)}${m.day!==m.endDay?' · '+day(m.endDay):''} · ${many(m.plays,'play')}</small></div>
       </div>
       <div class="time-film" style="--count:${m.titles.length}">${m.titles.map((p,i)=>
-        button('marathon',`<time>${esc(p.at)}</time><i></i>${cover(p)}`,'','time-play',
+        button('marathon',`<time>${esc(p.at)}</time><i></i>${cover(p,null,true)}`,'','time-play',
           `aria-label="${esc([p.at,p.title,p.code].filter(Boolean).join(' · '))}" data-value="${i}" aria-pressed="${p===selected}"`)).join('')}</div>
-      <p class="play-name" role="status">${esc([selected.title,selected.code].filter(Boolean).join(' · '))} <span>· ${length(selected.seconds)}</span></p>
+      <p class="play-name" role="status">${esc([selected.title,selected.code].filter(Boolean).join(' · '))} <span>· ${length(selected.seconds)}</span>${historyButton?.(selected)||''}</p>
       <small class="studio-note">Longest session at any hour. Breaks up to ${m.gapMinutes} minutes keep a session together. Only viewing time counts.${m.plays>m.titles.length?' Showing '+m.titles.length+' of '+m.plays+' plays.':''}</small>
     </div>`;
   }

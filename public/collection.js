@@ -1,5 +1,5 @@
 // Extra chapters and collectibles use only the signed-in viewer's selected year and source.
-window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months,many,fmt,pct})=>{
+window.ReViewCollection = ({button,cover,historyButton,esc,icon,kicker,big,number,hours,months,many,fmt,pct})=>{
   const emblems=[
     // Popcorn carton, crescent and stars, torch, headstone, server and heart, two linked reels.
     'M13 21l4 20h16l4-20Z M20 23l2 15m3-15v15m5-15-2 15 M14 20a5 5 0 0 1 4-8 7 7 0 0 1 14 0 5 5 0 0 1 4 8 M17 18l1-2m6 2 2-3m5 3 1-1',
@@ -133,12 +133,12 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
     const tiles=calendar.map(({pick},i)=>{
       const label=months[i].slice(0,3);
       if(!pick) return `<div class="month-tile muted"><span>—</span><small>${label}</small></div>`;
-      return button('month-pick',cover(pick)+`<small>${label}</small>`,'','month-tile',
+      return button('month-pick',cover(pick,null,true)+`<small>${label}</small>`,'','month-tile',
         `data-value="${i}" aria-label="${months[i]} · ${esc(pick.title)} · ${hours(pick.seconds)} h" aria-pressed="${i===index}"`);
     }).join('');
     return `<div class="poster-year"><div>${kicker('Your year in posters')}${big('Twelve months.<br><span class="gold">One reel.</span>')}
       <p>Each month’s most watched movie or series. Pick a poster to see its watch time.</p>
-      <div class="reel-readout" aria-live="polite"><small>${months[index]} · ${hours(current.seconds)} h</small><strong>${esc(current.title)}</strong></div></div>
+      <div class="reel-readout" aria-live="polite"><small>${months[index]} · ${hours(current.seconds)} h</small><strong>${esc(current.title)}</strong>${historyButton?.(current)||''}</div></div>
       <div class="month-posters">${tiles}</div></div>`;
   }
   function platforms(d){

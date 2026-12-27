@@ -1,13 +1,15 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { buildWrapped, buildLeaderboard, buildOnThisDay, bandwidthByYear, emptySplit } from './stats.js';
+import { buildWrapped, buildLeaderboard, buildOnThisDay, buildArchive, bandwidthByYear, emptySplit } from './stats.js';
 import { createSilo } from './silo.js';
 import { createSiloLogin } from './silo-login.js';
 import { combine, defaultSettings, profileStore, settingsStore } from './sources.js';
 import { createArtwork } from './artwork.js';
 import { createWatchpath } from './watchpath.js';
-import { lifetimeHistory } from './lifetime.js';
+import { lifetimeHistory, titleHistory } from './lifetime.js';
+import { buildRetrospective } from './retrospective.js';
+import { recommend } from './recommendations.js';
 import { librarySessions, plexAccess, restorePlexAccess, siloAccess } from './library-access.js';
 import { createSessionStore } from './session-store.js';
 
@@ -59,6 +61,10 @@ const files = new Map([
   ['/countries.js', 'text/javascript; charset=utf-8'],
   ['/studio.css', 'text/css; charset=utf-8'],
   ['/studio.js', 'text/javascript; charset=utf-8'],
+  ['/eras.js', 'text/javascript; charset=utf-8'],
+  ['/eras.css', 'text/css; charset=utf-8'],
+  ['/library.js', 'text/javascript; charset=utf-8'],
+  ['/library.css', 'text/css; charset=utf-8'],
   ['/projector.css', 'text/css; charset=utf-8'],
   ['/projector.js', 'text/javascript; charset=utf-8'],
   ['/watchpath.js', 'text/javascript; charset=utf-8'],
@@ -662,11 +668,52 @@ async function checkPlex(req, res, url) {
 // Health and the franchise shelf check the same identities and data. A
 // settings refresh also retries the public catalog and both history sources.
 const healthToken = (req, viewer, pair) => sign('health:' + linkToken(req, viewer, pair));
-// The same session/link proof binds both homepage reads to the active viewer.
+// The same session/link proof binds all personal history reads to the active viewer.
 function checkViewer(req, viewer, pair) {
   if (req.headers['x-review-viewer'] !== healthToken(req, viewer, pair))
     throw httpErr(409, 'Your sign-in or account link changed. Refresh your recap.');
 }
+function checkHistoryOwner(req, { viewer, revision }) {
+  if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+    throw httpErr(409, 'Your account link changed. Refresh your recap.');
+}
+function historyScope(url, yearly = false) {
+  const q = url.searchParams;
+  if (q.has('user')) throw httpErr(403, 'Recaps are private.');
+  if (yearly && (q.getAll('year').length !== 1 || !/^\d{4}$/.test(q.get('year'))))
+    throw httpErr(400, 'Bad year');
+  const scopes = [...q.getAll('scope'), ...q.getAll('server')];
+  const scope = scopes[0] ?? 'all';
+  if (q.size !== scopes.length + Number(yearly) || scopes.length > 1 ||
+      !['all','plex','silo'].includes(scope) || (scope === 'silo' && !silo))
+    throw httpErr(400, 'Unknown server.');
+  return scope;
+}
+
+// Only fetch the signed-in profile and its verified partner. Reuse the
+// bounded provider caches, never a year of server-wide activity. Merging
+// on each request means removing a link takes effect even on a cache hit.
+async function viewerHistory(req, owner, scope) {
+  const { viewer, self, pair } = owner;
+  checkViewer(req, viewer, pair);
+  const plexId = scope !== 'silo' && !self.startsWith('silo:') ? self : undefined;
+  const siloId = scope === 'plex' ? undefined : viewer.provider === 'silo' ? viewer.id : pair?.[1];
+  if (viewer.provider === 'plex' && !await findUser(viewer.id)) throw httpErr(401, 'Please sign in again.');
+  const history = await lifetimeHistory({ tautulli, silo, plexId, siloId, cached });
+  checkHistoryOwner(req, owner);
+  if (plexId && siloId) {
+    const plexRows = history.rows.filter(r => r.user_id === plexId);
+    const siloRows = history.rows.filter(r => r.user_id === siloId);
+    history.rows = combine(plexRows, siloRows, [{user_id:plexId}], [{user_id:siloId}], new Map([pair]), 'all').rows;
+  } else {
+    // lifetimeHistory returns copies. A Silo-only request in a linked session
+    // still belongs to the single, normalized Re-View identity.
+    if (siloId && self !== siloId) for (const row of history.rows) row.user_id = self;
+    if (pair && scope !== 'silo' && !plexId) history.partial = true;
+  }
+  return history;
+}
+
 async function progressFor(req, { viewer, self, pair, revision }, refresh, health = false) {
   const plexId = viewer.provider === 'plex' ? viewer.id : pair?.[0] === self ? self : undefined;
   const siloId = viewer.provider === 'silo' ? viewer.id : pair?.[1];
@@ -822,29 +869,39 @@ const routes = {
   },
 
   'GET /api/on-this-day': async (req, res, url) => {
-    const { viewer, self, pair, revision, artworkOwner } = await identity(req);
-    if (url.searchParams.has('user')) throw httpErr(403, 'Recaps are private.');
-    const scopes = ['scope','server'].flatMap(key => url.searchParams.getAll(key));
-    const scope = scopes[0] ?? 'all';
-    if (url.searchParams.size !== scopes.length || scopes.length > 1 ||
-        !['all','plex','silo'].includes(scope) || (scope === 'silo' && !silo))
-      throw httpErr(400, 'Unknown server.');
-    checkViewer(req, viewer, pair);
-    const plexId = scope !== 'silo' && !self.startsWith('silo:') ? self : undefined;
-    const siloId = scope === 'plex' ? undefined : viewer.provider === 'silo' ? viewer.id : pair?.[1];
-    if (viewer.provider === 'plex' && !await findUser(viewer.id)) throw httpErr(401, 'Please sign in again.');
-    // Reuse the bounded per-viewer histories from connection health and
-    // Watchpath. Neither an unlinked profile nor a server-wide year is read.
-    const history = await lifetimeHistory({ tautulli, silo, plexId, siloId, cached });
-    if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
-      throw httpErr(409, 'Your account link changed. Refresh your recap.');
-    // The history reader returns copies. Assign only this verified linked
-    // profile to the recap owner. The single longest play wins each day, so
-    // mirrored events cannot inflate the result or duplicate a card.
-    if (siloId && self !== siloId) {
-      for (const row of history.rows) if (row.user_id === siloId) row.user_id = self;
-    }
-    return { items:buildOnThisDay(history.rows, self, new Date(), artwork.register(artworkOwner)), partial:history.partial };
+    const owner = await identity(req);
+    const { rows, partial } = await viewerHistory(req, owner, historyScope(url));
+    return { items:buildOnThisDay(rows, owner.self, new Date(), artwork.register(owner.artworkOwner)), partial };
+  },
+
+  'GET /api/archive': async (req, res, url) => {
+    const owner = await identity(req);
+    const { rows, partial } = await viewerHistory(req, owner, historyScope(url));
+    return { years:buildArchive(rows, owner.self, artwork.register(owner.artworkOwner)), partial };
+  },
+
+  'GET /api/title-history': async (req, res, url) => {
+    const owner = await identity(req);
+    const q = url.searchParams, ref = q.get('ref'), offset = q.get('offset') ?? '0';
+    if (q.has('user')) throw httpErr(403, 'Recaps are private.');
+    if (q.size !== 1 + Number(q.has('offset')) || !/^[\w-]{43}$/.test(ref) || !/^(?:0|[1-9]\d{0,4})$/.test(offset))
+      throw httpErr(400, 'Invalid history request.');
+    checkViewer(req, owner.viewer, owner.pair);
+    const item = artwork.lookup(owner.artworkOwner, ref);
+    if (!item || !['movie','tv'].includes(item.type) || typeof item.title !== 'string' || !item.title.trim())
+      throw httpErr(404, 'Title unavailable. Refresh your recap.');
+    const { rows, partial } = await viewerHistory(req, owner, 'all');
+    return { ...titleHistory(rows, item, Number(offset)), partial };
+  },
+
+  'GET /api/retrospective': async (req, res, url) => {
+    const owner = await identity(req);
+    const scope = historyScope(url, true), year = parseYear(url);
+    const { rows, partial } = await viewerHistory(req, owner, scope);
+    const result = await buildRetrospective({ rows, userId:owner.self, year, partial,
+      register:artwork.register(owner.artworkOwner), metadata:artwork.metadata });
+    checkHistoryOwner(req, owner);
+    return result;
   },
 
   'POST /api/health': async (req, res, url) => {
@@ -931,6 +988,16 @@ const routes = {
   'POST /api/spotlight': titleBatch(20, async (owner, refs) => ({
     enabled:artwork.enabled, titles:await artwork.spotlight(owner, refs),
   })),
+
+  'GET /api/recommendations': async (req, res, url) => {
+    const owner=await identity(req);
+    const scope=historyScope(url,true), year=parseYear(url);
+    const history=await viewerHistory(req, owner, 'all');
+    const data=await recommend({rows:history.rows, partial:history.partial, year, scope,
+      register:artwork.register(owner.artworkOwner), related:artwork.enabled && artwork.recommendations});
+    checkHistoryOwner(req, owner);
+    return data;
+  },
 
   'POST /api/genres': titleBatch(10, async (owner, refs) => ({ genres:await artwork.genres(owner, refs) })),
 

@@ -5,6 +5,9 @@ From the repository root, run `node dev/cinema/preview.js` and open [the preview
 ## Try the design
 
 - Choose **60s cut** to play highlights or **Play Re-View** for the full recap. Use the homepage arrows to compare backdrop framing and accent colours.
+- During playback, let the controls fade away for three seconds. Move the pointer or tap to reveal them.
+- Try [Time machine](http://127.0.0.1:41827/#time-machine), [The one that got away](http://127.0.0.1:41827/#the-one-that-got-away), [Your biggest discovery](http://127.0.0.1:41827/#your-biggest-discovery) and [Your viewing evolution](http://127.0.0.1:41827/#your-viewing-evolution). Select another month to compare favourites.
+- Open the [archive](http://127.0.0.1:41827/#archive), choose a year and select a top poster. The sample uses fictional play dates. Open **After the credits** for sample picks. Use the two-server demo for linked play records and working Watchpath guide links.
 - In **Chapter highlights**, try the three cast and crew tabs, select a country on the map, explore the marathon timeline or check your personality. **On this day** appears below the top five. These examples use a fictional local history and sample credits.
 - Switch between **Server** and **Graveyard** at the same level. Use **Motion** to compare each scene with the still artwork. Pausing playback also pauses the effects. In scrolling mode, only visible illustrations animate. If your device requests reduced motion, animations start turned off.
 - Compare [all five graveyard scenes](http://127.0.0.1:41827/#graveyard-preview). Choose a count to see the cemetery fill up. The recap uses the number of movie plays stopped before halfway, with an empty clearing at zero. Viewers who only watched TV skip the chapter.

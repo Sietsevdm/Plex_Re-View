@@ -80,7 +80,7 @@ html:has(#rv-cinema .link-prompt[open]){overflow:hidden}
 }
 @container cinema (max-width:1080px){
   #rv-cinema.multi-server{
-    & .mast{gap:22px}
+    & .mast{column-gap:22px}
     & .mast nav{gap:17px}
     & .tools{gap:10px}
     & .mast nav button{font-size:13px}

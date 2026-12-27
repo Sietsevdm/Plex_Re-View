@@ -69,12 +69,43 @@ function searchTerms(type, title, year) {
   };
 }
 
+function productionYear(data, type) {
+  const date = type === 'tv' ? data?.first_air_date : data?.release_date;
+  const match = typeof date === 'string' && /^(\d{4})-\d\d-\d\d$/.exec(date);
+  if (!match || Number(match[1]) < 1870 || !Number.isFinite(Date.parse(date)) ||
+      new Date(date).toISOString().slice(0,10) !== date) return null;
+  return Number(match[1]);
+}
+
+// Only retain the production fields needed to verify a complete series.
+function rememberProduction(entry, data, type) {
+  entry.year ||= productionYear(data, type);
+  if (Array.isArray(data.genres)) entry.genres = data.genres;
+  if (type === 'tv' && typeof data.status === 'string') {
+    entry.series = {
+      status:data.status, number_of_seasons:data.number_of_seasons, number_of_episodes:data.number_of_episodes,
+      seasons:list(data.seasons).map(s => ({season_number:s?.season_number, episode_count:s?.episode_count})),
+    };
+  }
+}
+
+// A caller can stop waiting without cancelling an in-flight match that
+// another viewer or an image request may still need.
+async function before(promise, deadline) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise(resolve => {
+      timer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
 export function createTmdb({ token, apiKey } = {}) {
   token = token?.trim().replace(/^Bearer\s+/i, '');
   apiKey = apiKey?.trim();
   const cache = new Map();
   const details = new Map();
-  let retryAt = 0, nextCreditAt = 0;
+  let retryAt = 0, nextCreditAt = 0, nextCatalogAt = 0;
 
   async function get(path, params, signal) {
     const url = new URL('https://api.themoviedb.org/3/' + path);
@@ -126,14 +157,14 @@ export function createTmdb({ token, apiKey } = {}) {
     }
     if (!item) return null;
     if (/^\d+$/.test(item.id)) entry.id = item.id;
-    if (Array.isArray(item.genres)) entry.genres = item.genres;
+    rememberProduction(entry, item, type);
     entry.countries = countries(item);
     entry.reason = 'no-image';
     const thumb = image(item?.poster_path, 500), art = image(item?.backdrop_path, 1280);
     return thumb || art ? { thumb, art } : null;
   }
 
-  function match({ type, title, year, guid }) {
+  function match({ type, title, year, guid }, cachedOnly = false) {
     const miss = reason => ({ promise: Promise.resolve(null), reason });
     if (!token && !apiKey) return miss('not-configured');
     if (type !== 'movie' && type !== 'tv') return miss('no-match');
@@ -143,6 +174,7 @@ export function createTmdb({ token, apiKey } = {}) {
     const key = JSON.stringify([type, external || terms]);
     const entry = cache.get(key);
     if (entry?.until > Date.now()) return entry;
+    if (cachedOnly) return null;
     if (retryAt > Date.now()) return miss('rate-limited');
     cache.delete(key);
     if (cache.size >= 512) cache.delete(cache.keys().next().value);
@@ -184,20 +216,76 @@ export function createTmdb({ token, apiKey } = {}) {
     return src ? { src } : { reason: gallery.reason || (failedURL ? 'image-unavailable' : 'no-image') };
   }
 
-  // Direct ID lookups already include genre names. For search hits only
-  // request details when credits are opened, sharing the same verified ID.
-  async function genres(item) {
+  // Direct ID hits already include production information. Search hits
+  // share one title detail request between genre credits and the recap.
+  async function production(item, series, deadline) {
     const entry = match(item);
     await entry.promise;
-    if (entry.genres) return entry.genres;
-    if (!entry.id || retryAt > Date.now()) return [];
-    entry.genreRequest ??= get(item.type + '/' + entry.id, {}, AbortSignal.timeout(3000))
-      .then(data => Array.isArray(data?.genres) ? data.genres : [])
+    if (!entry.id || retryAt > Date.now() || Date.now() >= deadline ||
+        (entry.genres && (!series || entry.series))) return entry;
+    entry.production ??= get(item.type + '/' + entry.id, {}, AbortSignal.timeout(3000))
+      .then(data => {
+        if (data && (data.id == null || String(data.id) === String(entry.id)))
+          rememberProduction(entry, data, item.type);
+      })
       .catch(() => {
+        entry.until = Math.min(entry.until, Date.now() + 60000);
+      });
+    await entry.production;
+    return entry;
+  }
+  async function genres(item) {
+    const entry = await production(item, false, Infinity);
+    return entry.genres || [];
+  }
+
+  // Pace background work separately from interactive image requests.
+  async function slot(deadline) {
+    const now = Date.now(), start = Math.max(now, nextCatalogAt);
+    if ((!apiKey && !token) || start >= deadline || start - now > 1500) return false;
+    nextCatalogAt = start + 125;
+    if (start > now) await wait(start - now);
+    return Date.now() < deadline;
+  }
+  async function metadata(item, {series = false, deadline = Date.now()+6000} = {}) {
+    if (Date.now() >= deadline) return null;
+    const cached = match(item, true);
+    if (!cached?.production && !(cached?.genres && (!series || cached.series)) && !await slot(deadline)) return null;
+    const entry = await before(production(item, series, deadline), deadline);
+    if (!entry?.id) return null;
+    return { year:entry.year, genres:entry.genres, ...entry.series };
+  }
+
+  async function recommendations(item, deadline = Date.now()+5000) {
+    if (Date.now() >= deadline) return [];
+    const cached = match(item, true);
+    if (cached?.picks) return await before(cached.picks, deadline) || [];
+    if (!await slot(deadline)) return [];
+    const entry = match(item);
+    await before(entry.promise, deadline);
+    const {type} = item;
+    const id = Number(entry.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || Date.now() >= deadline) return [];
+    if (!entry.picks && retryAt > Date.now()) return [];
+    entry.picks ??= get(type + '/' + id + '/recommendations', {}, AbortSignal.timeout(3000))
+      .then(data => {
+        const picks = [], seen = new Set([id]);
+        for (const row of list(data?.results).slice(0,20)) {
+          if (!Number.isSafeInteger(row?.id) || row.id <= 0 || seen.has(row.id) ||
+              row.adult !== false || (row.media_type && row.media_type !== type)) continue;
+          const title = type === 'movie' ? row.title : row.name;
+          const year = productionYear(row, type);
+          if (!year || typeof title !== 'string' || !title.trim() || title.length > 200 ||
+              /[\x00-\x1f\x7f]/.test(title)) continue;
+          picks.push({title:title.trim(), type, year, guid:'tmdb://' + row.id});
+          seen.add(row.id);
+        }
+        return picks;
+      }).catch(() => {
         entry.until = Math.min(entry.until, Date.now() + 60000);
         return [];
       });
-    return entry.genreRequest;
+    return await before(entry.picks, deadline) || [];
   }
   // Movie billing and season casts are separate. A TV series' latest credits
   // may refer to a completely different cast from the season actually watched.
@@ -251,6 +339,6 @@ export function createTmdb({ token, apiKey } = {}) {
     }
     return { countries:origin, series };
   }
-  return { lookup: item => match(item).promise, select, genres, spotlight,
+  return { lookup: item => match(item).promise, select, genres, metadata, recommendations, spotlight,
     clear() { cache.clear(); details.clear(); } };
 }

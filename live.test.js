@@ -195,14 +195,26 @@ test('Silo linking and unlinking send no directory or account IDs, only a sessio
   assert.equal(storage.size,0);
 });
 
-test('recap and memories use the same session proof and server filter without tokens in URLs', async () => {
+test('all private history requests use the same session proof without tokens in URLs', async () => {
   const {live,calls}=browser((path,options)=>{
     assert.equal(options.headers['X-Review-Viewer'],'my-session');
+    assert.equal(options.cache,'no-store');
     return Response.json({});
   });
   await live.load('home',2026,'plex',undefined,'my-session');
   await live.onThisDay('plex','my-session');
-  assert.deepEqual(calls,['GET /api/wrapped?year=2026&server=plex','GET /api/on-this-day?scope=plex']);
+  await live.archive('all','my-session');
+  await live.archive(undefined,'my-session');
+  await live.titleHistory('opaque','my-session');
+  await live.titleHistory('opaque','my-session',25);
+  await live.retrospective(2016,'silo','my-session');
+  await live.recommendations(2026,'plex','my-session');
+  assert.deepEqual(calls,[
+    'GET /api/wrapped?year=2026&server=plex','GET /api/on-this-day?scope=plex',
+    'GET /api/archive?scope=all','GET /api/archive',
+    'GET /api/title-history?ref=opaque&offset=0','GET /api/title-history?ref=opaque&offset=25',
+    'GET /api/retrospective?year=2016&scope=silo','GET /api/recommendations?year=2026&scope=plex',
+  ]);
 });
 
 test('only the signed-in viewer can load a recap and server filters remain available', async () => {

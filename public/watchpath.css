@@ -19,6 +19,9 @@
   }
   & .wp-card:hover{border-color:#ffffff60;background-color:#1b1e24}
   & .wp-card .cover{width:72px;flex:none;border-radius:6px}
+  & .wp-open{display:flex;gap:12px;flex:1;align-items:flex-start;min-width:0}
+  & .wp-open>svg{width:15px;color:var(--soft)}
+  & .wp-open:hover>svg{color:var(--gold)}
   & .cover .fallback{font-size:10px}
   & .wp-card>svg{width:15px;align-self:flex-start;color:var(--soft)}
   & .wp-card:hover>svg{color:var(--gold)}

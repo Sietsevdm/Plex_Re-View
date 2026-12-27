@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lifetimeHistory } from './lifetime.js';
+import { lifetimeHistory, titleHistory } from './lifetime.js';
+import { buildArchive } from './stats.js';
+import { combine } from './sources.js';
 import { createSilo } from './silo.js';
 
 function cache() {
@@ -31,12 +33,72 @@ function mockSilo(read) {
 }
 const page = (items, next_cursor = null) => ({ items, page: { has_more: !!next_cursor, next_cursor } });
 
+test('title history includes every season, keeps repeat plays and paginates without changing totals', () => {
+  const rows = Array.from({length:51}, (_, i) => ({
+    ...plex, source:'plex', media_type:'episode', title:'Episode ' + i,
+    grandparent_title:'North', grandparent_rating_key:55, parent_media_index:Math.floor(i / 10),
+    media_index:i % 10 + 1, started:plex.started + i * 86400, play_duration:600,
+    grandparent_guid:'tmdb://3', year:2020 + Math.floor(i / 10),
+  }));
+  const item = {type:'tv', title:'North', guid:'tmdb://3', year:2020};
+  rows.push({...rows[5], source:'silo', started:plex.started + 60});
+  rows.push({...rows[5], grandparent_guid:'tmdb://4'}, {...rows[1],grandparent_year:1984},
+    {...rows[0],started:'unknown'}, {...plex,title:'North',source:'plex'});
+  const pages = [0,25,50].map(offset=>titleHistory(rows, item, offset));
+  assert.deepEqual(pages.map(page=>page.nextOffset), [25,50,null]);
+  assert.deepEqual(pages.map(page=>page.items.length), [25,25,2]);
+  for (const page of pages) {
+    assert.equal(page.firstAt, plex.started);
+    assert.equal(page.lastAt, plex.started + 50 * 86400);
+    assert.equal(page.plays,52);
+    assert.equal(page.seconds,52 * 600);
+    assert.doesNotMatch(JSON.stringify(page), /private|tmdb|rating_key|user_id|guid|ip_address/);
+  }
+  assert.deepEqual(pages[0].items[0], {at:plex.started + 50 * 86400,seconds:600,source:'plex',code:'S05E01',title:'Episode 50'});
+  assert.deepEqual(pages[2].items.map(i=>[i.code,i.source]), [['S00E06','silo'],['S00E01','plex']]);
+});
+
+test('movie history separates remakes, ambiguous names, conflicting identifiers and similarly named TV', () => {
+  const old = {...plex, source:'plex', title:'Dune', year:1984, rating_key:11, guid:'tmdb://841', guids:[]};
+  const current = {...old, year:2021, rating_key:12, guid:'tmdb://438631'};
+  const translated = {...current, source:'silo', title:'Duin', rating_key:'silo:movie-tmdb-438631'};
+  const rows = [old, current, translated, {...current, media_type:'episode', grandparent_title:'Dune'}];
+  const summary = item => titleHistory(rows, {type:'movie',title:'Dune',...item});
+  assert.equal(summary({guid:'tmdb://438631'}).plays,2);
+  assert.equal(summary({guid:'tmdb://999'}).plays,0);
+  assert.equal(summary({art:'/library/metadata/11/art'}).plays,1);
+  assert.equal(summary({year:1984}).plays,1);
+  assert.deepEqual(summary({}), {title:'Dune',type:'movie',plays:0,seconds:0,firstAt:null,lastAt:null,items:[],nextOffset:null});
+});
+
+test('archive ranks each recorded year by watch time, preserving privacy and counting exact mirrors once', () => {
+  const film = {...plex,user_id:'7',started:new Date(2010,3,1,12)/1000};
+  const copy = {...film,user_id:siloId,rating_key:'silo:movie-tmdb-329865'};
+  const show = {...film,media_type:'episode',grandparent_title:'Voyage',grandparent_year:2009,
+    grandparent_rating_key:555,parent_media_index:1,media_index:1,title:'Pilot',play_duration:3600};
+  const repeat = {...copy,started:new Date(2021,0,1)/1000};
+  const rows = combine([film,show,{...show,media_index:2,started:show.started+7200},
+    {...film,user_id:9,title:'Private',play_duration:1e6}], [copy,repeat],
+    [{user_id:'7'}],[{user_id:siloId}],new Map([['7',siloId]]),'all').rows;
+  const refs = [];
+  assert.deepEqual(buildArchive(rows, '7', item=>String(refs.push(item))), [
+    {year:2021,seconds:6800,plays:1,favourite:{title:'Arrival',type:'movie',artRef:'1'}},
+    {year:2010,seconds:14000,plays:3,favourite:{title:'Voyage',type:'tv',artRef:'2'}},
+  ]);
+  assert.equal(refs[1].year,2009);
+  assert.equal(refs[1].art, '/library/metadata/555/art');
+  const timeline = titleHistory(rows.filter(r=>r.user_id==='7'),refs[0]);
+  assert.deepEqual(timeline.items.map(r=>r.source), ['silo','both']);
+  assert.deepEqual(buildArchive(rows,'unknown'), []);
+});
+
 test('lifetime playback spans years, follows both page types and filters exact owners even if upstream does not', async () => {
   const called = [], requests = [];
   const tautulli = async (cmd, params, signal) => {
     called.push({ cmd, params, signal });
     return { recordsFiltered: 4, recordsTotal: 500, data: params.start === 0 ? [
-      { ...plex, user_id: 8, title: 'private' }, plex,
+      { ...plex, user_id: 8, title: 'private' },
+      { ...plex, genres:[{tag:'Adventure',details:'private'},'Drama',null], grandparent_genres:[{name:'Comedy'}] },
     ] : [
       { ...plex, user_id: [7], title: 'private' },
       { ...plex, user_id: '7', title: 'Dune', started: 1710633600, play_duration: undefined, duration: 7200 },
@@ -73,6 +135,8 @@ test('lifetime playback spans years, follows both page types and filters exact o
   assert.equal(result.rows[0].guid, plex.guid);
   assert.equal(result.rows[0].guids, 'tmdb://329865');
   assert.equal(result.rows[0].year, 2016);
+  assert.deepEqual(result.rows[0].genres, ['Adventure','Drama']);
+  assert.deepEqual(result.rows[0].grandparent_genres, ['Comedy']);
   const episode = result.rows[2];
   assert.equal(episode.grandparent_title, 'Series');
   assert.equal(episode.grandparent_guid, 'tvdb://55');

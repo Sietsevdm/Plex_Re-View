@@ -1,0 +1,130 @@
+/* Keep the release dates, titles and viewing time legible over bright stills. */
+#rv-cinema {
+  & .era-frame{
+    display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;
+    gap:clamp(22px,4cqw,65px);min-width:0
+  }
+  & .scene .era-frame h1{font-size:clamp(62px,9.5cqw,144px);line-height:1.09}
+  & .scene .era-releases h1{font-size:clamp(57px,8cqw,125px)}
+  & .era-frame h2{margin-bottom:10px;font-size:clamp(22px,2.7cqw,42px)}
+  & .era-frame h2 small{font-size:.64em;font-weight:480;letter-spacing:normal;color:#e3e5e9}
+  & .era-frame .aside{max-width:49ch;line-height:1.55}
+  & .era-feature{width:min(80%,30cqw,38svh,310px);justify-self:center}
+  & .era-frame .cover{box-shadow:0 12px 35px #0007,0 1px 3px #0008}
+  & .era-pair{display:flex;align-items:flex-start;justify-content:center;gap:clamp(15px,2cqw,36px)}
+  & .era-pair figure{width:min(47%,20cqw,32svh,248px);min-width:0}
+  & .era-pair figcaption{
+    display:grid;gap:6px;padding:13px 0 2px;font-size:clamp(15px,1.5cqw,21px);line-height:1.3;
+    text-shadow:0 1px 3px #000,0 0 12px #000
+  }
+  & .era-pair small,& .era-dates,& .era-genre small{
+    display:flex;align-items:center;gap:7px;line-height:1.35;
+    font-weight:550;font-size:clamp(12px,1.15cqw,16px);color:#e2e5ed
+  }
+  & .era-pair small svg,& .era-dates svg{color:var(--gold)}
+  & .era-dates{margin-top:16px}
+  & .era-track{width:min(95%,490px);height:5px;border-radius:4px;margin:26px 0;background:#ffffff42}
+  & .era-track i{
+    position:relative;display:block;height:100%;border-radius:inherit;transform-origin:left;
+    background:linear-gradient(90deg,color-mix(in srgb,var(--gold) 55%,#19191e),var(--gold))
+  }
+  & .era-track i::after{
+    content:"";position:absolute;right:0;top:50%;translate:50% -50%;width:13px;height:13px;
+    border-radius:50%;background:var(--gold);box-shadow:0 0 0 6px color-mix(in srgb,var(--gold) 20%,transparent)
+  }
+
+  & .era-evolution{min-width:0}
+  & .scene .era-evolution h1{font-size:clamp(47px,7cqw,110px);margin-bottom:6px}
+  & .era-evolution .era-pair figure{width:min(47%,16cqw,23svh,188px)}
+  & .era-evolution figcaption{font-size:clamp(14px,1.3cqw,18px)}
+  & .era-evolution .era-pair small{font-size:clamp(11px,1cqw,14px)}
+  & .era-genre{margin-top:25px;padding-left:16px;border-left:3px solid var(--gold)}
+  & .era-genre strong{display:block;font-size:clamp(23px,3cqw,39px);letter-spacing:-.03em;margin-top:3px}
+  & .era-months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;margin:24px 0 14px}
+  & .era-month{
+    position:relative;display:flex;align-items:end;justify-content:center;
+    height:clamp(74px,8cqw,106px);padding:4px 0 28px;border-radius:5px;
+    font-size:clamp(12px,1.15cqw,16px);font-weight:550;text-shadow:0 1px 4px #000
+  }
+  & .era-month span{position:absolute;bottom:0}
+  & .era-month i{
+    display:block;width:min(78%,64px);min-height:2px;border-radius:4px 4px 1px 1px;
+    background:linear-gradient(#fff9,#fff4);transform-origin:bottom
+  }
+  & .era-month[aria-pressed=true]{color:var(--gold);font-weight:750}
+  & .era-month[aria-pressed=true] i{
+    background:linear-gradient(var(--gold),color-mix(in srgb,var(--gold) 68%,#24232e));
+    box-shadow:0 0 16px color-mix(in srgb,var(--gold) 22%,transparent)
+  }
+  & .era-month:enabled:hover{background:#ffffff17}
+  & .era-month:enabled:hover i{background:var(--paper)}
+  & .era-month[aria-pressed=true]:hover i{background:var(--gold)}
+  & .era-month:disabled{opacity:.63}
+}
+/* Wait for the scroll view's reveal observer. Paused and still frames show
+   the complete graph, including when a chapter opens with autoplay off. */
+@media (prefers-reduced-motion:no-preference) {
+  #rv-cinema:not(.collection-paused,.rv-still) :is(.playback .scene,.continuous .scene.in) {
+    & .era-track i{animation:era-fill 1.15s ease-out backwards}
+    & .era-month i{animation:era-rise .62s cubic-bezier(.2,.7,.35,1) calc(var(--month) * 70ms) backwards}
+    & .era-selection .era-frame{animation:rv-enter .36s ease-out}
+  }
+}
+@keyframes era-fill{from{transform:scaleX(0)}}
+@keyframes era-rise{from{transform:scaleY(.04)}}
+@container cinema (max-width:780px){
+  #rv-cinema {
+    & .era-frame{gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,.63fr)}
+    & .era-feature{width:min(100%,240px)}
+    & .era-evolution .era-frame,& .era-releases{grid-template-columns:minmax(0,.84fr) minmax(0,1fr)}
+    & .era-frame .era-pair figure{width:min(46%,24svh,154px)}
+    & .era-pair{gap:14px}
+    & .era-pair figcaption{gap:4px;padding-top:9px}
+    & .era-genre{margin-top:12px;padding-left:10px}
+    & .era-months{margin:16px 0 10px}
+    & .era-evolution .era-pair small{gap:4px}
+  }
+}
+@container cinema (max-width:570px){
+  #rv-cinema {
+    & .era-frame,& .era-evolution .era-frame{grid-template-columns:minmax(0,1fr);gap:17px}
+    & .scene .era-frame h1{font-size:clamp(50px,14cqw,74px);margin:10px 0}
+    & .scene .era-evolution h1{font-size:clamp(42px,11cqw,59px)}
+    & .era-feature{width:min(58%,24svh,168px)}
+    & .era-frame .era-pair figure{width:min(46%,20svh,142px)}
+    & .era-pair{gap:16px;justify-content:flex-start}
+    & .era-frame .aside{margin-top:8px;font-size:13px}
+    & .era-dates{margin-top:9px}
+    & .era-months{grid-template-columns:repeat(6,minmax(0,1fr));row-gap:8px}
+    & .era-month{height:55px;padding-bottom:22px}
+    & .era-evolution .studio-note{font-size:12px}
+  }
+}
+@media (max-height:795px){
+  @container cinema (max-width:570px){
+    #rv-cinema {
+      & .era-evolution .era-pair{display:grid;gap:6px}
+      & .era-evolution .era-pair figure{display:flex;width:auto;align-items:center;gap:14px}
+      & .era-evolution .era-pair .cover{width:44px;flex:none}
+      & .era-evolution figcaption{padding:0}
+      & .era-evolution .era-genre{border:0;padding:0}
+      & .era-genre strong{font-size:20px}
+      & .era-months{margin-block:10px}
+      & .era-month{height:47px}
+    }
+  }
+}
+@media (max-height:630px){
+  @container cinema (max-width:570px){
+    #rv-cinema {
+      & .screen:has(.era-frame){gap:10px;padding-block:12px}
+      & .era-feature{width:max(88px,16svh)}
+      & .era-evolution .era-frame{gap:10px}
+      & .era-evolution .era-frame h1{display:inline-block;margin:7px 10px 0 0;font-size:36px}
+      & .era-evolution .era-frame p{display:inline-block;font-size:13px}
+      & .era-evolution .era-genre{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:8px}
+      & .era-genre strong{font-size:17px}
+      & .era-months{row-gap:4px}
+    }
+  }
+}
