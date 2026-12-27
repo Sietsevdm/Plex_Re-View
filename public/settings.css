@@ -58,6 +58,23 @@
   & .settings-actions .action{flex:none}
   & .settings-status{font-size:13px;color:var(--gold);overflow-wrap:anywhere}
   & .settings-status:empty{margin:0}
+  & .health-panel{margin-top:clamp(16px,2.1cqw,26px)}
+  & .health-toolbar,& .health-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+  & .health-toolbar{margin-bottom:16px}
+  & .health-toolbar h2{margin:0}
+  & .health-toolbar .textlink:disabled{opacity:.7;cursor:progress}
+  & .health-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));list-style:none;padding:0;margin:0}
+  & .health-list li{padding-inline:clamp(16px,2.5cqw,30px);border-left:1px solid var(--line)}
+  & .health-list li:first-child{padding-left:0;border-left:none}
+  & .health-list li:last-child{padding-right:0}
+  & .health-heading{margin-bottom:7px;line-height:1.55}
+  & .health-state{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--soft)}
+  & .health-state:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+  & .health-state.good{color:#76e4aa}
+  & .health-state.warn{color:var(--gold)}
+  & .health-state.bad{color:#ff988d}
+  & .health-time{margin-top:8px;font-size:12px}
+  & .health-time time{white-space:nowrap;color:var(--paper)}
 }
 @container cinema (max-width:775px){
   #rv-cinema .settings-page{
@@ -68,6 +85,10 @@
     & .provider-symbol{width:41px;height:41px}
     & .settings-actions{flex-direction:column;align-items:stretch;gap:0}
     & .settings-status:not(:empty){text-align:center;margin-top:12px}
+    & .health-list{grid-template-columns:minmax(0,1fr)}
+    & .health-list li{padding:14px 0;border:none;border-top:1px solid var(--line)}
+    & .health-list li:first-child{padding-top:0;border-top:none}
+    & .health-list li:last-child{padding-bottom:0}
   }
 }
 @media (prefers-reduced-motion:no-preference){

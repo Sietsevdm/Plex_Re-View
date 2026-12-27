@@ -21,15 +21,19 @@ You can [enable TMDB for everyone](#artwork-for-everyone) with one server creden
 
 These screenshots use fictional history from the [two-server demo](#try-the-design) and [Plex preview](dev/cinema/README.md). Select any image to open it at full size.
 
-[![Your year in posters with the most watched title for each active month](docs/screenshots/year-in-posters.jpg)](docs/screenshots/year-in-posters.jpg)
+[![The closing credits with posters and viewing hours for the five most watched TV shows](docs/screenshots/closing-credits.jpg)](docs/screenshots/closing-credits.jpg)
 
-| Achievements | Account settings |
+| Then vs now | Account settings and connection health |
 |:---:|:---:|
-| [![Six achievement badges with Double Agent selected and progress across both services](docs/screenshots/achievements.jpg)](docs/screenshots/achievements.jpg) | [![Linked identities, public display name, anonymity and Taste Twin controls](docs/screenshots/account-settings.jpg)](docs/screenshots/account-settings.jpg) |
+| [![Comparing 2024 and 2026 with watch time, monthly viewing and favourite movies and shows](docs/screenshots/then-vs-now.jpg)](docs/screenshots/then-vs-now.jpg) | [![Account settings showing the last successful Plex library check, Silo history and Watchpath catalog status](docs/screenshots/account-settings.jpg)](docs/screenshots/account-settings.jpg) |
+| **Your viewing fingerprint** | **Achievements and unlocked secrets** |
+| [![Radar chart for bingeing, late nights, rewatches, variety and completion](docs/screenshots/viewing-fingerprint.jpg)](docs/screenshots/viewing-fingerprint.jpg) | [![Six regular badges and two discovered secret achievements with one selected](docs/screenshots/achievements.jpg)](docs/screenshots/achievements.jpg) |
+| **Your year in posters** | **Genres in the closing credits** |
+| [![The most watched title for each active month](docs/screenshots/year-in-posters.jpg)](docs/screenshots/year-in-posters.jpg) | [![Genre credits ranked by watch time across the viewer’s top titles](docs/screenshots/credits-genres.jpg)](docs/screenshots/credits-genres.jpg) |
 
 | Explore with Watchpath | The platform switch |
 |:---:|:---:|
-| [![Unfinished franchises and three suggestions for what to watch next](docs/screenshots/watchpath.jpg)](docs/screenshots/watchpath.jpg) | [![Monthly watch time split between 168 hours on Plex and 92 hours on Silo](docs/screenshots/platform-switch.jpg)](docs/screenshots/platform-switch.jpg) |
+| [![Watchpath guides with unconfirmed progress expanded and suggestions for what to watch next](docs/screenshots/watchpath.jpg)](docs/screenshots/watchpath.jpg) | [![Monthly watch time split between 168 hours on Plex and 92 hours on Silo](docs/screenshots/platform-switch.jpg)](docs/screenshots/platform-switch.jpg) |
 
 <details>
 <summary><strong>More chapters and share cards</strong></summary>
@@ -62,7 +66,7 @@ These screenshots use fictional history from the [two-server demo](#try-the-desi
 
 | Chapter map | Poster quick view |
 |:---:|:---:|
-| [![A map of 26 chapters in a combined recap](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun accounts for 7% of the viewer’s TV watch time](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
+| [![A map of 27 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
@@ -84,9 +88,11 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 <details>
 <summary><strong>Mobile homepage, chapters and sharing</strong></summary>
 
-| Home | Top show | First and last plays | Share card |
-|:---:|:---:|:---:|:---:|
-| [![Mobile homepage with Severance, yearly totals and chapter highlights](docs/screenshots/mobile-home.jpg)](docs/screenshots/mobile-home.jpg) | [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
+| Home | Top show | First and last plays |
+|:---:|:---:|:---:|
+| [![Mobile homepage with Dune Part Two, yearly totals and chapter highlights](docs/screenshots/mobile-home.jpg)](docs/screenshots/mobile-home.jpg) | [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) |
+| **Viewing fingerprint** | **Closing credits** | **Share card** |
+| [![The mobile viewing fingerprint with all five percentages explained](docs/screenshots/mobile-fingerprint.jpg)](docs/screenshots/mobile-fingerprint.jpg) | [![Mobile credits showing the top five series with playback controls](docs/screenshots/mobile-credits.jpg)](docs/screenshots/mobile-credits.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
 
 </details>
 
@@ -118,7 +124,9 @@ Run `npm run demo:dual` from the repository root with Node.js 22 or later. The r
 
 To test a PIN-protected profile, open [Silo sign-in](http://127.0.0.1:42818/) in a private window and choose **Sam** with the demo PIN `1234`.
 
-For a complete example, open [Sietse’s linked demo account](http://127.0.0.1:42817/) and select **2026 → All servers**. Explore all 26 chapters, select a badge, open a sample Watchpath guide or save a chapter as a cinema ticket. Try **Account settings → Appear anonymously** and save. Open [Mila’s viewer account](http://127.0.0.1:42817/?user=2) to see how the leaderboard changes.
+For a complete example, open [Sietse’s linked demo account](http://127.0.0.1:42817/) and select **All servers**. Explore the chapters, select a badge, open a sample Watchpath guide or save a chapter as a cinema ticket. Try **Account settings → Appear anonymously** and save. Open [Mila’s viewer account](http://127.0.0.1:42817/?user=2) to see how the leaderboard changes.
+
+The [interactive recap preview](http://127.0.0.1:42818/demo-recap) opens at **Then vs now** and **The closing credits**. Try any two of the five sample years. In **Account settings**, the demo shows a successful Plex library check, Silo history awaiting a fresh sign-in and the local Watchpath catalog. All three use fictional data.
 
 For the standalone Plex design preview, run the following command. Both demos work without credentials.
 
@@ -142,6 +150,8 @@ Choose **Play Re-View** to watch the recap. Use the arrow keys to change chapter
 - **Chapter backdrops** alternate between your five most watched movies and five most watched shows. Replaying a chapter, opening it in scroll view or sharing it keeps the same pick. Title-specific chapters and illustrated scenes keep their own artwork.
 - **Total watch time** in hours and days, plus a breakdown of episodes, shows and movies
 - **Year vs. last year**, comparing the same period while the year is still running
+- **Then vs now** compares any two available years for the same viewer and server selection. Swap the years to reverse the comparison. Each year includes all its recorded viewing, with daily averages for comparing a year in progress to a finished year.
+- **The closing credits** feature your favourite series, movies, genres and earned badges. Choose **Roll credits** in the chapter picker or final summary. Genre rankings use watch time for up to five top movies and five top shows with genre information from TMDB or Tautulli. Each title contributes its watch time to each of its genres.
 - **Top show and top movie** with posters, plus your top 5 of each. The coloured line below each title shows its share of your TV or movie watch time. Select **…** for the exact watch time, percentage and play count.
 - **Daily rhythm** covers your peak hour, favourite day and busiest month.
 - **Biggest binge day** with up to three posters ranked by watch time. Select a poster to see how long you watched that movie or series on the day.
@@ -164,8 +174,21 @@ Chapters reflect the year and server you select. Some appear only when your hist
 - **Back from the Grave** counts distinct movies you stopped before halfway and finished later. It shows up to three posters. Resuming a film and finishing it once counts as one completion.
 - **The platform switch** compares Plex and Silo watch time month by month. Link both accounts, watch on each in the same year and select **All servers**.
 
+### Your viewing fingerprint
+The five percentages on the radar use movie and episode plays with recorded watch time. A missing measurement appears as a dash.
+
+| Habit | How Re-View measures it |
+|---|---|
+| Bingeing | Share of watch time on days with at least three hours of viewing, grouped by the day each play started |
+| Late nights | Share of watch time between midnight and 5 am in the server’s time zone |
+| Rewatches | Share of identifiable movie or episode finishes that repeat a finish from earlier in the year |
+| Variety | Distinct movies and series divided by plays with a known title |
+| Completion | Share of plays with known progress that reached at least 90% of the runtime |
+
 ### Achievements
 Select a badge on the homepage or in the recap to see its rarity, requirements and progress for the selected year and server.
+
+**Hidden achievements** appear only after you earn them. Select one to discover what unlocked it. Earned badges also appear in the closing credits.
 
 | Badge | How to unlock it |
 |---|---|
@@ -181,6 +204,8 @@ Choose **Share card** on the homepage or **Share chapter** during playback. Pick
 
 ### Account settings
 Open your profile menu and select **Account settings** to see your sign-in, manage a link and choose what other viewers see. Choose **Save changes** to apply your settings across all years.
+
+**Connection health** shows whether Re-View can read playback history, check watched titles in each connected library and load Watchpath’s public catalog. A linked account can supply history even when it needs a fresh sign-in for watched titles. The last successful library check belongs to this session. Choose **Check again** to refresh the checks without changing your settings.
 
 - **Public display name** replaces your profile name on shared pages and in Taste Twin matches. Leave it blank to use your profile name. Use up to 32 characters without `@`, angle brackets or hidden characters.
 - **Appear anonymously** hides your name, picture and personal favourites on shared rankings. Your rank, watch time, play count and transcode figures remain visible. In the longest session record, only the duration remains. Anonymous viewers also sit out Taste Twin matching.

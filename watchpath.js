@@ -267,21 +267,27 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
 
 export function createWatchpath(env = process.env) {
   const raw = text(env.WATCHPATH_URL);
-  if (!raw) return { catalog: async () => null };
+  if (!raw) return { catalog: async () => null, health: () => ({ status:'off' }) };
   const server = base(raw), url = base(text(env.WATCHPATH_PUBLIC_URL) || raw);
-  let current = null, loading, refresh = 0;
+  let current = null, loading, refresh = 0, checkedAt, stale = false;
   return {
     url,
-    async catalog() {
-      if (Date.now() < refresh) return current;
+    health: () => ({ status:!current ? 'unavailable' : stale ? 'cached' : 'available', checkedAt }),
+    async catalog(force = false) {
+      if (!force && Date.now() < refresh) return current || { unavailable:true };
       if (!loading) loading = readCatalog(server).then(data => {
-        current = data;
-        refresh = Date.now() + 6 * 3600e3;
+        // A manual connection check must not invalidate every other
+        // viewer's library cache when the public catalog hasn't changed.
+        if (!current || JSON.stringify(data.packs) !== JSON.stringify(current.packs)) current = data;
+        checkedAt = Date.now();
+        stale = false;
+        refresh = checkedAt + 6 * 3600e3;
       }).catch(() => {
         // Keep a stale catalog when available. An outage must not block sign-in.
+        stale = true;
         refresh = Date.now() + 60e3;
       }).finally(() => { loading = null; });
-      if (!current) await loading;
+      if (!current || force) await loading;
       return current || { unavailable: true };
     },
     summary(catalog, rows, owner, year, register, libraries = [], partial = false) {

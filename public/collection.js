@@ -10,6 +10,7 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
     'M7 25a10 10 0 1 1 20 0 10 10 0 1 1-20 0ZM23 25a10 10 0 1 1 20 0 10 10 0 1 1-20 0Z M13 24l5 4v-8l-5 4ZM33 22v6m4-6v6'
   ];
   const rarities=['Gold','Epic','Legendary','Rare','Rare','Gold'];
+  const secretEmblem='M25 7 30 18 42 20 33 29 35 41 25 35 15 41 17 29 8 20 20 18Z M25 19v8m-4-4h8';
   function badges(d){
     const h=d.highlights;
     const earnedHours=seconds=>fmt(Math.floor(seconds/360)/10);
@@ -28,6 +29,17 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
       i,name,rule,progress,rarity:rarities[i],unlocked:goal>0&&value>=goal,ratio:Math.min(1,value/(goal||1))
     }));
   }
+  function secrets(d){
+    return (d.highlights.secrets||[]).filter(b=>Number.isInteger(b.id)&&b.id>=emblems.length).map(({id,name,rule})=>({
+      i:id,name,rule,rarity:'Secret',unlocked:true,progress:'Discovered',ratio:1
+    }));
+  }
+  const awardSummary=(items,bonus)=>items.filter(b=>b.unlocked).length+' of '+items.length+' unlocked'+
+    (bonus.length?' + '+many(bonus.length,'secret'):'');
+  function earned(d){
+    if(!d.highlights||!d.plays) return [];
+    return [...badges(d),...secrets(d)].filter(b=>b.unlocked).map(b=>b.name);
+  }
   function medal(b){
     return `<span class="medal tone-${b.i}" aria-hidden="true"><svg viewBox="0 0 100 110">
       <path d="M25 59 12 108l19-9 12 8 8-47m-1 0 9 47 12-8 17 9-13-49" fill="currentColor" opacity=".62"/>
@@ -38,29 +50,82 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
       <circle cx="50" cy="49" r="39" fill="#14151c"/>
       <circle cx="50" cy="49" r="36" stroke="currentColor" stroke-width="1.5" stroke-dasharray="1.6 3.1" fill="currentColor" fill-opacity=".09"/>
       <g fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" transform="translate(21 19) scale(1.16)">
-        <path d="${emblems[b.i]}"/>
+        <path d="${emblems[b.i]||secretEmblem}"/>
       </g>
       <path fill="currentColor" d="m50 70 2 4 4 1-3 3 .6 4-3.6-2-3.6 2 .6-4-3-3 4-1Z"/>
     </svg></span>`;
   }
   function achievements(d,selected,chapter=false){
     if(!d.highlights||!d.plays) return '';
-    const items=badges(d), count=items.filter(x=>x.unlocked).length;
-    const current=items[selected]||items.find(b=>b.unlocked)||items[0];
+    const items=badges(d), bonus=secrets(d);
+    const current=items[selected]||bonus.find(b=>b.i===selected)||items.find(b=>b.unlocked)||bonus[0]||items[0];
     const tiles=items.map(b=>button('award',medal(b)+`<b>${b.name}</b>
       <small>${icon(b.unlocked?'check':'lock')}${b.unlocked?b.rarity:'Locked'}</small>`,'','award tone-'+b.i,
       `data-value="${b.i}" aria-pressed="${current===b}" data-earned="${b.unlocked}"`)).join('');
     return `<section class="vault${chapter?' award-chapter':' shelf'}" aria-label="Achievements">
-      <div class="between">${chapter?big('Your <span class="gold">awards</span>'):'<h2>Achievements</h2>'}<span class="award-total">${icon('trophy')} ${count} of ${items.length} unlocked</span></div>
+      <div class="between">${chapter?big('Your <span class="gold">awards</span>'):'<h2>Achievements</h2>'}<span class="award-total">${icon('trophy')} ${awardSummary(items,bonus)}</span></div>
       <div class="awards" style="--count:${items.length}">${tiles}</div>
+      ${bonus.length?`<div class="secret-awards"><strong>Secret achievements</strong>${bonus.map(b=>
+        button('award',medal(b)+esc(b.name),'','secret-award tone-'+b.i,
+          `data-value="${b.i}" aria-pressed="${current===b}" data-earned="true"`)).join('')}</div>`:''}
       <div class="award-detail tone-${current.i}" aria-live="polite">
-        <div class="stretch"><strong>${current.name}</strong> <span>${current.rarity} · ${current.unlocked?'Unlocked':'Locked'}</span>
-          <p>${current.rule}</p></div>
-        <div class="award-progress"><b>${current.progress}</b><progress value="${current.ratio}" max="1" aria-label="${current.name} progress"></progress></div>
+        <div class="stretch"><strong>${esc(current.name)}</strong> <span>${current.rarity} · ${current.unlocked?'Unlocked':'Locked'}</span>
+          <p>${esc(current.rule)}</p></div>
+        <div class="award-progress"><b>${current.progress}</b><progress value="${current.ratio}" max="1" aria-label="${esc(current.name)} progress"></progress></div>
       </div>
     </section>`;
   }
 
+  function axes(f){
+    return [
+      ['Bingeing','Time on days you watched at least 3 hours',f.bingeSeconds,f.seconds],
+      ['Late nights','Watch time between midnight and 5 am',f.lateSeconds,f.seconds],
+      ['Rewatches','Completed plays that were repeats this year',f.repeatFinishes,f.identifiedFinishes],
+      ['Variety','Different movies and series per 100 named plays',f.titles,f.identifiedPlays],
+      ['Completion','Plays reaching 90% of the runtime, when recorded',f.finishes,f.knownProgress],
+    ].map(([label,definition,n,total])=>{
+      const ratio=Number.isFinite(n)&&Number.isFinite(total)&&n>=0&&n<=total&&total>0?n/total:null;
+      return {label,definition,ratio,value:ratio==null?'—':pct(n,total)};
+    });
+  }
+  function radar(metrics){
+    const labels=[[240,15],[420,126],[340,306],[140,306],[60,126]];
+    const point=(i,r)=>{
+      const angle=2*Math.PI*i/metrics.length;
+      return [(240+122*r*Math.sin(angle)).toFixed(1),(174-122*r*Math.cos(angle)).toFixed(1)];
+    };
+    const points=metrics.map((m,i)=>m.ratio==null?null:point(i,m.ratio));
+    // Break the line on either side of an unknown axis. Zero still has a dot.
+    const shape=points.includes(null)?points.map((p,i)=>{
+      const next=points[(i+1)%points.length];
+      return p&&next?`<path d="M${p}L${next}"/>`:'';
+    }).join(''):`<polygon points="${points.join(' ')}"/>`;
+    return `<svg class="radar" viewBox="0 0 480 340" aria-hidden="true">
+      <g class="radar-grid">
+        ${[1,.75,.5,.25].map(r=>`<polygon points="${metrics.map((_,i)=>point(i,r)).join(' ')}"/>`).join('')}
+        ${metrics.map((_,i)=>`<path d="M240 174L${point(i,1)}"/>`).join('')}
+      </g>
+      <g class="radar-line">${shape}</g>
+      ${points.map(p=>p?`<circle cx="${p[0]}" cy="${p[1]}" r="4.3"/>`:'').join('')}
+      ${metrics.map(({label,value},i)=>`<text x="${labels[i][0]}" y="${labels[i][1]}">${label}<tspan x="${labels[i][0]}" dy="22">${value}</tspan></text>`).join('')}
+    </svg>`;
+  }
+  function fingerprint(d,chapter=false){
+    const f=d.highlights?.fingerprint;
+    if(!f?.seconds) return '';
+    const metrics=axes(f);
+    return `<section class="fingerprint${chapter?'':' shelf'}" aria-label="Your viewing fingerprint">
+      ${chapter?big('Your viewing <span class="gold">fingerprint</span>'):'<h2>Your viewing fingerprint</h2>'}
+      <div class="fingerprint-panel">
+        <figure>${radar(metrics)}<figcaption>0% at the centre · 100% at the edge</figcaption></figure>
+        <div class="fingerprint-key">
+          <dl>${metrics.map(({label,definition,value,ratio})=>`<div><dt>${label}</dt>
+            <dd><b>${value}</b>${definition}${ratio==null?' · No data':''}</dd></div>`).join('')}</dl>
+          <small>Movies and episodes with recorded watch time · Server time</small>
+        </div>
+      </div>
+    </section>`;
+  }
   function posterYear(calendar,month){
     const index=calendar[month]?.pick?month:calendar.findIndex(m=>m.pick);
     const current=calendar[index]?.pick;
@@ -136,9 +201,13 @@ window.ReViewCollection = ({button,cover,esc,icon,kicker,big,number,hours,months
         });
     if(d.split?.plex&&d.split.silo) add('The platform switch','layers',pct(d.split.silo,d.totalSeconds)+' on Silo',
       hours(d.split.plex)+' h on Plex · '+hours(d.split.silo)+' h on Silo',platforms(d));
-    const awards=badges(d),earned=awards.filter(b=>b.unlocked);
-    add('Achievements','trophy',earned.length+' of '+awards.length+' unlocked',earned.map(b=>b.name).join(' · ')||'The collection starts here.',achievements(d,award,true));
+    if(h.fingerprint?.seconds){
+      const values=axes(h.fingerprint).filter(m=>m.ratio!=null).map(m=>m.value+' '+m.label.toLowerCase());
+      add('Your viewing fingerprint','chart',values[0],values.slice(1).join(' · '),fingerprint(d,true));
+    }
+    add('Achievements','trophy',awardSummary(badges(d),secrets(d)),
+      earned(d).join(' · ')||'The collection starts here.',achievements(d,award,true));
     return result;
   }
-  return {chapters,achievements,posterYear};
+  return {chapters,achievements,posterYear,fingerprint,earned};
 };

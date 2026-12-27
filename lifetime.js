@@ -77,10 +77,12 @@ async function bounded(load) {
   const cutoff = setTimeout(() => controller.abort(), deadlineMs - 500);
   let stop;
   try {
-    return await Promise.race([
+    const result = await Promise.race([
       load(controller.signal),
       new Promise(resolve => { stop = setTimeout(() => resolve(unavailable()), deadlineMs); }),
     ]);
+    if (!result.partial) result.checkedAt = Date.now();
+    return result;
   } catch {
     return unavailable();
   } finally {
@@ -89,19 +91,25 @@ async function bounded(load) {
   }
 }
 
-export async function lifetimeHistory({ tautulli, silo, plexId, siloId, cached }) {
+export async function lifetimeHistory({ tautulli, silo, plexId, siloId, cached, refresh = false, details = false }) {
   // Never cache the combined history. A link can change while either
   // provider's per-viewer cache is still warm.
   const tasks = [];
   if (plexId != null) tasks.push(typeof plexId === 'string' && /^\d+$/.test(plexId)
-    ? cached('watchpath:plex:' + plexId, cacheMs, () => bounded(signal => plexHistory(tautulli, plexId, signal)))
+    ? cached('watchpath:plex:' + plexId, cacheMs, () => bounded(signal => plexHistory(tautulli, plexId, signal)), refresh)
     : unavailable());
   if (siloId != null) tasks.push(silo && typeof siloId === 'string' && /^silo:\d+:.+$/.test(siloId)
-    ? cached('watchpath:' + siloId, cacheMs, () => bounded(signal => siloHistory(silo, siloId, signal)))
+    ? cached('watchpath:' + siloId, cacheMs, () => bounded(signal => siloHistory(silo, siloId, signal)), refresh)
     : unavailable());
   const histories = await Promise.all(tasks);
+  const describe = h => ({ history:!h.partial ? 'available' : h.rows.length ? 'partial' : 'unavailable',
+    historyAt:h.checkedAt });
   return {
     rows: histories.flatMap(h => h.rows.map(row => ({ ...row }))),
     partial: histories.some(h => h.partial),
+    ...(details && { sources:{
+      ...(plexId != null && { plex:describe(histories[0]) }),
+      ...(siloId != null && { silo:describe(histories.at(-1)) }),
+    } }),
   };
 }

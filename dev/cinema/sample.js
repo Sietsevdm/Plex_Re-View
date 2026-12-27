@@ -24,7 +24,7 @@ const sample = (() => {
 
   function yearData(board, stories) {
     for (const story of Object.values(stories)) {
-      story.elapsedDays = story.year === 2026 ? 352 : 365;
+      story.elapsedDays = story.year === 2026 ? 352 : story.year === 2024 ? 366 : 365;
       if (story.previous?.samePeriod) story.previous.until = '18 Dec';
     }
     const viewers = board.viewers.slice();

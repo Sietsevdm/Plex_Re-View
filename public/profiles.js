@@ -5,7 +5,7 @@ window.ReViewProfiles = ({state, accountAction, button, avatar, icon, fmt, many,
   const sourceName=key=>`<span class="source-name">${dot(key)}${sources[key]}</span>`;
   const scopeName=()=>sources[state.scope];
   const scopePicker=()=>`<label class="source-picker">${dot(state.scope)}
-    <select aria-label="Server">${Object.entries(sources).map(([id,name])=>`<option value="${id}"${id===state.scope?' selected':''}${id==='plex'&&state.page==='home'&&state.viewer.startsWith('silo:')?' disabled':''}>${name}</option>`).join('')}</select>${icon('down')}</label>`;
+    <select aria-label="Server">${Object.entries(sources).map(([id,name])=>`<option value="${id}"${id===state.scope?' selected':''}${id==='plex'&&['home','compare'].includes(state.page)&&state.viewer.startsWith('silo:')?' disabled':''}>${name}</option>`).join('')}</select>${icon('down')}</label>`;
   const splitBand=(part,width=100)=>`<span class="watch-band" aria-hidden="true"><span style="width:${width}%">${part.plex?`<i style="flex:${Number(part.plex)}"></i>`:''}${part.silo?`<i class="silo" style="flex:${Number(part.silo)}"></i>`:''}</span></span>`;
   const timeStr=seconds=>seconds<3600?Math.round(seconds/60)+' min':fmt(Math.round(seconds/360)/10)+' h';
   const bySource=(part,key)=>`<span class="by-source">${sourceName(key)} <b>${timeStr(part[key])}</b></span>`;

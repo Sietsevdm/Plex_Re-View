@@ -61,17 +61,21 @@ function shuffle(items) {
 
 export const plex = [], silo = [];
 export const currentYear = new Date().getUTCFullYear();
-for (const year of [currentYear - 1, currentYear]) {
+// Preserve the two original seasons of fixtures, then fill the other
+// selectable years so any pair has viewing history in the live demo.
+for (const year of [currentYear - 1, currentYear, currentYear - 2, currentYear - 3, currentYear - 4]) {
   const current = year === currentYear;
+  const age = currentYear - year;
   const targets = current ? [168, 193, 127, 142, 149, 108, 92, 43, 64, 135, 97]
     : [146, 124, 111, 88, 154, 70, 42, 45, 52, 54, 76];
   const seen = new Map();
   [...users, ...accounts].forEach((person, index) => {
     const { user_id, profiles } = person;
-    const favorite = films[(current ? [0, 1, 2, 2, 1, 0, 1, 0, 1, 0, 2] : [2, 0, 1, 1, 2, 1, 0, 2, 1, 0, 2])[index]];
-    const show = series[[0, 3, 1, 0, 6, 5, 0, 10, 0, 1, 8][index]];
+    const favorite = age > 1 ? films[[1,4,3][age-2]] :
+      films[(current ? [0, 1, 2, 2, 1, 0, 1, 0, 1, 0, 2] : [2, 0, 1, 1, 2, 1, 0, 2, 1, 0, 2])[index]];
+    const show = age > 1 ? series[(index+age)%series.length] : series[[0, 3, 1, 0, 6, 5, 0, 10, 0, 1, 8][index]];
     const queue = [];
-    let left = targets[index] * 60;
+    let left = Math.round(targets[index] * 60 * (age > 1 ? 1 - (age - 1) * .13 : 1));
     function add(item, wanted = item.minutes) {
       if (!left) return;
       const minutes = Math.min(wanted, left);

@@ -89,7 +89,7 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
       const data = (await r.json()).response?.data;
       if (!data || String(data.rating_key) !== id) return null;
       const { title, year, media_type, guid, guids } = data;
-      return { title, year, media_type, guid: [guids, guid].flat().filter(Boolean) };
+      return { title, year, media_type, genres:data.genres, guid: [guids, guid].flat().filter(Boolean) };
     } catch {
       return null;
     }
@@ -115,7 +115,7 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     // Protect against stale keys that now point to an unrelated library item.
     if (info.title?.trim().toLowerCase() !== item.title.trim().toLowerCase()
       || (item.year && info.year && Number(item.year) !== Number(info.year))) return null;
-    return { ...item, year: item.year || info.year, guid: info.guid };
+    return { ...item, year: item.year || info.year, guid: info.guid, genres: info.genres };
   }
 
   async function tmdbImageFor(item, kind) {
@@ -159,10 +159,31 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     }
     return result && { ...result, source: 'plex', fallback: primary.reason };
   }
+  async function genres(viewer, refs) {
+    const names = values => (Array.isArray(values) ? values : [])
+      .map(row => row?.name ?? row?.tag ?? row)
+      .filter(name => typeof name === 'string' && name.trim() && name.length <= 64)
+      .map(name => name.trim());
+    return Promise.all(refs.map(async ref => {
+      const entry = items.get(ref);
+      if (!entry || entry.viewer !== viewer) return [];
+      const item = entry.item;
+      const cached = names(item.genres);
+      if (cached.length) return cached;
+      const remote = enabled ? names(await tmdb.genres(item)) : [];
+      if (remote.length) return remote;
+      // Old or Silo-only records may have no Plex key. Require the same
+      // unambiguous series/movie match used for replacement artwork.
+      const id = !libraryImage.test(item.art) && await currentKey(item);
+      const info = await identify(id ? { ...item, art:'/library/metadata/' + id + '/art' } : item);
+      const local = names(info?.genres);
+      return local.length || !info || !enabled ? local : names(await tmdb.genres(info));
+    }));
+  }
   function clear() {
     tmdb.clear();
     identities.clear();
     for (const entry of items.values()) delete entry.search;
   }
-  return { enabled, register, get, plexImage, clear };
+  return { enabled, register, get, genres, plexImage, clear };
 }

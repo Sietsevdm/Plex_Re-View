@@ -67,8 +67,74 @@ window.ReViewSettings = (account, { icon, esc, button, accountAction }) => {
           </div>
         </form>
       </div>
+      ${account.healthToken ? `<section class="settings-panel health-panel" id="connection-health" aria-labelledby="health-title">
+        ${window.ReViewHealth({loading:true},{icon,esc})}
+      </section>` : ''}
     </div>
   </section>`;
+};
+
+// Keep this panel independent of the form. A background check should never
+// discard an unsaved display name or interrupt a privacy change.
+window.ReViewHealth = ({plex, silo, watchpath, error, loading} = {}, {icon,esc}) => {
+  function time(label, value) {
+    if (!Number.isFinite(value) || value <= 0) return '';
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    const stamp = date.toLocaleString('en-GB',{day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+    return `<small class="health-time">${label} <time datetime="${date.toISOString()}">${esc(stamp)}</time></small>`;
+  }
+  function card(name, state, tone, explanation, extra = '') {
+    return `<li><div class="health-heading"><b>${name}</b>
+      <span class="health-state ${tone}">${state}</span></div>
+      <small>${explanation}</small>${extra}</li>`;
+  }
+  function personal(name, source) {
+    if (source.link === 'off') return card(name,'Sign-in off','quiet','Silo sign-in is disabled on this server.');
+    if (source.link === 'unlinked') return card(name,'Not linked','quiet',`Link ${name} to include your viewing here.`);
+    const primary = source.link === 'signed-in';
+    const history = source.history === 'available' ? 'Playback history is available.'
+      : source.history === 'partial' ? 'Some playback history is missing.' : 'Playback history is unavailable.';
+    const stamp = source.checkedAt ? time('Last successful library check',source.checkedAt) : time('History checked',source.historyAt);
+    if (source.status === 'library') {
+      return source.history === 'available'
+        ? card(name,primary?'Signed in':'Linked','good','Watched titles and playback history are available.',stamp)
+        : card(name,'Partial','warn','Watched titles are available. ' + history,stamp);
+    }
+    if (source.status === 'history') {
+      return source.history === 'available' ? card(name,'History only','quiet','Playback history is available. Library checks are off.',stamp)
+        : card(name,source.history === 'partial'?'Partial':'Unavailable','warn',history,stamp);
+    }
+    if (source.status === 'catalog') return card(name,'Waiting','warn','Library checks need the Watchpath catalog. ' + history,stamp);
+    if (source.status === 'partial') return card(name,'Partial','warn','Some watched titles couldn’t be checked. ' + history,stamp);
+    if (source.status === 'missing') return card(name,'Unavailable','bad','Your linked account is no longer available on this server.');
+    if (['signin','discovery','server'].includes(source.status)) {
+      const message = source.status === 'server' ? 'Plex didn’t list the server for this account.'
+        : source.status === 'discovery' ? 'Plex couldn’t find the server.'
+        : primary && name === 'Silo' ? 'Sign in again with Silo to check watched titles.' : 'Reconnect to check watched titles.';
+      const action = !primary ? ['accounts','Manage link'] : name === 'Plex' ? ['reconnect-plex','Reconnect Plex'] : null;
+      const link = action ? `<button type="button" class="textlink" data-cmd="${action[0]}">${action[1]}</button>` : '';
+      return card(name,source.status === 'signin'?'Sign-in needed':'Check access','warn',message+' '+history,stamp+link);
+    }
+    return card(name,'Unavailable','bad','Couldn’t check watched titles. ' + history,stamp);
+  }
+  function catalog() {
+    const stamp = time('Catalog checked',watchpath.checkedAt);
+    if (watchpath.status === 'off') return card('Watchpath','Off','quiet','Franchise guides are disabled on this server.');
+    if (watchpath.status === 'available') return card('Watchpath','Available','good','Provides franchise guides and viewing order.',stamp);
+    if (watchpath.status === 'cached') return card('Watchpath','Cached','warn','Couldn’t refresh the catalog. Using the last copy.',stamp);
+    return card('Watchpath','Unavailable','bad','Couldn’t load the franchise catalog.');
+  }
+  return `<div class="health-toolbar">
+    <h2 id="health-title">${icon('link')}Connection health</h2>
+    <button class="textlink" type="button" data-cmd="refresh-health" ${loading?'disabled':''}>${icon('refresh')}${loading?'Checking…':'Check again'}</button>
+  </div>
+  <div role="status" aria-live="polite" aria-busy="${!!loading}">
+    <p class="settings-status"></p>
+    ${error ? '<p>Couldn’t check your connections. Try again in a moment.</p>' : ''}
+    ${plex && silo && watchpath ? `<ul class="health-list">${personal('Plex',plex)}${personal('Silo',silo)}${catalog()}</ul>`
+      : loading ? '<p>Checking your accounts and franchise guides. Large libraries can take a minute.</p>' : ''}
+  </div>`;
 };
 
 // Keep the saved alias and Taste Twin choice intact while anonymity overrides both.

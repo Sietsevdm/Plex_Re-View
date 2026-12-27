@@ -103,6 +103,7 @@ export function createTmdb({ token, apiKey } = {}) {
     }
     if (!item) return null;
     if (/^\d+$/.test(item.id)) entry.id = item.id;
+    if (Array.isArray(item.genres)) entry.genres = item.genres;
     entry.reason = 'no-image';
     const thumb = image(item?.poster_path, 500), art = image(item?.backdrop_path, 1280);
     return thumb || art ? { thumb, art } : null;
@@ -159,5 +160,20 @@ export function createTmdb({ token, apiKey } = {}) {
     return src ? { src } : { reason: gallery.reason || (failedURL ? 'image-unavailable' : 'no-image') };
   }
 
-  return { lookup: item => match(item).promise, select, clear: () => cache.clear() };
+  // Direct ID lookups already include genre names. For search hits only
+  // request details when credits are opened, sharing the same verified ID.
+  async function genres(item) {
+    const entry = match(item);
+    await entry.promise;
+    if (entry.genres) return entry.genres;
+    if (!entry.id || retryAt > Date.now()) return [];
+    entry.genreRequest ??= get(item.type + '/' + entry.id, {}, AbortSignal.timeout(3000))
+      .then(data => Array.isArray(data?.genres) ? data.genres : [])
+      .catch(() => {
+        entry.until = Math.min(entry.until, Date.now() + 60000);
+        return [];
+      });
+    return entry.genreRequest;
+  }
+  return { lookup: item => match(item).promise, select, genres, clear: () => cache.clear() };
 }
