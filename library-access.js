@@ -1,7 +1,6 @@
 import { readLibrary } from './library-readers.js';
 import { seasonsFor } from './watchpath.js';
 import { siloBase } from './silo.js';
-import { sessionSeconds } from './session-store.js';
 
 // These are viewer requests. Neither server's owner/monitoring key is an
 // input, and credentials must never follow an upstream redirect.
@@ -232,8 +231,8 @@ export function librarySessions({store, restore} = {}) {
       const key = store ? store.enrol(cookie) : cookie;
       remove(key, id);
       if (sessions.size >= 2048 && !sessions.has(key)) remove(sessions.keys().next().value);
-      const expiry = Number(cookie.split('.')[1]);
-      const until = id.startsWith('silo:') ? Math.min(expiry, Date.now() + sessionSeconds.silo * 1000) : expiry;
+      // Linking or reconnecting either provider never extends the browser session.
+      const until = Number(cookie.split('.')[1]);
       install(key, {id, secondary, until}, reader);
     },
     async read(cookie, ids, catalog, refresh) {

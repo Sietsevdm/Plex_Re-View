@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { writeData } from './sources.js';
 import { siloProfileId } from './silo.js';
 
-export const sessionSeconds = Object.freeze({plex:30 * 86400, silo:12 * 3600});
 const format = 'Re-View viewer sessions v1';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const scope = url => url && digest(url.replace(/\/+$/, ''));
