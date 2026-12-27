@@ -39,7 +39,8 @@ function tautulli(cmd, q) {
   }
   if (cmd === 'get_history') {
     const from = Date.parse(q.get('after')) / 1000 || 0, to = Date.parse(q.get('before')) / 1000 || Infinity;
-    const rows = plex.filter(r => r.started >= from && r.started < to);
+    const rows = plex.filter(r => r.started >= from && r.started < to &&
+      (!q.has('user_id') || String(r.user_id) === q.get('user_id')));
     const order = q.get('order_column'), direction = q.get('order_dir') === 'asc' ? 1 : -1;
     if (order === 'duration' || order === 'started') rows.sort((a, b) => direction * (a[order] - b[order]));
     const start = Number(q.get('start')) || 0, length = Number(q.get('length')) || rows.length;
@@ -176,7 +177,10 @@ function handle(req, res) {
     return json({ accounts, total_accounts: accounts.length });
   }
   if (pathname === '/api/v2/admin/playback-history') {
-    const rows = silo.filter(r => r.started_at >= q.get('started_after') && r.started_at < q.get('started_before'));
+    const rows = silo.filter(r => (!q.has('started_after') || r.started_at >= q.get('started_after')) &&
+      (!q.has('started_before') || r.started_at < q.get('started_before')) &&
+      (!q.has('user_id') || String(r.user_id) === q.get('user_id')) &&
+      (!q.has('profile_id') || r.profile_id === q.get('profile_id')));
     const offset = Number(q.get('cursor')) || 0, end = offset + Number(q.get('limit'));
     return json({ items: rows.slice(offset, end), page: { has_more: end < rows.length, next_cursor: String(end) } });
   }

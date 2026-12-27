@@ -136,7 +136,7 @@
   & .hero .photo .focus-right{object-position:81% center}
   & [data-scene-art]{position:absolute;inset:0;opacity:0;transition:opacity .85s ease}
   & [data-scene-art].current{opacity:1}
-  & .hero .photo .poster-wash{filter:blur(16px) brightness(.74);transform:scale(1.09);object-position:50% 34%}
+  & .photo img.poster-wash{filter:blur(16px) brightness(.74);transform:scale(1.09);object-position:50% 34%}
   & .shade{
     background:linear-gradient(to top,var(--ink) 0%,rgba(11,12,14,.58) 17%,transparent 39%),
     linear-gradient(90deg,rgba(8,9,11,.95) 0%,rgba(8,9,11,.65) 30%,rgba(8,9,11,.06) 66%,transparent),
@@ -419,7 +419,6 @@
   & .continuous .screen{scroll-margin-top:68px;border-bottom:1px solid var(--line)}
   & .continuous .scene{animation:none}
   & .continuous .scene.in{animation:rv-enter .55s ease-out}
-  & .continuous .screen:nth-of-type(even) .photo img{transform:scaleX(-1);opacity:.6}
   & .continuous .screen .photo{mask-image:linear-gradient(to bottom,transparent,#000 20%,#000 85%,transparent)}
   & .continuous .screen .wash{mask-image:linear-gradient(to bottom,transparent,#000 28%,#000 72%,transparent)}
   & .continuous .screen .scene .list li{padding-block:10px}

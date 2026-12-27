@@ -50,10 +50,11 @@ test('one catalog request is shared across viewers and contains no credentials, 
     play('Other',{ user_id:8 }), play('Sequel',{started:started - 365 * 86400})];
   const art=[];
   const data = guide.summary(catalog,history,'7',year,item=>art.push(item));
-  assert.equal(art.length,1);
+  assert.equal(art.length,2);
   assert.equal(data.url,config.WATCHPATH_PUBLIC_URL);
   assert.equal(data.unfinished[0].poster.thumb,'/library/metadata/127/thumb');
-  assert.equal(data.unfinished.length,1);
+  assert.deepEqual(data.unfinished.map(f=>f.id),['dune','other']);
+  assert.ok(!data.suggestions.some(f=>f.id==='other'));
   assert.equal(data.unfinished[0].gap,'Dune: Part Two');
   assert.equal(data.suggestions[0].id,'starwars');
   assert.match(data.suggestions[0].reason,/Dune/);
@@ -150,4 +151,65 @@ test('the offline Watchpath demo can open every recommended and unfinished franc
   assert.equal(data.unfinished.length,2);
   assert.equal(data.suggestions.length,3);
   for(const item of [...data.unfinished,...data.suggestions]) assert.ok(html.includes('id="watch/'+item.id+'"'));
+});
+
+test('lifetime progress crosses years and sources while the selected year sets the order',async t=>{
+  const {catalog:load,summary}=await setup(t);
+  const catalog=await load();
+  const rows=[play('Dune',{year:2021}),play('Other',{started:started-365*86400,duration:20000}),
+    episode(1,1,{started:started-365*86400}),episode(1,2,{user_id:'silo:17:a'}),
+    play('Sequel',{user_id:'silo:18:a'})];
+  const result=year=>summary(catalog,rows,['7','silo:17:a'],year);
+  assert.equal(result(2026).unfinished.find(f=>f.id==='crime').finished,1);
+  assert.equal(result(2026).unfinished.at(-1).id,'other');
+  assert.equal(result(2025).unfinished[0].id,'other');
+  assert.equal(result(2025).unfinished.find(f=>f.id==='other').finished,1);
+  rows.push(play('Sequel',{user_id:'silo:17:a',started:started-365*86400}));
+  for(const year of [2025,2026]){
+    assert.ok(!result(year).unfinished.some(f=>f.id==='other'));
+    assert.ok(!result(year).suggestions.some(f=>f.id==='other'));
+  }
+});
+
+test('Watchpath completions win, partial episodes combine with fallback history, started titles stay out of suggestions',async t=>{
+  const {catalog:load,summary}=await setup(t);
+  const catalog=await load();
+  const sync={status:'mixed',providers:['plex'],syncedAt:started*1000,byId:new Map([
+    ['crime',{available:['s1'],watched:[],episodes:{s1:['1.1']},started:true}],
+    ['other',{available:['Other','Sequel'],watched:['Other','Sequel'],episodes:{},started:true}],
+    ['starwars',{available:['A New Hope'],watched:[],episodes:{},started:true}]
+  ])};
+  const rows=[episode(1,2),play('Other',{percent_complete:5})];
+  const recap=partial=>summary(catalog,rows,['7','silo:20:x'],year,null,sync,partial);
+  assert.equal(recap().unfinished.find(p=>p.id==='crime').finished,0);
+  rows.push(episode(1,2,{user_id:'silo:20:x'}));
+  const guide=recap();
+  assert.equal(guide.unfinished.find(p=>p.id==='crime').finished,1);
+  assert.ok(!guide.unfinished.some(p=>p.id==='other'));
+  assert.deepEqual(guide.suggestions.map(p=>p.id),['dune']);
+  assert.ok(guide.unfinished.find(p=>p.id==='starwars').verified);
+  assert.match(render(guide),/Watchpath · Plex/);
+  assert.match(render(guide),/Watchpath settings/);
+  assert.deepEqual(recap(true).suggestions,[]);
+  assert.deepEqual(recap(true).unfinished,[]);
+});
+test('sync failures, invalid responses and wrong provider scopes fall back without exposing credentials',async t=>{
+  let reply;
+  const calls=t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(url,'http://guide:8098/app/integrations/re-view/progress');
+    assert.equal(options.redirect,'error');
+    return Response.json(reply);
+  });
+  const guide=createWatchpath({...config,WATCHPATH_SYNC_SECRET:'x'.repeat(32)});
+  const progress=()=>guide.progress({plexId:'7'});
+  const valid={version:1, providers:['plex'],syncedAt:Date.now(),franchises:[]};
+  for(reply of [null,{}, {...valid,providers:['silo']},{...valid,franchises:[{}]}, {...valid,syncedAt:'today'}]){
+    assert.deepEqual(await progress(),{status:'offline'});
+  }
+  reply=valid;
+  assert.equal((await progress()).status,'synced');
+  const short=createWatchpath({...config,WATCHPATH_SYNC_SECRET:'x'});
+  assert.deepEqual(await short.progress({plexId:'7'}),{status:'offline'});
+  assert.deepEqual(await createWatchpath(config).progress({plexId:'7'}),{status:'history'});
+  assert.equal(calls.mock.callCount(),6);
 });

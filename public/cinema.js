@@ -101,8 +101,9 @@
     const top = (show?.seconds||0) > (movie?.seconds||0) ? show : movie;
     return top?.seconds > 0 ? top : null;
   }
+  const photo = image => `<div class="photo">${image}</div><div class="shade"></div>`;
   const art = (src = backdropURL(wrapped())) =>
-    `<div class="photo">${src?`<img alt="" src="${esc(src)}"${demo && src===demo.backdrops.Severance?' class="focus-right"':''}>`:''}</div><div class="shade"></div>`;
+    photo(src?`<img alt="" src="${esc(src)}"${demo && src===demo.backdrops.Severance?' class="focus-right"':''}>`:'');
   const kicker = s => `<div class="kicker">${s}</div>`;
   const big = s => `<h1 class="display">${s}</h1>`;
   const metric = (label,value,detail='',cls='') => `<div class="box ${cls}"><small>${label}</small><strong>${value}</strong>${detail?`<p>${detail}</p>`:''}</div>`;
@@ -265,12 +266,11 @@
   }
   const featureLabel = item => `<span class="highlight-name">${lettering(item)}</span>
     <span class="byline">${icon(item.kind)}<b>Most watched ${mediaLabel(item.kind)}</b><span>${hours(item.seconds)} h</span><span>${many(item.plays,item.kind==='shows'?'episode':'play')}</span>${icon('next')}</span>`;
-  function heroImage(item){
+  function backdropImage(item,loading='fetchpriority="high"'){
     const wide=wideURL(item), poster=posterURL(item);
     if(!wide && !poster) return '';
     const cls=!wide?'poster-wash':demo && wide===demo.backdrops.Severance?'focus-right':'';
-    return `<img alt="" class="${cls}" src="${esc(wide||poster)}" ${wide&&poster?'data-poster="'+esc(poster)+'"':''}
-      fetchpriority="${item.kind===state.feature?'high':'low'}">`;
+    return `<img alt="" class="${cls}" src="${esc(wide||poster)}" ${wide&&poster?'data-poster="'+esc(poster)+'"':''} ${loading}>`;
   }
   function featureStrip(items){
     if(items.length<2) return '';
@@ -331,7 +331,7 @@
     state.feature=top?.kind||'';
     const spotlight = top ? `<button type="button" class="title-art" data-cmd="feature" data-value="${top.kind}" data-caption="${esc(top.title)}" aria-label="${esc(featureTitle(top))}" aria-live="${state.rotate?'off':'polite'}">${featureLabel(top)}</button>` : '';
     const controls = featureStrip(items);
-    const photos = items.map(item=>`<div data-scene-art="${item.kind}" class="${item===top?'current':''}">${heroImage(item)}</div>`).join('');
+    const photos = items.map(item=>`<div data-scene-art="${item.kind}" class="${item===top?'current':''}">${backdropImage(item,item===top?'fetchpriority="high"':'fetchpriority="low"')}</div>`).join('');
     const latest = demo ? account.years.find(y=>demo.years[y].stories[state.viewer].plays) : account.years.find(y=>y!==d.year);
     const empty = servers&&state.scope!=='all'
       ? big('No plays<br>on '+serverName())+`<p>${who} has no activity here in ${d.year}.</p>${button('scope','Show all servers','layers','action primary','data-value="all"')}`
@@ -340,9 +340,10 @@
     const notice=state.accountNotice&&account.linked?`<div class="link-result welcome" role="status">
       <i aria-hidden="true">${icon('play')}${icon('screen')}</i><div><b>Welcome, ${who}!</b><small>${state.accountNotice}</small></div></div>`:
       state.accountNotice?`<div class="link-result row" role="status">${icon('check')}${state.accountNotice}</div>`:'';
-    const hero = `<section class="hero pad${d.plays?'':' login'}"><div class="photo">${photos}</div><div class="shade"></div>
+    const hero = `<section class="hero pad${d.plays?'':' login'}">${photo(photos)}
       <div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}${notice}</div>${controls}</section>`;
-    if(!d.plays) return hero;
+    const guide=window.ReViewWatchpath?.(d.watchpath,{esc,icon,cover})||'';
+    if(!d.plays) return hero+(guide?`<div class="pad">${guide}</div>`:'');
     const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]]);
     const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
     if(!d[state.media].top.length) state.media = d.shows.top.length?'shows':'movies';
@@ -353,7 +354,7 @@
       metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
     return `${hero}<div class="pad">${strip}${servers?.sourceRow(d)||''}${chapterShelf(d)}${shelf}
       ${collection.achievements(d,state.award)}
-      ${window.ReViewWatchpath?.(d.watchpath,{esc,icon,cover})||''}
+      ${guide}
       <section class="lower"><h2>Explore your year</h2><div class="chapterlist">
         ${chapter('chart','Viewing habits',many(d.activeDays,'active day'),`<div class="grid2">${bars('By hour',d.hours,times)}${bars('By month',d.months,months)}${compare}${metric('Time watched',(d.totalSeconds/86400).toFixed(1)+' days',many(d.plays,'play')+' · '+many(d.shows.count,'TV show'))}${metric('Favourite day',weekdays[peak(d.weekdays)],'Peak hour at '+times[peak(d.hours)]+', busiest month in '+months[peak(d.months)])}</div>`)}
         ${chapter('flame','Memorable days',hours(d.binge.seconds)+' h in one day',`<div class="grid2">${metric('Biggest binge',hours(d.binge.seconds)+' hours',day(d.binge.day)+' · '+esc(d.binge.top?.title))}${metric('Longest streak',many(d.streak,'day'),'Ending '+day(d.streakEnd))}${bookends(d)}</div>`)}
@@ -810,6 +811,27 @@
       <div class="transport">${button('back','Top 5','back','textlink')}<div class="row">
       ${round('posterprev','Previous title','prev')}<span class="badge">${pad(state.index+1)} / ${pad(list.length)}</span>${round('posternext','Next title','next')}</div></div></section>`;
   }
+  const illustrated=s=>s.illustration||s.label==='The Night Owl';
+  // Alternate ranks across the viewer's top five shows and films, starting
+  // with the most watched. Assign by chapter order so jumping back, pausing
+  // and switching to the scroll view all keep the same backgrounds.
+  function chapterBackdrops(d,entries){
+    const lists=features(d).map(first=>[first,...d[first.kind].top.slice(1,5)]);
+    const pool=new Map();
+    for(let i=0;i<5;i++) for(const list of lists){
+      const item=list[i];
+      if(!(item?.seconds>0)) continue;
+      const src=wideURL(item)||posterURL(item);
+      if(src&&!pool.has(src)) pool.set(src,item);
+    }
+    if(!pool.size) return;
+    const picks=[...pool.values()];
+    let next=0;
+    for(const scene of entries){
+      if(scene.cover||illustrated(scene)) continue;
+      scene.backdrop=picks[next++%picks.length];
+    }
+  }
   function scenes(d){
     const entries = [];
     function add(label,title,body,aside='',extra='',cover=null,illustration=''){
@@ -832,9 +854,9 @@
       const top = d[kind].top;
       if(!top.length) continue;
       entries.push({label:kind==='shows'?'Top show':'Top movie',cover:top[0],poster:true,html:spotlight(top[0],kind,0,true)});
-      if(top.length>1) add('Top '+kind,big(kind==='shows'?'The usual suspects':'Now showing'),'','',titleList(top,kind),top[0]);
+      if(top.length>1) add('Top '+kind,big(kind==='shows'?'The usual suspects':'Now showing'),'','',titleList(top,kind),top[1]);
     }
-    add('Daily rhythm',big(times[peak(d.hours)]),'Your peak hour. '+weekdays[peak(d.weekdays)]+' was your favourite day to watch.','',bars('Watch time by hour',d.hours,times),d.shows.top[0]);
+    add('Daily rhythm',big(times[peak(d.hours)]),'Your peak hour. '+weekdays[peak(d.weekdays)]+' was your favourite day to watch.','',bars('Watch time by hour',d.hours,times));
     const m=peak(d.months);
     add('Busiest month',big(months[m]),hours(d.months[m])+' hours in a single month.','',bars('Watch time by month',d.months,months));
     if(d.binge){
@@ -860,17 +882,20 @@
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
     if(d.twin) entries.push({label:'Taste twin',cover:sharedItem(d.twin,0),html:twinScene(d.twin)});
     const [main,...more] = personality(d);
-    add('Viewer personality',big(main[1]),main[2],more.length?'Also a bit of '+more.map(t=>t[1]).join(' · '):'','',d.movies.top[3]);
+    add('Viewer personality',big(main[1]),main[2],more.length?'Also a bit of '+more.map(t=>t[1]).join(' · '):'');
     add(esc(d.user.name)+' · '+d.year,big('Your Re-View'),'','',
       stats([['clock',hours(d.totalSeconds),'Hours'],['play',fmt(d.plays),'Plays'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]])+summary(d)+
       `<div class="cluster">${button('card','Share card','share','action primary')}${button('leaderboard','Leaderboard','trophy')}</div>`);
+    chapterBackdrops(d,entries);
     return entries;
   }
   function sceneFrame(s,live=false){
     const art=s.illustration;
     const illustration=art?`<div class="chapter-art" data-motion="${art.motion}" data-tier="${art.tier}"><img alt="${esc(art.alt)}" src="${demo?'':'/'}${esc(art.src)}" loading="lazy"></div>`:'';
     const layout=illustration?' illustrated':s.poster?' withposter':'';
-    return `${illustration||s.label==='The Night Owl'?'':wash(s.cover)}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
+    const background=illustrated(s)?'':s.backdrop?
+      photo(backdropImage(s.backdrop,live?'fetchpriority="high"':'loading="lazy"')):wash(s.cover);
+    return `${background}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.html}</section>`;
   }
   const previewLabels={'Biggest binge':'Biggest binge','Transcode shame':'Transcode','The graveyard':'Graveyard'};
   const artPreviews = {
@@ -1027,14 +1052,15 @@
     };
     const [value,description]=pick?[pick.title,hours(pick.seconds)+' h · '+many(pick.plays,'play')]:
       details[label]||(scene.glyph?[scene.detail,scene.description]:[change(d),'Change in watch time']);
-    return {number:index+1,label,value,description,
+    return {number:index+1,label,value,description,backdrop:scene.backdrop,
       src:scene.illustration?.src||posterURL(scene.cover||pick)};
   }
   function cardPage(d){
     const {privacy,design,chapterIndex}=state.card;
-    const labels=shareChapters(d).map(s=>s.label);
+    const all=shareChapters(d), labels=all.map(s=>s.label);
+    const backdrop=all[chapterIndex]?.backdrop;
     const title=labels[chapterIndex]||'Full recap';
-    return `<section class="screen">${art()}${closebar()}<div class="share">
+    return `<section class="screen">${backdrop?photo(backdropImage(backdrop)):art()}${closebar()}<div class="share">
       <div class="copy">${kicker((privacy?'Re-View':esc(d.user.name))+' · '+d.year)}${big('Your share card')}
       <p>Save your highlights as a story-size image.</p>
       ${reviewCardControls({privacy,design,chapterIndex,labels})}
@@ -1056,7 +1082,10 @@
     try{
       const {design,privacy,chapterIndex}=state.card;
       const chapter=cardChapter(d,chapterIndex);
-      const [hero,poster,logo,art] = await Promise.all([load(backdropURL(d)),load(posterURL(fav)),load('/logo.svg?v=3'),load(chapter?.src)]);
+      const [hero,poster,logo,art] = await Promise.all([
+        load(chapter?.backdrop?wideURL(chapter.backdrop):backdropURL(d)),
+        load(posterURL(chapter?.backdrop||fav)),load('/logo.svg?v=3'),load(chapter?.src)
+      ]);
       if(!canvas.isConnected) return;
       if(chapter) chapter.art=art;
       const opts = {canvas,d,design,privacy,chapter,persona:personality(d)[0][1],server:servers?.scopeName()||account.server,rankLabel:rankLabel(),hero,poster,logo,accent:theme.accent};
@@ -1341,6 +1370,31 @@
     const section=$('.server-records');
     if(section) section.innerHTML=serverRecords(payload);
   }
+  async function loadGuide(refresh=false){
+    const data=payload, id=requestId;
+    if(demo||state.page!=='home'||!data?.guideToken||!data.watchpath||refresh&&data.watchpath.loading) return;
+    const {url}=data.watchpath;
+    if(refresh){
+      data.watchpath={...data.watchpath,loading:true};
+      const el=$('.watchpath');
+      if(el) el.outerHTML=window.ReViewWatchpath(data.watchpath,{esc,icon,cover});
+    }
+    let result;
+    try{
+      result=await live.watchpath(state.year,data.guideToken);
+    }catch(error){
+      if(id!==requestId||payload!==data) return;
+      if(error.status===401) return showLogin();
+      if(error.status===409){clearSession();return route()}
+      result={url,unavailable:true};
+    }
+    if(id!==requestId||payload!==data) return;
+    data.watchpath=result;
+    const el=$('.watchpath');
+    if(!el) return;
+    el.outerHTML=window.ReViewWatchpath(result,{esc,icon,cover});
+    if(refresh) $('[data-cmd=refresh-guide]')?.focus({preventScroll:true});
+  }
   async function loadPage(focus='',offerLink=false){
     stopRotation();
     missingLogos.clear();
@@ -1358,6 +1412,7 @@
       if(id!==requestId) return;
       payload=data;
       render({reset:true,focus});
+      if(data.guideToken) void loadGuide();
     }catch(error){if(id===requestId) loadError(error)}
     if(offerLink&&id===requestId) offerAccountLink();
   }
@@ -1584,6 +1639,7 @@
     const t=e.target.closest('button');
     if(!t||t.disabled) return;
     const {cmd,value}=t.dataset;
+    if(cmd==='refresh-guide') return loadGuide(true);
     if(cmd==='peek'){quickView(t,Number(value));remember();return}
     if(cmd==='unpeek'){dismissPeek(true);remember();return}
     if(cmd==='switchfeature'){

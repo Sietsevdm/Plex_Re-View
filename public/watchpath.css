@@ -1,5 +1,11 @@
 #rv-cinema .watchpath{
   & .textlink{min-height:36px;color:var(--gold)}
+  & .wp-links,& .wp-status{display:flex;align-items:center;gap:4px 18px;flex-wrap:wrap}
+  & .wp-links button{color:var(--soft)}
+  & .wp-links button:disabled{opacity:.55}
+  & .wp-status{color:var(--soft);font-size:13px;line-height:1.55;margin-top:8px;gap:4px 12px}
+  & .wp-status .textlink{font:inherit;min-height:28px}
+  &[aria-busy="true"] .wp-links button svg{animation:wp-refresh 1.2s linear infinite}
   & h3{margin-top:24px}
   & p{margin-top:6px;font-size:13px}
   & summary{color:var(--soft);font-size:13px;padding:12px 0}
@@ -29,6 +35,8 @@
   & .wp-pick small{margin:0 0 6px}
   & .wp-pick strong{margin-bottom:6px}
 }
+@keyframes wp-refresh{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#rv-cinema .watchpath[aria-busy="true"] .wp-links button svg{animation:none}}
 @container cinema (max-width:1080px){
   #rv-cinema .watchpath .wp-grid{grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr))}
 }

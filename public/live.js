@@ -103,6 +103,7 @@ const live = (() => {
     linkSilo: (linkToken, signal) => api('link/silo/start', 'POST', { linkToken }, signal),
     unlink: linkToken => api('link/unlink', 'POST', { linkToken }),
     saveSettings: data => api('settings', 'POST', data),
+    watchpath: (year, guideToken) => api('watchpath', 'POST', {year, guideToken}),
     pollSilo: (signal, flowId) => api('auth/silo/poll', 'POST', approval(flowId), signal),
     selectSilo: (profile, signal, flowId) => api('auth/silo/select', 'POST', { ...profile, ...approval(flowId) }, signal),
     cancelSilo: flowId => api('auth/silo/cancel', 'POST', approval(flowId)),
