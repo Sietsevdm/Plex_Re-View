@@ -2,19 +2,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createHmac } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-const change = { plexId: '2', siloId: 'silo:37:default', link: true };
-const post = '/api/admin/links?year=2024';
+const siloId = 'silo:37:default';
+const link = { link: true };
+const old = '/api/admin/links?year=2024';
 const story = '/api/wrapped?year=2024';
+const linkSilo = '/api/link/silo/start', linkPlex = '/api/link/plex/start', unlink = '/api/link/unlink';
+const poll = '/api/auth/silo/poll', select = '/api/auth/silo/select', check = '/api/auth/check';
+const me = '/api/me', admin = '/api/admin?year=2024';
 
-async function setup(t, offline = false, login = false, plexUsers = [
-  { user_id: 1, username: 'Owner', is_admin: 1 }, { user_id: 2, username: 'Same' },
-]) {
+async function setup(t, { offline = false, login = true } = {}) {
+  const plexUsers = [{ user_id: 1, username: 'Owner', is_admin: 1 }, { user_id: 2, username: 'Same' }];
+  const upstream = {
+    plex: 2, silo: '37', pending: false, profiles: [{ id: 'default', name: 'Same', has_pin: false }],
+  };
+  let time = Date.now(), nextPin = 0;
+  const advance = (ms = 2000) => { time += ms; };
+  t.mock.method(Date, 'now', () => time);
   const dir = mkdtempSync(join(tmpdir(), 're-view-routes-'));
   const env = process.env;
   t.after(() => { process.env = env; rmSync(dir, { recursive: true, force: true }); });
@@ -25,17 +33,30 @@ async function setup(t, offline = false, login = false, plexUsers = [
   t.mock.method(http, 'createServer', fn => { handle = fn; return { listen() {} }; });
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const { hostname, pathname, searchParams: q } = new URL(input);
+    if (hostname === 'plex.tv') {
+      if (pathname === '/api/v2/pins') return Response.json({ id: ++nextPin, code: 'approve' });
+      if (/^\/api\/v2\/pins\/\d+$/.test(pathname))
+        return Response.json({ authToken: upstream.pending ? null : 'private-test-plex' });
+      assert.equal(pathname, '/api/v2/user');
+      assert.equal(options.headers['X-Plex-Token'], 'private-test-plex');
+      return Response.json({ id: upstream.plex, username: 'private-test-username' });
+    }
     if (hostname === 'silo.test') {
       if (pathname.endsWith('/device/start')) {
         assert.equal(options.headers.Authorization, undefined);
         return Response.json({ device_code: 'private-test-device', user_code: '1234-5678', interval: 1, expires_in: 900 });
       }
       if (pathname.endsWith('/device/poll')) return Response.json({
-        status: 'approved', tokens: { user: { id: '37', role: 'admin' }, access_token: 'private-test-user', expires_in: 300 },
+        status: 'approved', tokens: { user: { id: upstream.silo, role: 'admin' }, access_token: 'private-test-user', expires_in: 300 },
       });
       if (pathname.endsWith('/profiles')) {
         assert.equal(options.headers.Authorization, 'Bearer private-test-user');
-        return Response.json({ items: [{ id: 'default', name: 'Same', has_pin: false }] });
+        return Response.json({ items: upstream.profiles });
+      }
+      if (pathname.endsWith('/verify-pin')) {
+        assert.equal(options.headers.Authorization, 'Bearer private-test-user');
+        const valid = JSON.parse(options.body).pin === '1234';
+        return Response.json({ valid, profile_token: valid ? 'private-test-proof' : null });
       }
       if (pathname.endsWith('/auth/logout')) return new Response(null, { status: 204 });
       if (offline) return new Response('private-test-token', { status: 403 });
@@ -45,6 +66,7 @@ async function setup(t, offline = false, login = false, plexUsers = [
       ] });
       if (pathname.endsWith('/bandwidth')) return Response.json({ summary: { playback_egress_bytes: 4300 },
         points: [{ date: '2024-06-01', playback_egress_bytes: 4300 }] });
+      if (pathname.endsWith('/playback-history') && upstream.delayHistory) await upstream.delayHistory();
       if (pathname.endsWith('/playback-history')) return Response.json({
         page: { has_more: false, next_cursor: null },
         items: [2023, 2024].map(y => ({
@@ -66,77 +88,295 @@ async function setup(t, offline = false, login = false, plexUsers = [
     return Response.json({ response: { result: 'success', data } });
   });
   await import('./server.js?routes=' + encodeURIComponent(t.name));
-  const jar = new Map();
-  return async (url, user = '2', data, status = 200, type = 'application/json') => {
-    const v = user + '.' + (Date.now() + 60000);
-    const cookie = user === 'browser' ? [...jar.values()].join('; ') :
-      user ? 'rv=' + v + '.' + createHmac('sha256', 'test-secret').update('rv' + v).digest('base64url') : '';
-    const req = Object.assign(Readable.from(data ? [Buffer.from(JSON.stringify(data))] : []),
-      { url, method: data ? 'POST' : 'GET', headers: { cookie, 'content-type': type } });
-    const res = {
-      writeHead(code) { this.status = code; }, end(body) { this.body = body; },
-      setHeader(name, value) { this[name] = value; }, getHeader(name) { return this[name]; },
-    };
-    await handle(req, res);
-    for (const header of [res['Set-Cookie'] || []].flat()) {
-      assert.match(header, /HttpOnly; SameSite=Lax/);
-      assert.doesNotMatch(header, /private-test|silo:37:/);
-      jar.set(header.split('=')[0], header.split(';')[0]);
+  function client() {
+    const jar = new Map();
+    async function request(url, data, status = 200, headers = {}) {
+      const req = Object.assign(Readable.from(data ? [Buffer.from(JSON.stringify(data))] : []),
+        { url, method: data ? 'POST' : 'GET', headers: {
+          cookie: [...jar.values()].join('; '), 'content-type': 'application/json', ...headers,
+        } });
+      const res = {
+        writeHead(code) { this.status = code; }, end(body) { this.body = body; },
+        setHeader(name, value) { this[name] = value; }, getHeader(name) { return this[name]; },
+      };
+      await handle(req, res);
+      for (const header of [res['Set-Cookie'] || []].flat()) {
+        assert.match(header, /HttpOnly; SameSite=Lax/);
+        assert.doesNotMatch(header, /private-test|silo:37:/);
+        jar.set(header.split('=')[0], header.split(';')[0]);
+      }
+      assert.equal(res.status, status, url + ' ' + res.body.slice(0, 100));
+      assert.doesNotMatch(res.body, /private-test|client_ip|API_KEY|silo-login/);
+      return JSON.parse(res.body);
     }
-    assert.equal(res.status, status, url + ' ' + res.body.slice(0, 100));
-    assert.doesNotMatch(res.body, /private-test|client_ip|API_KEY/);
-    return JSON.parse(res.body);
-  };
+    const proof = async () => ({ linkToken: (await request(me)).linkToken });
+    async function start(path) {
+      const { flowId } = await request(path, await proof());
+      assert.ok(flowId);
+      advance();
+      return { ...link, flowId };
+    }
+    async function plex(id = 2) {
+      advance();
+      upstream.plex = id;
+      await request('/api/auth/pin', {});
+      assert.deepEqual(await request(check, {}), { ok: true });
+    }
+    async function silo() {
+      const start = await request('/api/auth/silo/start', {});
+      assert.equal(start.userCode, '1234-5678');
+      advance();
+      assert.deepEqual(await request(poll, {}), { status: 'ok' });
+    }
+    return Object.assign(request, { jar, proof, start, plex, silo });
+  }
+  return { client, advance, upstream, plexUsers };
 }
 
-test('linking is admin-only and reversible, changes all years and recomputes every page', async t => {
-  const request = await setup(t);
-  assert.equal((await request('/api/me')).siloEnabled, true);
-  await request(post, '', null, 401);
-  await request(post, '2', null, 403);
-  await request(post, '2', change, 403);
-  await request(post, '1', change, 403, 'text/plain');
-  await request(post, '1', { ...change, siloId: 'silo:90:default' }, 404);
-  await request(story + '&server=bad', '2', null, 400);
-  await request(story + '&user=silo:37:default', '2', null, 403);
-  assert.equal((await request(story + '&user=silo:37:default', '1')).totalSeconds, 3600);
-  assert.equal((await request(story)).totalSeconds, 7200);
-  assert.equal((await request(post, '1')).viewers.length, 2);
-  const updated = await request(post, '1', change);
-  assert.deepEqual(updated.links, { 2: change.siloId });
-  assert.equal(updated.viewers.length, 1);
-  await request(post, '1', change, 409);
-  const recap = await request(story);
-  assert.equal(recap.totalSeconds, 10800);
-  assert.equal(recap.previous.totalSeconds, 3600);
-  assert.equal(recap.movies.top[0].plays, 2);
-  assert.equal(recap.movies.top[0].thumb, '/library/metadata/10/thumb');
-  assert.equal(recap.profiles.silo, 'Same');
-  assert.equal((await request(story + '&server=plex')).totalSeconds, 7200);
-  assert.equal((await request(story + '&server=silo')).totalSeconds, 3600);
-  assert.equal((await request('/api/admin?year=2024', '1')).totalUsers, 2);
-  const board = await request('/api/leaderboard?year=2024');
+test('no directory or manual links, even for admins, and personal recaps are owner-only', async t => {
+  const { client } = await setup(t);
+  const a = client(), viewer = client();
+  await a(old, null, 404);
+  await a(old, { plexId: '2', siloId, link: true }, 404);
+  await a(linkPlex, { linkToken: 'guess' }, 401);
+  await a(linkSilo, { linkToken: 'guess' }, 401);
+  await a(unlink, { linkToken: 'guess' }, 401);
+  await a(story, null, 401);
+  await a.plex(1);
+  await viewer.plex();
+  for (const user of [a, viewer]) {
+    await user(old, null, 404);
+    await user(old, { plexId: '2', siloId, link: true }, 404);
+    await user(linkSilo, { ...await user.proof(), siloId }, 400);
+    await user(linkPlex, await user.proof(), 403);
+    await user(story + '&user=' + siloId, null, 403);
+    await user(story + '&server=bad', null, 400);
+  }
+  await a(story + '&user=2', null, 403);
+  await a(story + '&user=1&user=2', null, 403);
+  await viewer(story + '&user=1', null, 403);
+  await viewer(admin, null, 403);
+  const summary = await a(admin);
+  assert.equal(summary.totalUsers, 3);
+  assert.equal(summary.activeUsers, 2);
+  assert.equal(summary.viewers, undefined);
+  const board = await a('/api/leaderboard?year=2024');
+  assert.equal(board.viewers.length, 2);
+  assert.ok(board.viewers.every(v => v.id === null));
+  assert.doesNotMatch(JSON.stringify(board), /silo:37:/);
+});
+
+test('Plex first, then Silo approval auto-links both histories across years and preserves both logins', async t => {
+  const { client } = await setup(t);
+  const plex = client(), silo = client(), owner = client();
+  await owner.plex(1);
+  await plex.plex();
+  await silo.silo();
+  const original = plex.jar.get('rv');
+  assert.equal((await silo(me)).id, siloId);
+  assert.equal((await silo(story)).totalSeconds, 3600);
+  assert.equal((await plex(story)).totalSeconds, 7200);
+  const flow = await plex.start(linkSilo);
+  assert.equal((await plex(me)).linked, false);
+  assert.deepEqual(await plex(poll, flow), { status: 'ok', linked: true });
+  assert.equal(plex.jar.get('rv'), original);
+  assert.equal((await plex(me)).provider, 'plex');
+  assert.equal((await silo(me)).provider, 'silo');
+  for (const login of [plex, silo]) {
+    assert.equal((await login(me)).linked, true);
+    assert.equal((await login(me)).id, '2');
+    const recap = await login(story);
+    assert.equal(recap.totalSeconds, 10800);
+    assert.equal(recap.previous.totalSeconds, 3600);
+    assert.equal(recap.movies.top[0].plays, 2);
+    assert.equal(recap.movies.top[0].thumb, '/library/metadata/10/thumb');
+    assert.equal(recap.profiles.silo, 'Same');
+    assert.equal((await login(story + '&server=plex')).totalSeconds, 7200);
+    assert.equal((await login(story + '&server=silo')).totalSeconds, 3600);
+  }
+  const ref = (await silo(story)).movies.top[0].artRef;
+  assert.equal((await owner(admin)).totalUsers, 2);
+  const board = await plex('/api/leaderboard?year=2024');
   assert.equal(board.viewers.length, 1);
   assert.equal(board.viewers[0].split.silo, 3600);
-  assert.doesNotMatch(JSON.stringify(board), /silo-login|silo:37:/);
-  const data = await request('/api/data?year=2024&server=all');
+  const data = await plex('/api/data?year=2024&server=all');
   assert.equal(data.silo.bytes, 4300);
   assert.equal(data.activity.viewers, 1);
   assert.equal(data.activity.plays, 2);
   assert.equal(data.activity.months[3], 10800);
   assert.equal(data.bandwidth, null);
-  const silo = await request('/api/data?year=2024&server=silo');
-  assert.equal(silo.records, null);
-  assert.equal(silo.activity.seconds, 3600);
-  await request('/api/admin/refresh', '1', {});
-  assert.equal((await request(story)).plays, 2);
-  await request(post, '1', { ...change, link: false });
-  assert.equal((await request(story)).plays, 1);
-  assert.equal((await request(story + '&server=silo')).plays, 0);
+  const only = await plex('/api/data?year=2024&server=silo');
+  assert.equal(only.records, null);
+  assert.equal(only.activity.seconds, 3600);
+  await owner('/api/admin/refresh', {});
+  assert.equal((await plex(story)).plays, 2);
+  await owner(unlink, await plex.proof(), 409);
+  await plex(unlink, { ...await plex.proof(), plexId: '2', siloId }, 400);
+  await silo(unlink, await silo.proof());
+  assert.equal((await plex(me)).linked, false);
+  assert.equal((await silo(story)).totalSeconds, 3600);
+  assert.equal((await plex(story)).plays, 1);
+  assert.equal((await plex(story + '&server=silo')).plays, 0);
+  await silo('/api/img?kind=thumb&ref=' + ref, null, 404);
+  await silo(story + '&user=2', null, 403);
+});
+
+test('Silo first, then Plex uses only the approved member account and never grants admin rights', async t => {
+  const { client, upstream } = await setup(t);
+  const silo = client(), owner = client();
+  await silo.silo();
+  const original = silo.jar.get('rv');
+  upstream.plex = 777;
+  await silo(check, await silo.start(linkPlex), 403);
+  assert.equal((await silo(me)).linked, false);
+  await owner.plex(1);
+  const flow = await silo.start(linkPlex);
+  upstream.pending = true;
+  assert.deepEqual(await silo(check, flow), { pending: true });
+  assert.equal((await silo(me)).linked, false);
+  upstream.pending = false;
+  assert.deepEqual(await silo(check, flow), { ok: true, linked: true });
+  assert.equal(silo.jar.get('rv'), original);
+  assert.equal((await silo(me)).id, '1');
+  assert.equal((await silo(me)).provider, 'silo');
+  assert.equal((await silo(me)).isAdmin, false);
+  assert.equal((await owner(me)).isAdmin, true);
+  assert.equal((await owner(story)).totalSeconds, 3600);
+  await silo(admin, null, 403);
+  await silo('/api/admin/refresh', {}, 403);
+  await silo(story + '&user=2', null, 403);
+  await owner(unlink, await owner.proof());
+  assert.equal((await silo(me)).linked, false);
+  await silo('/api/logout', {});
+  await silo(me, null, 401);
+  await silo('/api/data?year=2024', null, 401);
+});
+
+test('only an approved household profile with the required PIN can be linked', async t => {
+  const { client, upstream } = await setup(t);
+  const user = client();
+  await user.plex();
+  upstream.profiles[0].has_pin = true;
+  const flow = await user.start(linkSilo);
+  const approval = await user(poll, flow);
+  assert.deepEqual(approval.profiles, [{ id: 'default', name: 'Same', hasPin: true }]);
+  await user(select, { ...flow, id: 'foreign' }, 400);
+  await user(select, { ...flow, id: 'default', siloId }, 400);
+  await user(select, { ...flow, id: 'default' }, 400);
+  await user(select, { ...flow, id: 'default', pin: '1111' }, 403);
+  assert.equal((await user(me)).linked, false);
+  assert.equal((await user(story)).totalSeconds, 7200);
+  assert.deepEqual(await user(select, { ...flow, id: 'default', pin: '1234' }), { status: 'ok', linked: true });
+});
+
+test('linking refuses cross-site requests, arbitrary IDs, stale tabs, switched accounts and reused approvals', async t => {
+  const { client } = await setup(t);
+  const user = client(), other = client();
+  await user.plex();
+  await other.plex(1);
+  const proof = await user.proof();
+  await user(linkSilo, proof, 403, { 'sec-fetch-site': 'cross-site' });
+  await user(linkSilo, proof, 403, { 'content-type': 'text/plain' });
+  await user(linkSilo, {}, 400);
+  await user(linkSilo + '?plexId=1', proof, 400);
+  await other(linkSilo, proof, 409);
+  const prior = await user.start(linkSilo);
+  const flow = await user.start(linkSilo);
+  const attempt = user.jar.get('rvpair');
+  await user(poll, prior, 409);
+  await user(poll, {}, 409);
+  other.jar.set('rvpair', attempt);
+  await other(poll, flow, 409);
+  assert.equal((await other(me)).linked, false);
+  assert.equal((await user(me)).linked, false);
+  await user(poll, flow);
+  await user(unlink, await user.proof());
+  user.jar.set('rvpair', attempt);
+  await user(poll, flow, 410);
+  await user(linkSilo, proof, 409);
+  assert.equal((await user(me)).linked, false);
+});
+
+test('a slow personal recap is discarded if the accounts separate while loading', async t => {
+  const { client, upstream } = await setup(t);
+  const plex = client(), silo = client();
+  await plex.plex();
+  await silo.silo();
+  await plex(poll, await plex.start(linkSilo));
+  let release, loading;
+  const hold = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { loading = resolve; });
+  upstream.delayHistory = () => { loading(); return hold; };
+  const inFlight = silo(story, null, 409);
+  await started;
+  await plex(unlink, await plex.proof());
+  release();
+  const error = await inFlight;
+  assert.equal(error.movies, undefined);
+  assert.equal((await silo(story)).totalSeconds, 3600);
+});
+
+test('ordinary sign-in never pairs accounts, even in a browser with an existing session', async t => {
+  const { client, advance } = await setup(t);
+  const user = client();
+  await user.plex();
+  await user('/api/auth/silo/start', {});
+  advance();
+  await user(poll, {});
+  assert.equal((await user(me)).provider, 'silo');
+  assert.equal((await user(me)).linked, false);
+  await user.plex();
+  assert.equal((await user(me)).linked, false);
+});
+
+test('Plex callbacks are one-use and scoped to the initiating Silo session and tab', async t => {
+  const { client, advance } = await setup(t);
+  const a = client(), b = client();
+  await a.silo();
+  await b.silo();
+  const stale = await a.start(linkPlex);
+  const flow = await a.start(linkPlex);
+  const attempt = a.jar.get('rvpin');
+  b.jar.set('rvpin', attempt);
+  await b(check, flow, 409);
+  await a(check, stale, 409);
+  await a(check, {}, 409);
+  assert.equal((await a(me)).linked, false);
+  await a(check, flow);
+  await a(unlink, await a.proof());
+  a.jar.set('rvpin', attempt);
+  await a(check, flow, 410);
+  const late = await a.start(linkPlex);
+  advance(901000);
+  await a(check, late, 410);
+  assert.equal((await a(me)).linked, false);
+});
+
+test('cancellation, logout and a competing link cannot replace another person’s link', async t => {
+  const { client } = await setup(t);
+  const a = client(), b = client();
+  await a.plex();
+  await b.plex(1);
+  const canceled = await a.start(linkSilo);
+  const pending = a.jar.get('rvpair');
+  await a('/api/auth/silo/cancel', canceled);
+  a.jar.set('rvpair', pending);
+  await a(poll, canceled, 410);
+  const loggedOut = await a.start(linkSilo);
+  const cookie = a.jar.get('rv');
+  await a('/api/logout', {});
+  a.jar.set('rv', cookie);
+  await a(poll, loggedOut, 410);
+  await a(poll, await a.start(linkSilo));
+  await b(poll, await b.start(linkSilo), 409);
+  assert.equal((await b(me)).linked, false);
+  assert.equal((await a(story)).totalSeconds, 10800);
 });
 
 test('Silo outages leave a labelled Plex recap and never present missing traffic as zero', async t => {
-  const request = await setup(t, true);
+  const { client } = await setup(t, { offline: true });
+  const request = client();
+  await request.plex();
   const recap = await request(story);
   assert.equal(recap.totalSeconds, 7200);
   assert.match(recap.warning, /Plex activity only/);
@@ -145,71 +385,36 @@ test('Silo outages leave a labelled Plex recap and never present missing traffic
   assert.equal(data.silo, null);
   assert.equal(data.activity.silo, null);
   assert.equal(data.activity.plex, 7200);
-  await request(story + '&server=silo', '2', null, 502);
-  await request(post, '1', change, 502);
+  await request(story + '&server=silo', null, 502);
 });
 
-test('Silo sign-in is independent of monitoring and requires explicit configuration', async t => {
-  const request = await setup(t);
-  assert.equal((await request('/api/me', '', null, 401)).siloLoginEnabled, false);
-  assert.equal((await request('/api/me')).siloEnabled, true);
-  assert.equal((await request('/api/me')).siloLoginEnabled, false);
-  await request('/api/auth/silo/start', '', {}, 404);
+test('monitoring alone does not enable sign-in or linking', async t => {
+  const { client } = await setup(t, { login: false });
+  const user = client();
+  assert.equal((await user(me, null, 401)).siloLoginEnabled, false);
+  await user.plex();
+  assert.equal((await user(me)).siloEnabled, true);
+  assert.equal((await user(me)).siloLoginEnabled, false);
+  await user('/api/auth/silo/start', {}, 404);
+  await user(linkPlex, { linkToken: 'none' }, 404);
+  await user(linkSilo, { linkToken: 'none' }, 404);
 });
 
-test('a Silo session needs no Plex account, follows link changes and never inherits Plex administrator rights', async t => {
-  let time = Date.now();
-  t.mock.method(Date, 'now', () => time);
-  const request = await setup(t, false, true);
-  const browser = (url, data, status) => request('/api/' + url, 'browser', data, status);
-  assert.equal((await browser('me', null, 401)).siloLoginEnabled, true);
-  await request('/api/auth/silo/start', '', {}, 403, 'text/plain');
-  const start = await browser('auth/silo/start', {});
-  assert.equal(start.userCode, '1234-5678');
-  await request('/api/auth/silo/poll', '', {}, 410);
-  time += 2000;
-  assert.deepEqual(await browser('auth/silo/poll', {}), { status: 'ok' });
-  const viewer = await browser('me');
-  assert.equal(viewer.id, change.siloId);
-  assert.equal(viewer.provider, 'silo');
-  assert.equal(viewer.isAdmin, false);
-  assert.equal((await browser('wrapped?year=2024')).totalSeconds, 3600);
-  await browser('wrapped?year=2024&user=2', null, 403);
-  await request(post, '1', change);
-  assert.equal((await browser('me')).id, '2');
-  assert.equal((await browser('wrapped?year=2024')).totalSeconds, 10800);
-  const ref = (await browser('wrapped?year=2024')).movies.top[0].artRef;
-  await request(post, '1', { ...change, link: false });
-  assert.equal((await browser('wrapped?year=2024')).totalSeconds, 3600);
-  await browser('img?kind=thumb&ref=' + ref, null, 404);
-  await request(post, '1', { ...change, plexId: '1' });
-  assert.equal((await browser('me')).id, '1');
-  assert.equal((await browser('me')).isAdmin, false);
-  await browser('admin?year=2024', null, 403);
-  await browser('admin/links?year=2024', null, 403);
-  await browser('admin/links?year=2024', change, 403);
-  await browser('admin/refresh', {}, 403);
-  await browser('wrapped?year=2024&user=2', null, 403);
-  await browser('logout', {});
-  await browser('me', null, 401);
-  await browser('data?year=2024', null, 401);
-});
-
-test('a removed Plex account leaves the Silo viewer with only their own history', async t => {
-  let time = Date.now();
-  t.mock.method(Date, 'now', () => time);
-  const people = [{ user_id: 1, is_admin: 1 }, { user_id: 2, username: 'Same' }];
-  const request = await setup(t, false, true, people);
-  await request(post, '1', change);
-  await request('/api/auth/silo/start', 'browser', {});
-  time += 2000;
-  await request('/api/auth/silo/poll', 'browser', {});
-  const combined = await request(story, 'browser');
+test('a removed Plex account leaves the Silo viewer with only their own history and the ability to unlink', async t => {
+  const { client, plexUsers, upstream } = await setup(t);
+  const user = client(), owner = client();
+  await owner.plex(1);
+  await user.silo();
+  upstream.plex = 2;
+  await user(check, await user.start(linkPlex));
+  const combined = await user(story);
   assert.equal(combined.totalSeconds, 10800);
-  people.pop();
-  await request('/api/admin/refresh', '1', {});
-  assert.equal((await request('/api/me', 'browser')).id, change.siloId);
-  assert.equal((await request(story, 'browser')).totalSeconds, 3600);
-  await request(story + '&user=2', 'browser', null, 403);
-  await request('/api/img?kind=thumb&ref=' + combined.movies.top[0].artRef, 'browser', null, 404);
+  plexUsers.pop();
+  await owner('/api/admin/refresh', {});
+  assert.equal((await user(me)).id, siloId);
+  assert.equal((await user(story)).totalSeconds, 3600);
+  await user(story + '&user=2', null, 403);
+  await user('/api/img?kind=thumb&ref=' + combined.movies.top[0].artRef, null, 404);
+  await user(unlink, await user.proof());
+  assert.equal((await user(me)).linked, false);
 });

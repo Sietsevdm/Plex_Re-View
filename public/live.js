@@ -23,23 +23,33 @@ const live = (() => {
     return body;
   }
 
-  async function signIn() {
-    const { clientId, code } = await api('auth/pin', 'POST');
+  async function plexLogin(link, linkToken, signal) {
+    const { clientId, code, flowId } = link
+      ? await api('link/plex/start', 'POST', { linkToken }, signal)
+      : await api('auth/pin', 'POST', {});
+    if (signal?.aborted) return;
+    if (link && (typeof flowId !== 'string' || !flowId)) throw new Error('Start a new Plex link request.');
     const query = new URLSearchParams({
       clientID: clientId,
       code,
       forwardUrl: location.origin + location.pathname,
-      'context[device][product]': 'Re-View',
+      'context[device][product]': link ? 'Re-View (link to Silo)' : 'Re-View',
     });
-    sessionStorage.setItem('rvLogin', '1');
+    sessionStorage.setItem('rvLogin', link ? 'link:' + flowId : '1');
     location.href = 'https://app.plex.tv/auth#?' + query;
   }
 
   // Plex may redirect the browser just before the PIN is confirmed.
-  async function finishLogin() {
+  const approval = flowId => flowId ? { link:true, flowId } : {};
+
+  async function finishLogin(flowId) {
     try {
       for (let attempt = 0; attempt < 40; attempt++) {
-        if ((await api('auth/check', 'POST')).ok) return;
+        const result = await api('auth/check', 'POST', approval(flowId));
+        if (result.ok) {
+          if (flowId && !result.linked) throw new Error('Plex could not verify the account link.');
+          return;
+        }
         await new Promise(resolve => setTimeout(resolve, 1500));
       }
       throw new Error('Plex sign-in timed out. Please try again.');
@@ -49,14 +59,21 @@ const live = (() => {
   }
 
   async function connect() {
-    if (sessionStorage.getItem('rvLogin')) {
+    const mode = sessionStorage.getItem('rvLogin');
+    const flowId = mode?.startsWith('link:') ? mode.slice(5) : '';
+    // Plex redirects to the root. Going back to the link screen abandons
+    // the redirect without polling a PIN the viewer chose not to approve.
+    if (mode && mode !== '1' && (!flowId || location.hash === '#accounts')) {
+      sessionStorage.removeItem('rvLogin');
+    } else if (mode) {
       try {
-        await finishLogin();
+        await finishLogin(flowId);
       } catch (error) {
-        // Even a failed Plex redirect should offer any other configured provider.
-        await api('me').catch(() => {});
+        const viewer = await api('me').catch(() => null);
+        if (flowId && viewer) return { ...viewer, linkError: error.message };
         throw error;
       }
+      if (flowId) return { ...await api('me'), linkComplete: true };
     }
     try {
       return await api('me');
@@ -66,26 +83,26 @@ const live = (() => {
     }
   }
 
-  async function load(page, year, user, server) {
+  async function load(page, year, server) {
     const params = new URLSearchParams();
     if (year != null) params.set('year', year);
-    if (page === 'links') return api('admin/links?' + params);
     if (server) params.set('server', server);
     if (page === 'data') return api(params.size ? 'data?' + params : 'data');
     if (page === 'leaderboard' || page === 'admin') return api(`${page}?${params}`);
-    if (page === 'user') params.set('user', user);
-    else if (page !== 'home') throw new Error('Unknown Re-View page.');
+    if (page !== 'home') throw new Error('Unknown Re-View page.');
     return api('wrapped?' + params);
   }
 
   return {
-    connect, signIn, load,
+    connect, signIn: () => plexLogin(false), load,
     get siloEnabled() { return siloEnabled; },
     startSilo: signal => api('auth/silo/start', 'POST', {}, signal),
-    pollSilo: signal => api('auth/silo/poll', 'POST', {}, signal),
-    selectSilo: (profile, signal) => api('auth/silo/select', 'POST', profile, signal),
-    cancelSilo: () => api('auth/silo/cancel', 'POST', {}),
-    setLink: (year, change) => api('admin/links?' + new URLSearchParams({year}), 'POST', change),
+    linkPlex: (linkToken, signal) => plexLogin(true, linkToken, signal),
+    linkSilo: (linkToken, signal) => api('link/silo/start', 'POST', { linkToken }, signal),
+    unlink: linkToken => api('link/unlink', 'POST', { linkToken }),
+    pollSilo: (signal, flowId) => api('auth/silo/poll', 'POST', approval(flowId), signal),
+    selectSilo: (profile, signal, flowId) => api('auth/silo/select', 'POST', { ...profile, ...approval(flowId) }, signal),
+    cancelSilo: flowId => api('auth/silo/cancel', 'POST', approval(flowId)),
     signOut: () => api('logout', 'POST'),
     refresh: () => api('admin/refresh', 'POST'),
   };

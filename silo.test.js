@@ -35,9 +35,9 @@ test('Silo people are keyed by both account and profile, preserving large IDs an
     { total_accounts: 2, accounts: [{ ...account, user_id: '22', profiles: account.profiles.slice(0, 1) }] },
   ], 'https://example.test/streaming/api/v2/');
   assert.deepEqual(await users(), [
-    { user_id: 'silo:9007199254740993:default', username: 'family', friendly_name: 'Noor' },
-    { user_id: 'silo:9007199254740993:abc%3A2', username: 'family', friendly_name: 'Alex' },
-    { user_id: 'silo:22:default', username: 'family', friendly_name: 'Noor' },
+    { user_id: 'silo:9007199254740993:default', friendly_name: 'Noor' },
+    { user_id: 'silo:9007199254740993:abc%3A2', friendly_name: 'Alex' },
+    { user_id: 'silo:22:default', friendly_name: 'Noor' },
   ]);
   assert.deepEqual(requests.map(r => r.url.searchParams.get('offset')), ['0', '1']);
   for (const r of requests) {
@@ -49,6 +49,17 @@ test('Silo people are keyed by both account and profile, preserving large IDs an
     assert.ok(r.signal instanceof AbortSignal);
     assert.doesNotMatch(r.url.href, /sa_example/);
   }
+});
+
+test('shared Silo statistics do not use account names or email addresses as labels', async () => {
+  const account = { username: 'private@example.test', user_id: '22', profiles: [
+    { profile_id: 'default', profile_name: 'private@example.test' },
+    { profile_id: 'abc', profile_name: '' },
+  ] };
+  const { users, history } = mock([{ total_accounts: 1, accounts: [account] },
+    page([attempt('1', 0, 100, { profile_name: 'private@example.test' })])]);
+  assert.deepEqual((await users()).map(p => p.friendly_name), ['Silo viewer', 'Silo viewer']);
+  assert.doesNotMatch(JSON.stringify(await history(2026)), /@|private/);
 });
 
 test('Playback History paginates by opaque cursor, honors local year starts and reads provider IDs', async () => {

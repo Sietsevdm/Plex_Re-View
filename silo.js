@@ -14,10 +14,10 @@ export function siloProfileId(id, profileId) {
 function profile(account, person) {
   // A household can have many profiles. IDs such as "default" repeat on
   // different accounts, and neither a profile name nor a username is stable.
+  const name = clean(person.profile_name);
   return {
     user_id: siloProfileId(account.user_id, person.profile_id),
-    username: clean(account.username),
-    friendly_name: clean(person.profile_name) || clean(account.username) || person.profile_id || 'Silo viewer',
+    friendly_name: name && !name.includes('@') ? name : 'Silo viewer',
   };
 }
 
