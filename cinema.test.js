@@ -494,6 +494,25 @@ test('a failed Plex callback retains a signed-in Silo viewer and successfully li
   assert.doesNotMatch(success.html(),/data-cmd="admin"/);
 });
 
+test('linked viewers can reconnect the same library without unlinking or changing the primary login',async()=>{
+  const session={...plexSession,linked:true,reconnectLibrary:true};
+  const app=await loginPage({
+    connect:async()=>session,
+    linkSilo:async token=>{
+      assert.equal(token,session.linkToken);
+      return {status:'pending',userCode:'1234-5678',interval:6,flowId:'reconnect'};
+    },
+    pollSilo:async()=>({status:'ok',linked:true,reconnected:true}),
+  });
+  await app.navigate('#accounts');
+  assert.match(app.html(),/Reconnect Silo/);
+  await app.click('link-start');
+  assert.match(app.html(),/Approve in/);
+  await app.nextPoll();
+  assert.match(app.html(),/Account verified/);
+  assert.doesNotMatch(app.html(),/Plex and Silo linked/);
+});
+
 test('unlink needs confirmation and a fresh session token even if Silo sign-in was turned off',async()=>{
   let session={...plexSession,siloLoginEnabled:false,linked:true};
   const calls=[];

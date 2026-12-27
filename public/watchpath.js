@@ -1,7 +1,7 @@
 // The URL contains only a franchise ID. Progress and sign-in stay in each app.
 window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
   if (!guide || !/^https?:\/\//i.test(guide.url)) return '';
-  const {url, year, unfinished = [], suggestions = [], sync = {status:'history'}} = guide;
+  const {url, year, unfinished = [], suggestions = [], sources = {}} = guide;
   const link = (className, fragment, children) =>
     `<a class="${className}" href="${esc(url)}#${esc(fragment)}" target="_blank" rel="noopener noreferrer">${children}${icon('external')}</a>`;
   function progress(p) {
@@ -22,18 +22,28 @@ window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
       </span>`);
   }
   const grid = (cards, tile) => `<div class="wp-grid">${cards.map(tile).join('')}</div>`;
-  const sharing = sync.status==='mixed' || sync.status==='synced';
-  const source = sharing ? sync.providers.map(p=>p==='plex'?'Plex':'Silo').join(' + ') : '';
-  const last = sharing ? new Date(sync.syncedAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
-  const messages = {
-    history:'Estimated from your playback history across all years.',
-    offline:'Watchpath sync is unavailable. Showing an estimate from your playback history.',
-    consent:'Using playback history. To include watched titles, turn on sharing in Watchpath and sync your library.',
-    synced:`Watchpath · ${source} · Last updated ${last}`,
-    mixed:`Watchpath · ${source} · Last updated ${last}. Using history for your other account.`,
-  };
+  const label = key => key === 'plex' ? 'Plex' : 'Silo';
+  const names = state => Object.keys(sources).filter(k => sources[k]===state).map(label).join(' + ');
+  const direct = names('library');
+  const incomplete = names('partial');
+  const fallback = names('history');
+  const unavailable = names('unavailable');
+  const secondary = guide.provider === 'plex' ? 'silo' : 'plex';
+  const signin = sources[guide.provider] === 'signin';
+  const reconnect = !signin && sources[secondary] === 'signin' && !guide.loading && !guide.unavailable;
+  const details = [];
+  if (direct) {
+    const time = new Date(guide.checkedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    details.push(`Watched status from ${direct} · Checked at ${time}.`);
+  }
+  if (incomplete) details.push(`Some ${incomplete} titles couldn’t be checked. Using playback history for those titles.`);
+  if (fallback) details.push(`Using playback history for ${fallback}.`);
+  if (unavailable) details.push(`${unavailable} library unavailable. Using playback history for now.`);
+  if (signin) details.push(`Using playback history. Sign out and sign back in with ${label(guide.provider)} to check watched titles.`);
+  if (reconnect) details.push(`Using playback history for ${label(secondary)} until you reconnect.`);
   const header = guide.loading ? 'Checking lifetime progress…' : guide.unavailable ?
-    'Couldn’t load your franchise progress. Try refreshing in a moment.' : messages[sync.status];
+    'Couldn’t load your franchise progress. Try refreshing in a moment.' :
+    details.join(' ') || 'Estimated from your playback history across all years.';
   return `<section class="watchpath shelf" aria-label="Watchpath" aria-busy="${!!guide.loading}">
     <div class="between">
       <h2>Explore with Watchpath</h2>
@@ -43,7 +53,7 @@ window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
       </div>
     </div>
     <div class="wp-status" role="status"><span>${esc(header)}</span>
-      ${sync.status==='consent'||sync.status==='mixed'?link('textlink','settings','Watchpath settings'):''}</div>
+      ${reconnect?'<button type="button" class="textlink" data-cmd="accounts">Manage link</button>':''}</div>
     ${guide.partial?'<p>Some history is unavailable. Suggestions are paused until it loads.</p>':''}
     ${unfinished.length?`<h3>Unfinished franchises</h3>
       <p>All years · Your ${esc(year)} viewing comes first. Each movie or season counts as one entry in release order.</p>

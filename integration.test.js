@@ -6,7 +6,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { createHmac } from 'node:crypto';
 
 const siloId = 'silo:37:default';
 const link = { link: true };
@@ -38,7 +37,11 @@ async function setup(t, { offline = false, login = true, guide = false } = {}) {
     SILO_LOGIN: String(login) };
   if (guide) {
     process.env.WATCHPATH_URL = 'https://guide.test/';
-    process.env.WATCHPATH_SYNC_SECRET = 'private-test-synchronisation-secret';
+    process.env.PLEX_URL = 'https://plex.test/';
+    process.env.PLEX_TOKEN = 'private-test-owner';
+    upstream.movies = [{ratingKey:'10',title:'Flow',Guid:[{id:'tmdb://823219'}],viewCount:1}];
+    upstream.videos = [{type:'movie',content_id:'movie-tmdb-823219',title:'Flow',user_state:{played:false}}];
+    upstream.watchpath = [];
     upstream.requests = [];
   }
   let handle;
@@ -46,16 +49,33 @@ async function setup(t, { offline = false, login = true, guide = false } = {}) {
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const { hostname, pathname, searchParams: q } = new URL(input);
     if (hostname === 'guide.test') {
+      upstream.watchpath.push({pathname,headers:options.headers,body:options.body});
       if (pathname === '/catalog.json') return Response.json([
         {id:'flow',name:'Flow',nodes:[{key:'a',title:'Flow',type:'movie',tmdb:823219},{key:'b',title:'Next',type:'movie'}]},
         {id:'classic',name:'Classic',nodes:[{key:'one',title:'Classic',type:'movie'},{key:'two',title:'Return',type:'movie'}]},
       ]);
-      if (pathname !== '/integrations/re-view/progress') throw Error('Wrong progress endpoint');
-      upstream.requests.push({body:JSON.parse(options.body), headers:options.headers});
-      if (upstream.waitForSync) await upstream.waitForSync();
-      return Response.json(upstream.sync || {version:1, providers:[],syncedAt:0,franchises:[]});
+      throw Error('Watchpath only serves a catalog');
+    }
+    if (hostname === 'plex.test') {
+      if (pathname === '/identity') {
+        assert.equal(options.headers['X-Plex-Token'],undefined);
+        return Response.json({MediaContainer:{machineIdentifier:'server-1'}});
+      }
+      upstream.requests.push({pathname,headers:options.headers});
+      assert.equal(options.redirect,'error');
+      assert.equal(options.headers['X-Plex-Token'],'private-test-viewer');
+      if (upstream.waitForScan) await upstream.waitForScan();
+      if (upstream.plexDenied) return new Response('private-test-error',{status:401});
+      if (pathname === '/library/sections') return Response.json({MediaContainer:{Directory:[{type:'movie',key:'2'}]}});
+      assert.equal(pathname,'/library/sections/2/all');
+      return Response.json({MediaContainer:{size:upstream.movies.length,Metadata:upstream.movies}});
     }
     if (hostname === 'plex.tv') {
+      if (pathname === '/api/v2/resources') {
+        assert.equal(options.headers['X-Plex-Token'],'private-test-plex');
+        return Response.json([{clientIdentifier:'other',accessToken:'private-test-other'},
+          {clientIdentifier:upstream.noServer?'unrelated':'server-1',accessToken:'private-test-viewer'}]);
+      }
       if (pathname === '/api/v2/pins') return Response.json({ id: ++nextPin, code: 'approve' });
       if (/^\/api\/v2\/pins\/\d+$/.test(pathname))
         return Response.json({ authToken: upstream.pending ? null : 'private-test-plex' });
@@ -80,7 +100,17 @@ async function setup(t, { offline = false, login = true, guide = false } = {}) {
         const valid = JSON.parse(options.body).pin === '1234';
         return Response.json({ valid, profile_token: valid ? 'private-test-proof' : null });
       }
-      if (pathname.endsWith('/auth/logout')) return new Response(null, { status: 204 });
+      if (pathname.endsWith('/auth/logout')) {
+        upstream.logouts=(upstream.logouts||0)+1;
+        return new Response(null, { status: 204 });
+      }
+      if (pathname === '/api/v2/catalog') {
+        upstream.requests.push({pathname,headers:options.headers});
+        assert.equal(options.redirect,'error');
+        assert.equal(options.headers.Authorization,'Bearer private-test-user');
+        assert.ok(options.headers['X-Profile-Id']);
+        return Response.json({items:upstream.videos,page:{has_more:false}});
+      }
       if (offline) return new Response('private-test-token', { status: 403 });
       assert.equal(options.headers.Authorization, 'Bearer private-test-token');
       if (pathname.endsWith('/people')) return Response.json({ total_accounts: 1, accounts: [
@@ -674,11 +704,10 @@ test('a removed Plex account leaves the Silo viewer with only their own history 
 });
 
 const guidePath = '/api/watchpath';
-const proofFor = id => createHmac('sha256','private-test-synchronisation-secret').update('re-view:v1:'+id).digest('hex');
 const guideRequest = async (viewer, scope='all') =>
   ({year:2024, guideToken:(await viewer(story+'&server='+scope)).guideToken});
 
-test('franchise progress is opt-in, private and separate from the yearly response', async t => {
+test('only the public catalog goes to Watchpath and verified viewer grants supply both libraries', async t => {
   const {client,upstream}=await setup(t,{guide:true});
   const a=client(), b=client();
   await a(guidePath,{},401);
@@ -686,53 +715,103 @@ test('franchise progress is opt-in, private and separate from the yearly respons
   await b.silo();
   const request = await guideRequest(a);
   assert.ok(request.guideToken);
-  assert.equal(upstream.requests.length,0);
   await a(guidePath,{...request,user:1},400);
+  await a(guidePath,{...request,refresh:'true'},400);
   await a(guidePath,{...request,year:2023},409);
   await b(guidePath,request,409);
   await a(guidePath,request,403,{'sec-fetch-site':'cross-site'});
   assert.equal(upstream.requests.length,0);
   const local = await a(guidePath,request);
-  assert.equal(local.sync.status,'consent');
-  assert.equal(local.unfinished[0].finished,0);
-  assert.deepEqual(upstream.requests[0].body,{plex:proofFor('2')});
-  assert.equal(upstream.requests[0].headers.Authorization,'Bearer private-test-synchronisation-secret');
-  assert.equal((await b(guidePath,await guideRequest(b))).unfinished[0].finished,1);
-  assert.deepEqual(upstream.requests[1].body,{silo:proofFor(siloId)});
-
+  assert.deepEqual(local.sources,{plex:'library'});
+  assert.equal(local.unfinished[0].finished,1);
+  assert.equal((await b(guidePath,await guideRequest(b))).unfinished[0].finished,0);
+  assert.equal(upstream.requests.at(-1).headers['X-Profile-Id'],'default');
+  assert.equal(upstream.requests.at(-1).headers['X-Profile-Token'],undefined);
   await a(poll,await a.start(linkSilo));
   await a(guidePath,request,409);
-  upstream.sync={version:1,providers:['plex','silo'],syncedAt:Date.now(),franchises:[
-    {id:'flow',available:['a','b'],watched:['a','b'],started:true,episodes:{}},
-    {id:'classic',available:['one','two'],watched:['one'],started:true,episodes:{}},
-  ]};
-  for (const [user,scope] of [[a,'plex'],[b,'silo'],[a,'all']]) {
-    const result=await user(guidePath,await guideRequest(user,scope));
-    assert.deepEqual(upstream.requests.at(-1).body,{plex:proofFor('2'),silo:proofFor(siloId)});
-    assert.equal(result.sync.status,'synced');
+  upstream.videos.push({type:'movie',content_id:'next',title:'Next',user_state:{played:true}});
+  upstream.movies.push({title:'Classic',ratingKey:'11',viewCount:1});
+  for (const scope of ['plex','silo','all']) {
+    const result=await a(guidePath,{...await guideRequest(a,scope),refresh:true});
+    assert.deepEqual(result.sources,{plex:'library',silo:'library'});
     assert.deepEqual(result.unfinished.map(item=>item.gap),['Return']);
     assert.deepEqual(result.suggestions,[]);
     assert.doesNotMatch(JSON.stringify(result),/silo:37|[a-f0-9]{64}/);
   }
-  upstream.sync=null;
-  const revoked=await a(guidePath,await guideRequest(a,'plex'));
-  assert.equal(revoked.sync.status,'consent');
-  assert.equal(revoked.unfinished[0].finished,1);
+  assert.deepEqual(upstream.watchpath,[{pathname:'/catalog.json',headers:undefined,body:undefined}]);
+  const otherSession=await b(guidePath,await guideRequest(b));
+  assert.deepEqual(otherSession.sources,{plex:'signin',silo:'library'});
+  const before=upstream.requests.length;
+  await a(guidePath,await guideRequest(a));
+  assert.equal(upstream.requests.length,before);
+  upstream.plexDenied=true;
+  const revoked=await a(guidePath,{...await guideRequest(a),refresh:true});
+  assert.equal(revoked.sources.silo,'library');
+  assert.notEqual(revoked.sources.plex,'library');
   assert.ok(revoked.suggestions.some(p=>p.id==='classic'));
+  assert.ok((await a(me)).linked);
 });
 
-test('unlink during a Watchpath refresh discards in-flight progress', async t => {
+test('both reconnect directions require the original pair and do not elevate a Silo login', async t => {
+  const {client,upstream}=await setup(t,{guide:true});
+  const a=client(), b=client();
+  await a.silo();
+  await a(check,await a.start(linkPlex));
+  assert.deepEqual((await a(guidePath,await guideRequest(a))).sources,{plex:'library',silo:'library'});
+  await b.plex(2,{offer:false});
+  assert.deepEqual((await b(guidePath,await guideRequest(b))).sources,{plex:'library',silo:'signin'});
+  upstream.silo='38';
+  await b(poll,await b.start(linkSilo),409);
+  assert.equal(upstream.logouts,1);
+  upstream.silo='37';
+  upstream.profiles=[{id:'other',name:'Same',has_pin:false}];
+  await b(poll,await b.start(linkSilo),409);
+  upstream.profiles=[{id:'default',name:'Same',has_pin:true}];
+  const flow=await b.start(linkSilo);
+  await b(poll,flow);
+  const approval=await b(select,{...flow,id:'default',pin:'1234'});
+  assert.equal(approval.reconnected,true);
+  assert.deepEqual((await b(guidePath,await guideRequest(b))).sources,{plex:'library',silo:'library'});
+  assert.equal(upstream.requests.at(-1).headers['X-Profile-Token'],'private-test-proof');
+  upstream.plex=1;
+  await a(check,await a.start(linkPlex),409);
+  upstream.plex=2;
+  assert.ok((await a(check,await a.start(linkPlex))).reconnected);
+  assert.equal((await a(me)).isAdmin,false);
+  await b(unlink,await b.proof());
+  assert.deepEqual((await a(guidePath,await guideRequest(a))).sources,{silo:'library'});
+  assert.deepEqual((await b(guidePath,await guideRequest(b))).sources,{plex:'library'});
+  await a('/api/logout',{});
+  assert.equal(upstream.logouts,4);
+});
+
+test('missing Plex server access and restarts keep recaps available without borrowing the owner token',async t=>{
+  const {client,upstream,restart}=await setup(t,{guide:true});
+  upstream.noServer=true;
+  const a=client();
+  await a.plex();
+  const result=await a(guidePath,await guideRequest(a));
+  assert.notEqual(result.sources.plex,'library');
+  assert.equal(upstream.requests.length,0);
+  upstream.noServer=false;
+  await a.plex(2,{offer:false});
+  assert.equal((await a(guidePath,await guideRequest(a))).sources.plex,'library');
+  await restart();
+  assert.equal((await a(guidePath,await guideRequest(a))).sources.plex,'signin');
+});
+
+for (const action of ['unlink','logout']) test(action+' during a library scan discards in-flight progress', async t => {
   const {client,upstream}=await setup(t,{guide:true});
   const viewer=client();
   await viewer.plex();
   await viewer(poll,await viewer.start(linkSilo));
   const pending=Promise.withResolvers(), received=Promise.withResolvers();
-  upstream.waitForSync=()=>{received.resolve();return pending.promise};
+  upstream.waitForScan=()=>{received.resolve();return pending.promise};
   const response=viewer(guidePath,await guideRequest(viewer),409);
   await received.promise;
-  await viewer(unlink,await viewer.proof());
+  if (action==='unlink') await viewer(unlink,await viewer.proof());
+  else await viewer('/api/logout',{});
   pending.resolve();
   await response;
-  await viewer(guidePath,await guideRequest(viewer));
-  assert.deepEqual(upstream.requests.at(-1).body,{plex:proofFor('2')});
+  if (action==='unlink') assert.deepEqual((await viewer(guidePath,await guideRequest(viewer))).sources,{plex:'library'});
 });

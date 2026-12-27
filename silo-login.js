@@ -121,7 +121,10 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     if (!active(pair)) throw expired();
     const profileId = siloProfileId(pair.account, profile.id);
     attempts.delete(pair.key);
-    dispose(pair);
+    if (pair.retain) {
+      pair.retain({ account:pair.account, profile:profile.id, proof:pair.proof,
+        access:pair.access, refresh:pair.refresh });
+    } else dispose(pair);
     // A second sign-in proves profile ownership once. It must never
     // replace the caller's Plex session or create a Silo login cookie.
     if (pair.linkToken) return { verifiedProfile: profileId };
@@ -148,6 +151,7 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     const tokens = result.tokens;
     if (typeof tokens?.access_token !== 'string' || !tokens.access_token) throw unavailable();
     pair.access = tokens.access_token;
+    pair.refresh = tokens.refresh_token;
     if (!active(pair)) { dispose(pair); throw expired(); }
     if (result.temporary || result.profile_id || !seconds(tokens.expires_in) ||
         typeof tokens.user?.id !== 'string' || !/^\d+$/.test(tokens.user.id)) throw unavailable();
@@ -171,18 +175,23 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
         throw fail(400, 'Enter the PIN for this Silo profile.');
       // PIN checks count towards Silo's lockout. Never replay a failed request.
       const proof = await api('profiles/' + encodeURIComponent(selected) + '/verify-pin', { pin }, pair.access);
-      if (proof?.valid !== true || !proof.profile_token) throw fail(403, 'That profile PIN didn’t match.');
+      if (proof?.valid !== true || typeof proof.profile_token !== 'string' || !proof.profile_token)
+        throw fail(403, 'That profile PIN didn’t match.');
+      pair.proof = proof.profile_token;
     }
     return finish(pair, current);
   }
 
-  async function step(key, choice, linkToken = null) {
+  async function step(key, choice, linkToken = null, retain = null) {
     const pair = attempts.get(key);
     if (!pair || pair.until <= now()) { cancel(key); throw expired(); }
     if (pair.linkToken !== linkToken) throw fail(409, 'Sign-in changed. Start again from your account.');
     if (pair.busy) throw fail(409, 'Silo sign-in is already in progress.');
     pair.busy = true;
     pair.key = key;
+    // The callback is server-only. Never add device or profile credentials
+    // to the object returned to the browser.
+    pair.retain = retain;
     try {
       return await (choice ? select(pair, choice) : poll(pair));
     } catch (error) {
