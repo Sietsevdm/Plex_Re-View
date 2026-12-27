@@ -7,7 +7,6 @@ const unavailable = () => fail(502, 'Could not complete sign-in with Silo. Try a
 const id = () => randomBytes(32).toString('base64url');
 const seconds = n => Number.isSafeInteger(n) && n > 0;
 const interval = n => seconds(n) ? Math.min(60, n) : 5;
-const sessionTTL = 12 * 60 * 60;
 
 function activationLink(publicBase, suggested, digits) {
   try {
@@ -26,7 +25,7 @@ function activationLink(publicBase, suggested, digits) {
 export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.now }) {
   const base = siloBase(url) + '/api/v2/';
   const external = publicUrl && siloBase(publicUrl);
-  const attempts = new Map(), sessions = new Map();
+  const attempts = new Map();
   let starts = [];
 
   async function api(path, body, token) {
@@ -53,8 +52,8 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     try { return await response.json(); } catch { throw unavailable(); }
   }
 
-  // End just the Silo device session Re-View opened. Never copy a Silo access
-  // token or refresh token into a Re-View browser session or onto disk.
+  // End the device session unless the verified library reader takes it over.
+  // Never send Silo credentials to the browser.
   function dispose(pair) {
     if (pair.access) {
       const token = pair.access;
@@ -73,14 +72,13 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
 
   function cleanup() {
     for (const [key, pair] of attempts) if (pair.until <= now()) cancel(key);
-    for (const [key, viewer] of sessions) if (viewer.until <= now()) sessions.delete(key);
   }
   setInterval(cleanup, 60000).unref();
 
   async function start(previous, linkToken = null) {
     cleanup();
     starts = starts.filter(at => now() - at < 60000);
-    if (attempts.size >= 128 || starts.length >= 30 || sessions.size >= 2048)
+    if (attempts.size >= 128 || starts.length >= 30)
       throw fail(429, 'Too many sign-ins in progress. Try again shortly.');
     starts.push(now());
     cancel(previous);
@@ -128,9 +126,7 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     // A second sign-in proves profile ownership once. It must never
     // replace the caller's Plex session or create a Silo login cookie.
     if (pair.linkToken) return { verifiedProfile: profileId };
-    const session = 'silo-' + id();
-    sessions.set(session, { id: profileId, name: profile.name, until: now() + sessionTTL * 1000 });
-    return { status: 'ok', session, ttl: sessionTTL };
+    return { status:'ok', viewer:{provider:'silo', id:profileId, name:profile.name} };
   }
 
   async function poll(pair) {
@@ -200,14 +196,5 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     } finally { pair.busy = false; }
   }
 
-  return {
-    start, cancel, step,
-    logout: key => sessions.delete(key),
-    viewer(key) {
-      const viewer = sessions.get(key);
-      if (viewer?.until > now()) return viewer;
-      sessions.delete(key);
-      return null;
-    },
-  };
+  return { start, cancel, step };
 }

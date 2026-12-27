@@ -1,6 +1,7 @@
 import { readLibrary } from './library-readers.js';
 import { seasonsFor } from './watchpath.js';
 import { siloBase } from './silo.js';
+import { sessionSeconds } from './session-store.js';
 
 // These are viewer requests. Neither server's owner/monitoring key is an
 // input, and credentials must never follow an upstream redirect.
@@ -27,11 +28,11 @@ async function plexServerKey(base, headers, token) {
         json(base + '/identity', headers, signal),
         json('https://plex.tv/api/v2/resources?includeHttps=1', { ...headers, 'X-Plex-Token':token }, signal),
       ]);
-      const machine = identity.MediaContainer?.machineIdentifier;
-      const resource = machine && resources.find(r => r.clientIdentifier === machine);
-      if (!machine || !Array.isArray(resources)) return { issue:'discovery' };
+      const machine = identity?.MediaContainer?.machineIdentifier;
+      if (typeof machine !== 'string' || !machine || !Array.isArray(resources)) return { issue:'discovery' };
+      const resource = resources.find(r => r?.clientIdentifier === machine);
       return typeof resource?.accessToken === 'string' && resource.accessToken
-        ? { key:resource.accessToken } : { issue:'server' };
+        ? { key:resource.accessToken, machine } : { issue:'server' };
     } catch (error) {
       if ([401,403].includes(error.code)) return { issue:'signin' };
       if (error.code >= 400 && error.code < 500) break;
@@ -40,35 +41,88 @@ async function plexServerKey(base, headers, token) {
   return { issue:'discovery' };
 }
 
+const plexFailure = issue => Object.assign(new Error('Plex server access unavailable'), { issue });
+
 export function plexAccess(url, headers, token) {
   const base = url.replace(/\/+$/, '');
-  const resolved = plexServerKey(base, headers, token);
+  let credentials, listener;
+  const resolved = plexServerKey(base, headers, token).then(result => {
+    if (result.key) {
+      credentials = result;
+      listener?.({ ...credentials });
+    }
+    listener = undefined;
+    return result;
+  });
   return {
+    // The sign-in response and server discovery can complete in either order.
+    onCredentials(callback) {
+      if (credentials) callback({ ...credentials });
+      else listener = callback;
+    },
     async open(signal) {
       const {key, issue} = await resolved;
-      if (!key) throw Object.assign(new Error('Plex server access unavailable'), { issue });
+      if (!key) throw plexFailure(issue);
       return path => json(base + path, { ...headers, 'X-Plex-Token':key }, signal);
     },
   };
 }
 
-// Only the approved profile is used. PIN proof stays in RAM with the
-// short-lived device session. Never replay a PIN or switch profiles.
+// Check the configured server before each restored scan. A failed discovery
+// must not pin the reader to a transient outage or send a key to another PMS.
+export function restorePlexAccess(url, headers, {key, machine}) {
+  const base = url.replace(/\/+$/, '');
+  const client = Object.fromEntries(Object.entries(headers).filter(([name]) =>
+    !/^(?:x-plex-token|authorization|cookie)$/i.test(name)));
+  return {
+    onCredentials() {}, // A restored server key never rotates.
+    async open(signal) {
+      if (typeof key !== 'string' || !key || typeof machine !== 'string' || !machine) throw plexFailure('signin');
+      signal.throwIfAborted();
+      let id;
+      try {
+        const identity = await json(base + '/identity', client, signal);
+        id = identity?.MediaContainer?.machineIdentifier;
+      } catch (error) {
+        throw plexFailure([401,403].includes(error.code) ? 'signin' : 'discovery');
+      }
+      if (typeof id !== 'string' || !id) throw plexFailure('discovery');
+      if (id !== machine) throw plexFailure('server');
+      return path => json(base + path, { ...client, 'X-Plex-Token':key }, signal);
+    },
+  };
+}
+
+// Keep the device credentials bound to the approved account and profile.
+// Only the profile proof is reusable. Never retain or replay a PIN.
 export function siloAccess(url, { account, profile, proof, access, refresh }) {
   const base = siloBase(url) + '/api/v2';
   const profileHeaders = { 'X-Profile-Id':profile, ...(proof && { 'X-Profile-Token':proof }) };
-  let renewing, closed = false;
+  let renewing, listener, closed = false;
+  const publish = () => listener?.({ account, profile, proof, access, refresh });
+  const active = () => {
+    if (closed) throw Object.assign(new Error('Silo session closed'), { code:401 });
+  };
   async function renew(signal) {
     const tokens = await json(base + '/auth/refresh', {}, signal, { refresh_token:refresh });
-    if (typeof tokens.access_token !== 'string' || !tokens.access_token || tokens.temporary ||
+    if (typeof tokens?.access_token !== 'string' || !tokens.access_token || tokens.temporary ||
+        (tokens.profile_id && tokens.profile_id !== profile) ||
+        (tokens.refresh_token != null && typeof tokens.refresh_token !== 'string') ||
         tokens.user?.password_change_required || (tokens.user?.id != null && String(tokens.user.id) !== account))
       throw Object.assign(new Error('Invalid Silo session'), { code:401 });
     access = tokens.access_token;
     refresh = tokens.refresh_token || refresh;
+    publish();
   }
   return {
+    onCredentials(callback) {
+      active();
+      listener = callback;
+      publish();
+    },
     async open(signal) {
       async function get(path, headers = profileHeaders) {
+        active();
         signal.throwIfAborted();
         const key = access;
         const read = () => json(base + path, { ...headers, Authorization:'Bearer ' + access }, signal);
@@ -79,6 +133,7 @@ export function siloAccess(url, { account, profile, proof, access, refresh }) {
             renewing ??= renew(signal).finally(() => { renewing = null; });
             await renewing;
           }
+          active();
           signal.throwIfAborted();
           return read();
         }
@@ -90,6 +145,7 @@ export function siloAccess(url, { account, profile, proof, access, refresh }) {
     },
     async close() {
       closed = true;
+      listener = undefined;
       await renewing?.catch(() => {});
       await fetch(base + '/auth/logout', {
         method:'POST', headers:{ Authorization:'Bearer ' + access, 'Content-Type':'application/json' },
@@ -102,9 +158,10 @@ export function siloAccess(url, { account, profile, proof, access, refresh }) {
 // Access belongs to this particular authenticated browser session. A stored
 // account link alone never grants library access. A cache entry contains only
 // matches from one verified identity, never the combined franchise results.
-export function librarySessions() {
+export function librarySessions({store, restore} = {}) {
   const sessions = new Map();
-  function drop(key, id) {
+  const keyOf = cookie => store && cookie ? store.key(cookie) : cookie;
+  function remove(key, id) {
     const session = sessions.get(key);
     if (!session) return;
     for (const [owner, grant] of session) {
@@ -112,13 +169,30 @@ export function librarySessions() {
       session.delete(owner);
       grant.stop.abort();
       void grant.reader.close?.();
+      store?.forget(key, owner);
     }
     if (!session.size) sessions.delete(key);
   }
+  function install(key, {id, until, secondary, checkedAt, credentials}, reader) {
+    if (!sessions.has(key)) sessions.set(key, new Map());
+    const provider = id.startsWith('silo:') ? 'silo' : 'plex';
+    const grant = {id, provider, reader, secondary, until, checkedAt, credentials, stop:new AbortController()};
+    sessions.get(key).set(id, grant);
+    // Restored Silo readers immediately publish their existing credentials.
+    // Only write back new credentials and subsequent token rotations.
+    let restoring = !!credentials;
+    reader.onCredentials?.(next => {
+      if (grant.stop.signal.aborted || grant.until <= Date.now()) return;
+      grant.credentials = next;
+      if (!restoring) store?.save(key, grant);
+    });
+    restoring = false;
+  }
+  for (const [key, saved] of store?.grants() || []) install(key, saved, restore(saved));
   function expire() {
     for (const [key, session] of sessions) {
       for (const [id, grant] of session) {
-        if (grant.until <= Date.now()) drop(key, id);
+        if (grant.until <= Date.now()) remove(key, id);
         else if (grant.cache?.until <= Date.now()) delete grant.cache;
       }
     }
@@ -148,22 +222,22 @@ export function librarySessions() {
     }
   }
   return {
-    drop,
+    drop(cookie, id) { remove(keyOf(cookie), id); },
     unlink(plex, silo) {
       for (const [key, session] of sessions) {
-        for (const id of [plex, silo]) if (session.get(id)?.secondary) drop(key, id);
+        for (const id of [plex, silo]) if (session.get(id)?.secondary) remove(key, id);
       }
     },
-    attach(key, id, reader, secondary = false) {
-      drop(key, id);
-      if (sessions.size >= 2048 && !sessions.has(key)) drop(sessions.keys().next().value);
-      if (!sessions.has(key)) sessions.set(key, new Map());
-      const provider = id.startsWith('silo:') ? 'silo' : 'plex';
-      const expiry = Number(key.split('.')[1]);
-      const until = provider === 'silo' ? Math.min(expiry, Date.now() + 12 * 3600e3) : expiry;
-      sessions.get(key).set(id, { id, provider, reader, secondary, until, stop:new AbortController() });
+    attach(cookie, id, reader, secondary = false) {
+      const key = store ? store.enrol(cookie) : cookie;
+      remove(key, id);
+      if (sessions.size >= 2048 && !sessions.has(key)) remove(sessions.keys().next().value);
+      const expiry = Number(cookie.split('.')[1]);
+      const until = id.startsWith('silo:') ? Math.min(expiry, Date.now() + sessionSeconds.silo * 1000) : expiry;
+      install(key, {id, secondary, until}, reader);
     },
-    async read(key, ids, catalog, refresh) {
+    async read(cookie, ids, catalog, refresh) {
+      const key = keyOf(cookie);
       const session = sessions.get(key);
       const grants = catalog?.index ? ids.map(id => session?.get(id)).filter(g => g && g.until > Date.now()) : [];
       const results = await Promise.all(grants.map(async grant => {
@@ -177,6 +251,9 @@ export function librarySessions() {
           if (!result.issue && !result.partial && !grant.stop.signal.aborted) {
             grant.checkedAt = Date.now();
             grant.cache = { result, catalog, until:Date.now() + 300000 };
+            if (grant.credentials) store?.save(key, grant);
+          } else if (!grant.stop.signal.aborted && ['signin','server'].includes(result.issue)) {
+            store?.forget(key, grant.id);
           }
           result.checkedAt = grant.checkedAt;
           return result;

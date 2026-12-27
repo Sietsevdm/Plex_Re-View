@@ -66,21 +66,16 @@ test('device approval uses a bound one-time request, observes polling delays, an
   await assert.rejects(login.step(key, { id: 'profile.2', pin: '1234' }), { status: 403 });
   const result = await login.step(key, { id: 'profile.2', pin: '0000' });
   assert.equal(result.status, 'ok');
-  assert.equal(login.viewer(result.session).id, 'silo:9007199254740993:profile.2');
+  assert.deepEqual(result.viewer, {provider:'silo', id:'silo:9007199254740993:profile.2', name:'Sam'});
   assert.equal(calls.at(-1).path, 'auth/logout');
   assert.equal(calls.at(-1).auth, 'Bearer private-access');
   await assert.rejects(login.step(key), { status: 410 });
-  advance(result.ttl * 1000);
-  assert.equal(login.viewer(result.session), null);
 });
 
-test('one unlocked profile signs in directly and logout revokes the opaque session', async () => {
+test('one unlocked profile returns only its verified viewer to the shared session handler', async () => {
   const { login, begin } = fixture({ profiles: [alex] });
   const result = await login.step(await begin());
-  assert.equal(login.viewer(result.session).name, 'Alex');
-  assert.doesNotMatch(result.session, /private|default|9007199254740993/);
-  login.logout(result.session);
-  assert.equal(login.viewer(result.session), null);
+  assert.deepEqual(result, {status:'ok', viewer:{provider:'silo', id:'silo:9007199254740993:default', name:'Alex'}});
 });
 
 test('PIN checks never retry and Silo lockout, changed PIN requirements and vanished profiles are respected', async () => {

@@ -17,7 +17,7 @@ function validSilo(s) {
 const validPair = (p, s) => validPlex(p) && validSilo(s);
 const validIdentity = id => validPlex(id) || validSilo(id);
 
-function writeData(directory, path, data, subject) {
+export function writeData(directory, path, data, subject) {
   const tmp = path + '.' + randomUUID();
   try {
     mkdirSync(directory, { recursive: true, mode: 0o700 });

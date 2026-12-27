@@ -8,7 +8,8 @@ import { combine, defaultSettings, profileStore, settingsStore } from './sources
 import { createArtwork } from './artwork.js';
 import { createWatchpath } from './watchpath.js';
 import { lifetimeHistory } from './lifetime.js';
-import { librarySessions, plexAccess, siloAccess } from './library-access.js';
+import { librarySessions, plexAccess, restorePlexAccess, siloAccess } from './library-access.js';
+import { createSessionStore, sessionSeconds } from './session-store.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -24,13 +25,21 @@ const siloURL = process.env.SILO_URL?.trim(), siloKey = process.env.SILO_API_KEY
 if (!!siloURL !== !!siloKey) console.warn('Set both SILO_URL and SILO_API_KEY to enable Silo. Continuing with Plex.');
 const silo = siloURL && siloKey ? createSilo({ url: siloURL, apiKey: siloKey }) : null;
 const watchpath = createWatchpath();
-const libraries = librarySessions();
 const dataDirectory = process.env.RE_VIEW_DATA_DIR || 'data';
 const links = silo && profileStore(dataDirectory, TAUTULLI_URL, siloURL);
 const preferences = settingsStore(dataDirectory, TAUTULLI_URL, silo && siloURL);
 const siloLogin = silo && /^true$/i.test(process.env.SILO_LOGIN?.trim()) ? createSiloLogin({
   url: siloURL, publicUrl: process.env.SILO_PUBLIC_URL?.trim(),
 }) : null;
+const sessions = createSessionStore({
+  directory:dataDirectory, secret:process.env.SESSION_SECRET, tautulliURL:TAUTULLI_URL,
+  plexURL:PLEX_URL, siloURL:siloLogin ? siloURL : null, links, libraries:!!watchpath.url,
+});
+const libraries = librarySessions({
+  store:sessions,
+  restore:({id, credentials}) => id.startsWith('silo:')
+    ? siloAccess(siloURL, credentials) : restorePlexAccess(PLEX_URL, PLEX_HEADERS, credentials),
+});
 // Only these files are public. Keep sample profiles and their artwork out of the web root.
 const files = new Map([
   ['/', 'text/html; charset=utf-8'],
@@ -107,14 +116,22 @@ function getCookie(req, name, full = false) {
   return Date.now() < Number(exp) ? (full ? raw : value) : null;
 }
 function auth(req) {
-  const id = getCookie(req, 'rv');
-  // Accept pre-upgrade cookies for recaps. New Plex sessions have a random
-  // suffix so simultaneous logins never share a library grant.
-  const plexId = id && /^(\d+)(?:-[\w-]{32})?$/.exec(id)?.[1];
-  if (plexId) return { provider: 'plex', id:plexId };
-  const viewer = id && siloLogin?.viewer(id);
+  const viewer = sessions.viewer(getCookie(req, 'rv', true));
   if (!viewer) throw httpErr(401, 'Not logged in');
-  return { provider: 'silo', id: viewer.id, name: viewer.name };
+  return viewer;
+}
+function endSession(req) {
+  const cookie = getCookie(req, 'rv', true);
+  if (!cookie) return;
+  try { sessions.logout(cookie); }
+  finally { libraries.drop(cookie); }
+}
+function beginSession(req, res, viewer) {
+  endSession(req);
+  const id = viewer.provider + '-' + crypto.randomBytes(32).toString('base64url');
+  const cookie = setCookie(req, res, 'rv', id, sessionSeconds[viewer.provider]);
+  sessions.login(cookie, viewer);
+  return cookie;
 }
 
 // A profile link grants access to a shared recap, never to the other
@@ -423,6 +440,7 @@ function linkState(req, provider, expected) {
 }
 function saveLink(plexId, siloId, unlink = false) {
   if (unlink) {
+    sessions.unlink(plexId, siloId);
     links.unlink(plexId, siloId);
     libraries.unlink(plexId, siloId);
   }
@@ -537,15 +555,18 @@ async function signInSilo(req, res, url) {
       throw error;
     }
   }
-  const { session, ttl, ...status } = result;
-  if (session) {
-    cancelPlex(req);
-    libraries.drop(getCookie(req, 'rv', true));
-    siloLogin.logout(getCookie(req, 'rv'));
-    setCookie(req, res, 'rvpair', '', 0);
-    const cookie = setCookie(req, res, 'rv', session, ttl);
-    if (reader) libraries.attach(cookie, siloLogin.viewer(session).id, reader);
-    return withLinkPrompt(status, siloLogin.viewer(session)?.id);
+  const { viewer, ...status } = result;
+  if (viewer) {
+    try {
+      cancelPlex(req);
+      setCookie(req, res, 'rvpair', '', 0);
+      const cookie = beginSession(req, res, viewer);
+      if (reader) libraries.attach(cookie, viewer.id, reader);
+      return withLinkPrompt(status, viewer.id);
+    } catch (error) {
+      void reader?.close();
+      throw error;
+    }
   }
   return status;
 }
@@ -556,7 +577,7 @@ const plexAttempts = new Map();
 function cancelPlex(req) {
   plexAttempts.delete(getCookie(req, 'rvpin'));
 }
-// A Plex viewer may need a fresh server token after a restart. This flow
+// A Plex viewer may need to replace a revoked server token. This flow
 // cannot change the viewer, create a link or replace an approved Silo session.
 function plexLibraryState(req, expected) {
   const viewer = auth(req);
@@ -621,10 +642,8 @@ async function checkPlex(req, res, url) {
       grant(getCookie(req, 'rv', true), true);
       return { ok: true, linked: true, ...(pair && { reconnected:true }) };
     }
-    libraries.drop(getCookie(req, 'rv', true));
-    siloLogin?.logout(getCookie(req, 'rv'));
     siloLogin?.cancel(getCookie(req, 'rvpair'));
-    const cookie = setCookie(req, res, 'rv', id + '-' + crypto.randomBytes(24).toString('base64url'), 30 * 86400);
+    const cookie = beginSession(req, res, {provider:'plex', id});
     grant(cookie, false);
     return withLinkPrompt({ ok: true }, String(user.user_id));
   } catch (error) {
@@ -680,8 +699,7 @@ const routes = {
 
   'POST /api/logout': async (req, res) => {
     cancelPlex(req);
-    libraries.drop(getCookie(req, 'rv', true));
-    siloLogin?.logout(getCookie(req, 'rv'));
+    endSession(req);
     siloLogin?.cancel(getCookie(req, 'rvpair'));
     setCookie(req, res, 'rv', '', 0);
     return { ok: true };

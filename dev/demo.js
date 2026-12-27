@@ -3,11 +3,16 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Use a fresh key for this local demo process and its child only.
 const SECRET = crypto.randomBytes(32).toString('hex');
+const directory = mkdtempSync(join(tmpdir(), 're-view-demo-'));
+process.on('exit', () => rmSync(directory, {recursive:true, force:true}));
 const users = [
   { user_id: 1, username: 'sietse', friendly_name: 'Sietse', is_admin: 1 },
   { user_id: 2, username: 'mila', friendly_name: 'Mila' },
@@ -150,7 +155,7 @@ http.createServer((req, res) => {
 spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url))], {
   stdio: 'inherit',
   env: {
-    ...process.env, LISTEN_HOST: 'localhost', PORT: '8080', SESSION_SECRET: SECRET,
+    ...process.env, LISTEN_HOST: 'localhost', PORT: '8080', SESSION_SECRET: SECRET, RE_VIEW_DATA_DIR: directory,
     TAUTULLI_URL: 'http://localhost:8181', TAUTULLI_API_KEY: crypto.randomUUID(),
     PLEX_URL: 'http://localhost:8181', PLEX_TOKEN: crypto.randomUUID(),
     TMDB_READ_TOKEN: '', TMDB_API_KEY: '', SILO_URL: '', SILO_API_KEY: '',

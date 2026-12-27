@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const startOf = year => new Date(year, 0, 1).getTime() / 1000;
 const cookieValue = '2.' + (Date.now() + 60000);
@@ -10,7 +13,9 @@ const cookie = 'rv=' + cookieValue + '.' + createHmac('sha256', 'test-secret').u
 // Use the production route and auth, with no ports or real credentials.
 async function app(t, { fail = [], incomplete = false } = {}) {
   const env = process.env;
-  process.env = { SESSION_SECRET: 'test-secret', TAUTULLI_URL: 'https://tautulli.test',
+  const dir = mkdtempSync(join(tmpdir(), 're-view-data-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  process.env = { RE_VIEW_DATA_DIR: dir, SESSION_SECRET: 'test-secret', TAUTULLI_URL: 'https://tautulli.test',
     TAUTULLI_API_KEY: 'test-key', PLEX_URL: 'https://plex.test', PLEX_TOKEN: 'test-token' };
   t.after(() => { process.env = env; });
   let handler;
