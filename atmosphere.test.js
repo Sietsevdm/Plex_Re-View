@@ -6,24 +6,26 @@ import {runInNewContext} from 'node:vm';
 function canvas() {
   const gradient = () => ({addColorStop() {}});
   const ctx = {
-    draws:0, clears:0,
+    draws:0, clears:0, positions:[], motes:[],
     createLinearGradient:gradient, createRadialGradient:gradient,
     createImageData:(w,h) => ({data:new Uint8ClampedArray(w*h*4)}),
-    clearRect() { this.clears++; },
+    clearRect(...bounds) { this.clears++; this.bounds=bounds; this.positions=[]; this.motes=[]; },
+    translate(x,y) { this.positions.push([x,y]); },
+    arc(x,y,r) { this.motes.push([x,y,r]); },
     drawImage(sprite,...coords) {
       assert.ok(sprite.width && sprite.height && coords.every(Number.isFinite));
       this.draws++;
     },
   };
-  for (const name of ['save','restore','translate','rotate','scale','beginPath','closePath',
-    'moveTo','lineTo','bezierCurveTo','quadraticCurveTo','arc','clip','stroke','fill','fillRect','putImageData']) {
+  for (const name of ['save','restore','rotate','scale','beginPath','closePath',
+    'moveTo','lineTo','bezierCurveTo','quadraticCurveTo','clip','stroke','fill','fillRect','putImageData']) {
     ctx[name] = () => {};
   }
-  return {ctx, getContext:() => ctx, setAttribute() {}};
+  return {ctx, getContext:() => ctx, setAttribute(k,v) {this[k]=v;}};
 }
 
-test('all chapter effects share one visible clock and release their canvases when disabled', () => {
-  const tiers = {server:5,graveyard:5,owl:5,phoenix:1,lion:1,cat:1};
+test('chapter and film effects share one visible clock and release their canvases when disabled', () => {
+  const tiers = {server:5,graveyard:5,owl:5,phoenix:1,lion:1,cat:1,film:1};
   const layers = Object.entries(tiers).flatMap(([motion,length]) => Array.from({length}, (_,i) => ({
     dataset:{motion,tier:String(i)}, clientWidth:i%2 ? 960 : 520, isConnected:true,
     image:{naturalWidth:1536},
@@ -35,7 +37,13 @@ test('all chapter effects share one visible clock and release their canvases whe
     },
   })));
   const canvases = () => layers.map(layer => layer.canvas).filter(Boolean);
-  const root = {querySelectorAll: selector => selector==='.chapter-art canvas' ? canvases() : layers};
+  const film=layers.find(layer=>layer.dataset.motion==='film');
+  const root = {querySelectorAll(selector){
+    if(selector==='canvas[data-atmosphere]') return canvases().filter(c=>c['data-atmosphere']!==undefined);
+    assert.match(selector,/\.film-strip\[data-motion="film"\]/);
+    assert.match(selector,/\.chapter-art\[data-motion\]/);
+    return layers;
+  }};
   const pending = new Map(), events = {};
   let id = 0, observer;
   const document = {hidden:false, createElement:canvas, addEventListener(name,fn) { events[name]=fn; }};
@@ -65,6 +73,14 @@ test('all chapter effects share one visible clock and release their canvases whe
   assert.equal(canvases().length,layers.length);
   tick(2600);
   for (const {ctx} of canvases()) assert.ok(ctx.clears===1 && ctx.draws>0);
+  const {ctx}=film.canvas;
+  assert.equal(film.canvas['aria-hidden'],'true');
+  assert.deepEqual([film.canvas.width,film.canvas.height],[1672,941]);
+  assert.deepEqual(ctx.bounds,[0,0,1672,941]);
+  const glints=ctx.positions, motes=ctx.motes;
+  assert.equal(glints.length,2);
+  assert.ok(glints.every(([x,y])=>x>=590&&x<1600&&y>=150&&y<875));
+  assert.ok(motes.length>0&&motes.every(([x,y,r])=>Number.isFinite(x)&&Number.isFinite(y)&&r>0));
 
   document.hidden=true;
   events.visibilitychange();
@@ -75,6 +91,8 @@ test('all chapter effects share one visible clock and release their canvases whe
   events.visibilitychange();
   tick(2700);
   for (const {ctx} of canvases()) assert.equal(ctx.clears,2);
+  assert.notDeepEqual(ctx.positions,glints);
+  assert.notDeepEqual(ctx.motes,motes);
 
   observer.show(false);
   tick(2750);
@@ -85,4 +103,56 @@ test('all chapter effects share one visible clock and release their canvases whe
   mount(root,false);
   assert.equal(pending.size,0);
   assert.equal(canvases().length,0);
+});
+
+test('a late sign-in image cannot restart paused or offscreen effects or replace a static frame', () => {
+  const image = new EventTarget();
+  const still = {remove(){assert.fail('The static artwork was removed');}};
+  const layer = {
+    dataset:{motion:'film'}, isConnected:true, clientWidth:1672,
+    querySelector(selector) {
+      if(selector==='img') return image;
+      if(selector==='canvas') return still;
+      return this.overlay;
+    },
+    append(node) {assert.ok(!this.overlay);this.overlay=node;node.remove=()=>{delete this.overlay;};},
+  };
+  const root = {querySelectorAll(selector){
+    if(selector.includes('.film-strip')) return [layer];
+    if(selector==='canvas[data-atmosphere]') return layer.overlay?[layer.overlay]:[];
+    return [still];
+  }};
+  let observer, frames=0, loads=0;
+  image.addEventListener('load',()=>loads++);
+  class IntersectionObserver {
+    constructor(callback){this.callback=callback;observer=this;}
+    observe(target){this.target=target;}
+    disconnect(){}
+    show(isIntersecting){this.callback([{target:this.target,isIntersecting}],this);}
+  }
+  const script=readFileSync(new URL('./public/atmosphere.js',import.meta.url),'utf8');
+  const mount=runInNewContext(script+'\nchapterMotion',{
+    document:{createElement:canvas,addEventListener(){}},IntersectionObserver,
+    requestAnimationFrame(){frames++;return 1;},cancelAnimationFrame(){},
+  });
+  mount(root,false);
+  assert.equal(observer,undefined);
+  mount(root,true);
+  observer.show(true);
+  observer.show(false);
+  image.dispatchEvent(new Event('load'));
+  observer.show(true);
+  mount(root,false);
+  image.dispatchEvent(new Event('load'));
+  assert.equal(frames,0);
+  assert.equal(layer.overlay,undefined);
+  mount(root,true);
+  observer.show(true);
+  observer.show(true);
+  image.dispatchEvent(new Event('load'));
+  assert.equal(loads,3);
+  assert.equal(frames,1);
+  assert.ok(layer.overlay);
+  mount(root,false);
+  assert.equal(layer.overlay,undefined);
 });

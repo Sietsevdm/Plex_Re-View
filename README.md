@@ -50,7 +50,9 @@ These screenshots use fictional history from the [two-server demo](#try-the-desi
 
 | Sign in with Plex or Silo | Choose a Silo profile |
 |:---:|:---:|
-| [![Re-View sign-in with Plex and Silo buttons](docs/screenshots/sign-in.jpg)](docs/screenshots/sign-in.jpg) | [![Silo household with Alex and Sam’s PIN-protected profile](docs/screenshots/silo-profiles.jpg)](docs/screenshots/silo-profiles.jpg) |
+| [![Plex and Silo sign-in beside a gold filmstrip featuring six 2026 releases](docs/screenshots/sign-in.jpg)](docs/screenshots/sign-in.jpg) | [![Silo household with Alex and Sam’s PIN-protected profile](docs/screenshots/silo-profiles.jpg)](docs/screenshots/silo-profiles.jpg) |
+
+The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally before you sign in. Use the top-right button to pause its light and dust effects. They start paused if your device requests reduced motion. After sign-in, the homepage switches to your own most watched movie and TV show.
 
 [![First sign-in offers to link Plex and Silo now or later](docs/screenshots/link-prompt.jpg)](docs/screenshots/link-prompt.jpg)
 

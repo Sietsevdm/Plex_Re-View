@@ -72,7 +72,9 @@
     position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:33px;
     padding-inline:var(--gutter);height:var(--mast-height);color:white;text-shadow:0 1px 5px #0006
   }
-  & .mast.signin{position:relative;--nav-progress:0}
+  & .mast.signin{position:relative;--nav-progress:0;justify-content:space-between}
+  & .mast.signin .round{background:#090b108c;border-color:#fff4;width:44px;height:44px}
+  & .mast.signin .round:hover{background:#090b10cc;border-color:var(--gold)}
   & .mast::before,& .story-head::before{
     content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
     background:#090b10;border-bottom:1px solid #ffffff16
@@ -263,6 +265,18 @@
   & .record p,& .play-copy strong,& .intro small,& .identity{overflow-wrap:anywhere}
   & .list .label,& .kicker{overflow-wrap:anywhere}
   & .login{min-height:clamp(500px,54cqw,780px)}
+  /* The static print and the light overlay always share the same crop. */
+  & .film-opening .photo{background:radial-gradient(ellipse at 70% 30%,#122f2b,transparent 72%),#080b0f}
+  & .film-strip{
+    position:absolute;right:0;top:50%;translate:0 -50%;aspect-ratio:1672/941;
+    /* The leading 35% of the print is dark. Leave room for both sign-in buttons. */
+    width:min(100%,184svh,calc((100% - var(--gutter) - 382px) / .65));
+    mask-image:linear-gradient(transparent,#000 9%,#000 85%,transparent),linear-gradient(90deg,transparent,#000 28%);
+    mask-composite:intersect
+  }
+  & .film-strip :is(img,canvas){position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  & .film-opening .shade{background:linear-gradient(0deg,#08090dbf,transparent 30%),linear-gradient(90deg,#030405ab,#03050870 33%,transparent 54%)}
+  & .film-opening:has(.device-login) .shade{background:linear-gradient(90deg,#080a0df7,#080a0dbf 36%,transparent 68%)}
   & .login .intro h1{margin:20px 0}
   & .login p{max-width:35ch;color:#e3dfd9;margin-bottom:25px}
   & .login small{margin-top:12px;display:block}
@@ -639,6 +653,27 @@
     & .list .avatar{display:none}
   }
 }
+@container cinema (max-width:790px){
+  #rv-cinema .film-strip{width:80%}
+  #rv-cinema .film-opening .intro p{max-width:28ch}
+}
+@media (max-height:520px) and (orientation:landscape){
+  #rv-cinema .hero.film-opening{padding-block:16px}
+  #rv-cinema .film-opening .intro h1{font-size:clamp(42px,8cqw,65px);margin:10px 0}
+  #rv-cinema .film-opening .intro p{margin-bottom:14px}
+}
+@media (orientation:portrait){
+  @container cinema (max-width:980px){
+    #rv-cinema{
+      & .hero.film-opening{padding-block:min(calc(68cqw - 24px),60svh) 18px;align-items:center}
+      & .film-strip{top:26px;translate:none;width:min(150%,136svh);mask-image:linear-gradient(transparent,#000 10%,#000 60%,transparent 90%)}
+      & .hero.film-opening .shade{background:linear-gradient(0deg,#08090d,transparent 45%)}
+      & .film-opening .intro{width:100%;max-width:100%}
+      & .film-opening .intro h1{font-size:clamp(50px,min(16cqw,8svh),68px);margin:10px 0 12px}
+      & .film-opening .intro p{max-width:34ch;margin-bottom:16px}
+    }
+  }
+}
 @media (pointer:coarse){
   #rv-cinema .mast .year select{min-height:44px}
 }
@@ -666,9 +701,10 @@
 /* Watchpath-inspired screening room */
 #rv-cinema{
   & .mast .brand{gap:7px}
-  & .hero:not(.login){min-height:clamp(320px,34cqw,435px);padding-block:clamp(35px,4.2cqw,60px) clamp(32px,3.8cqw,58px);gap:20px;align-items:center}
-  & .hero:not(.login) .photo img{object-position:72% 45%}
-  & .hero:not(.login) .photo .focus-right{object-position:84% 47%}
+  & .hero:not(.login){min-height:clamp(340px,39cqw,532px);padding-block:clamp(35px,4.2cqw,60px) clamp(32px,3.8cqw,58px);gap:20px;align-items:center}
+  /* Keep the upper part of wide backdrops visible below the glass masthead. */
+  & .hero:not(.login) .photo img{object-position:72% 10%}
+  & .hero:not(.login) .photo .focus-right{object-position:84% 10%}
   & .hero:not(.login) .shade{background:linear-gradient(0deg,#090a0d,rgba(9,10,13,.64) 10%,transparent 34%),linear-gradient(90deg,#08090df7 1%,#08090dbf 29%,#08090d33 61%,transparent 80%),linear-gradient(180deg,#05091450,transparent 35%)}
   & .hero:not(.login) .intro{max-width:65%;min-width:0}
   & .hero:not(.login) .kicker{max-width:100%;font-size:clamp(10px,1.2cqw,13px);letter-spacing:.17em}

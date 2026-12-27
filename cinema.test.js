@@ -128,6 +128,22 @@ test('only configured Silo servers offer another provider alongside Plex', async
   assert.doesNotMatch(html(),/Sign in with Silo/);
 });
 
+test('local film artwork respects reduced motion and can be toggled without restarting Silo approval', async () => {
+  const {html,click,timerCount,nextPoll}=await loginPage();
+  assert.match(html(),/data-motion="film"/);
+  assert.match(html(),/src="assets\/year-in-film-2026\.jpg"/);
+  assert.match(buttons(html(),'motion')[0],/aria-pressed="false"/);
+  await click('silo-start');
+  await click('motion');
+  assert.equal(timerCount(),1);
+  await nextPoll();
+  assert.match(buttons(html(),'motion')[0],/aria-pressed="true"/);
+  await click('motion');
+  await click('silo-profile','0');
+  assert.match(html(),/silo-pin/);
+  assert.match(buttons(html(),'motion')[0],/aria-pressed="false"/);
+});
+
 test('a Silo PIN retry stays on the profile screen and later opens the signed-in viewer’s home', async () => {
   let attempts=0;
   const {html,click,pin,nextPoll,selections}=await loginPage({
