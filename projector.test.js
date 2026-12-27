@@ -25,7 +25,7 @@ function section(img,classes='hero'){
     querySelector(selector){return selector==='.segments'?this.player:this.img;}};
 }
 
-function setup(sections,detect) {
+function setup(sections,detect,backdrop) {
   let reads=0, observer, resize, next=0;
   const tasks=new Map(), root={querySelectorAll:()=>sections};
   const window={
@@ -49,6 +49,8 @@ function setup(sections,detect) {
     })};
   }};
   runInNewContext(source,{URL,document,window,location:new URL(document.baseURI),
+    chapterMotion:backdrop&&Object.assign(()=>{},{backdrop}),
+    getComputedStyle:()=>({objectPosition:'72% 45%'}),
     requestAnimationFrame(fn){tasks.set(++next,fn);return next;},cancelAnimationFrame(id){tasks.delete(id);},
   });
   const api=window.ReViewProjector;
@@ -161,4 +163,37 @@ test('only visible scroll chapters sample colour, with fixed positions for illus
   f.clear();
   f.refresh();f.frame();
   assert.equal(f.reads,2);
+});
+
+test('motion follows the current artwork, crop and light, including inline demo images, using the existing pixel read',()=>{
+  const first=image('data:image/jpeg;base64,QQ==',(x,y)=>x>.85&&y<.2?[255,218,120]:[74,40,9]);
+  const hero=section(first), layer={};
+  hero.querySelector=selector=>selector.startsWith(':scope')?layer:hero.img;
+  let lighting;
+  const view=setup([hero],null,(target,data)=>{
+    assert.equal(target,layer);
+    lighting=data;
+  });
+  assert.equal(lighting.kind,'dust');
+  assert.ok(lighting.x>.8&&lighting.y<.4);
+  first.clientWidth=380;
+  view.resize();view.frame();
+  assert.equal(lighting.width,380);
+  assert.ok(lighting.x>=0&&lighting.x<=1&&lighting.y>=0&&lighting.y<=1);
+  assert.equal(view.reads,1);
+  for(const [img,kind] of [
+    [image('/dark',()=>[15,50,78]),'rain'],
+    [image('/winter',()=>[205,223,236]),'snow'],
+    [image('/muted',()=>[80,80,80]),'ambient'],
+    [image('/cover',orange,'poster-wash'),'ambient'],
+    [first,'dust'],
+    [{...first,complete:false},undefined],
+    [image('https://elsewhere.test/img'),undefined],
+    [null,undefined],
+  ]){
+    hero.img=img;
+    view.refresh();view.frame();
+    assert.equal(lighting?.kind,kind);
+  }
+  assert.equal(view.reads,5);
 });

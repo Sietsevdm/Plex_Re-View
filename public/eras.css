@@ -1,5 +1,13 @@
 /* Keep the release dates, titles and viewing time legible over bright stills. */
 #rv-cinema {
+  & .era-night-preview{
+    width:100%;display:grid;place-items:center;
+    background:radial-gradient(ellipse at 42% 72%,#904724,#3f1915 58%,#160f15);
+  }
+  & .era-night-preview svg{
+    width:71%;height:auto;font-family:var(--display);font-style:normal;letter-spacing:1px;
+    transform:rotate(-9deg);color:#271807;filter:drop-shadow(0 6px 6px #16070999)
+  }
   & .era-frame{
     display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;
     gap:clamp(22px,4cqw,65px);min-width:0
@@ -23,6 +31,97 @@
   }
   & .era-pair small svg,& .era-dates svg{color:var(--gold)}
   & .era-dates{margin-top:16px}
+  & .scene .era-journey h1{font-size:clamp(55px,8cqw,120px);overflow-wrap:normal}
+  & .era-journey .era-feature{width:min(84%,31cqw,39svh,335px);position:relative}
+  & .era-journey .cover{box-shadow:0 28px 54px -12px #000b,0 3px 8px #0007}
+  & .era-timeline{
+    position:relative;display:flex;justify-content:space-between;gap:14px;
+    max-width:475px;margin-top:clamp(20px,3cqw,42px);padding-top:17px
+  }
+  & .era-timeline::before{
+    content:"";position:absolute;inset:0 6px auto;height:2px;transform-origin:left;
+    background:linear-gradient(90deg,color-mix(in srgb,var(--gold) 40%,transparent),var(--gold))
+  }
+  & .era-timeline div::before{
+    content:"";position:absolute;top:-5px;left:0;width:12px;height:12px;
+    border:2px solid var(--gold);border-radius:50%;background:#151312
+  }
+  & .era-timeline div:last-child{text-align:right}
+  & .era-timeline div:last-child::before{
+    left:auto;right:0;background:var(--gold);
+    box-shadow:0 0 0 5px color-mix(in srgb,var(--gold) 20%,transparent),0 0 15px color-mix(in srgb,var(--gold) 60%,transparent)
+  }
+  & .era-timeline dt{font-size:clamp(12px,1.05cqw,15px);font-weight:550;color:#cbccd2}
+  & .era-timeline dd{font-size:clamp(17px,1.65cqw,24px);font-weight:680;letter-spacing:-.03em}
+  & .era-journey .aside{max-width:48ch}
+
+  /* A printed ticket. Cut the side perforations and the two tear notches
+     through the paper so the still behind it shows through the holes. */
+  & .era-night{container-type:inline-size;min-width:0;width:min(100%,clamp(600px,54cqw,820px))}
+  & .era-night .aside{max-width:67ch;line-height:1.55;color:#d0d1d6}
+  & .era-ticket{
+    --ink-print:#271807;--cut:83%;--punch:clamp(2px,.46cqi,4px);
+    display:grid;grid-template-columns:var(--cut) 1fr;
+    margin-block:clamp(16px,3.8cqi,28px);padding-block:2.1cqi;
+    border-radius:1.25cqi;color:var(--ink-print);
+    text-shadow:0 1px #fff3;
+    background:
+      radial-gradient(#7734041f .55px,transparent .8px) 0 0/3px 3px,
+      repeating-linear-gradient(120deg,#5a240009 0 1px,transparent 1px 5px),
+      linear-gradient(90deg,transparent 82%,#83370016 var(--cut),#71300024 100%),
+      linear-gradient(110deg,#f9ac36,#ffda7c 31%,#ffc554 60%,#ffb234 86%,#ffcf68);
+    mask:radial-gradient(circle at 0 50%,transparent var(--punch),#000 calc(var(--punch) + .6px)) 0 0/100% 2cqi repeat-y,
+      radial-gradient(circle at 100% 50%,transparent var(--punch),#000 calc(var(--punch) + .6px)) 0 0/100% 2cqi repeat-y,
+      radial-gradient(circle at var(--cut) 0,transparent 1.55cqi,#000 calc(1.55cqi + .6px)),
+      radial-gradient(circle at var(--cut) 100%,transparent 1.55cqi,#000 calc(1.55cqi + .6px));
+    mask-composite:intersect;
+  }
+  & .era-admission{
+    margin:0 2.25cqi;min-width:0;padding:0 3.2cqi;
+    border:clamp(3px,.54cqi,5px) double #492908;border-radius:.72cqi
+  }
+  & .era-marquee,& .era-reservation{
+    display:flex;align-items:center;justify-content:space-between;gap:1cqi;
+    font-size:clamp(10px,1.8cqi,15px);font-weight:760;text-transform:uppercase;letter-spacing:.13em
+  }
+  & .era-marquee{padding:1.5cqi 0;border-bottom:1px solid}
+  & .era-marquee strong{font:400 3cqi/1.15 var(--display);letter-spacing:.15em}
+  & .era-marquee span{font-size:2cqi;letter-spacing:.25em}
+  & .era-admission h1,& .era-admission dl{
+    display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:baseline;gap:2cqi
+  }
+  & .scene .era-admission h1{
+    font:400 9cqi/1.16 var(--display);text-transform:uppercase;letter-spacing:-.015em;margin:2.4cqi 0
+  }
+  & .era-admission h1 time{font-variant-numeric:tabular-nums}
+  & .era-admission dl{padding:1.8cqi 0 2.15cqi;border-top:1px dashed #462506a8}
+  & .era-admission dt{
+    font-size:clamp(9px,1.62cqi,14px);line-height:1.3;font-weight:720;letter-spacing:.1em;text-transform:uppercase
+  }
+  & .era-admission dd{
+    font-size:clamp(15px,4cqi,34px);line-height:1.15;letter-spacing:-.045em;
+    margin-top:.5cqi;font-weight:760;overflow-wrap:anywhere
+  }
+  & .era-reservation{padding:1.5cqi 0;border-top:1px solid}
+  & .era-reservation span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  & .era-stub{
+    display:flex;flex-direction:column;align-items:center;gap:2cqi;
+    padding:1cqi 2.5cqi 1cqi 2cqi;border-left:2px dashed #5930069c
+  }
+  & .era-stub strong{
+    font:400 2.65cqi/1.15 var(--display);text-transform:uppercase;letter-spacing:.055em;white-space:nowrap
+  }
+  & .era-barcode{
+    flex:1;width:90%;position:relative;
+    background:repeating-linear-gradient(0deg,#251605 0 .4cqi,transparent .4cqi .75cqi,
+      #251605 .75cqi 1cqi,transparent 1cqi 1.15cqi,#251605 1.15cqi 1.9cqi,transparent 1.9cqi 2.4cqi,
+      #251605 2.4cqi 2.6cqi,transparent 2.6cqi 2.9cqi,#251605 2.9cqi 3.4cqi,transparent 3.4cqi 3.58cqi,
+      #251605 3.58cqi 3.81cqi,transparent 3.81cqi 4.2cqi) left top/70% 100% no-repeat
+  }
+  & .era-barcode span{
+    writing-mode:vertical-rl;position:absolute;right:0;top:50%;translate:0 -50%;
+    font:700 1.95cqw/1 monospace;letter-spacing:.24em;white-space:nowrap
+  }
   & .era-track{width:min(95%,490px);height:5px;border-radius:4px;margin:26px 0;background:#ffffff42}
   & .era-track i{
     position:relative;display:block;height:100%;border-radius:inherit;transform-origin:left;
@@ -65,7 +164,7 @@
    the complete graph, including when a chapter opens with autoplay off. */
 @media (prefers-reduced-motion:no-preference) {
   #rv-cinema:not(.collection-paused,.rv-still) :is(.playback .scene,.continuous .scene.in) {
-    & .era-track i{animation:era-fill 1.15s ease-out backwards}
+    & .era-track i,& .era-timeline::before{animation:era-fill 1.15s ease-out backwards}
     & .era-month i{animation:era-rise .62s cubic-bezier(.2,.7,.35,1) calc(var(--month) * 70ms) backwards}
     & .era-selection .era-frame{animation:rv-enter .36s ease-out}
   }
@@ -75,7 +174,7 @@
 @container cinema (max-width:780px){
   #rv-cinema {
     & .era-frame{gap:20px;grid-template-columns:minmax(0,1fr) minmax(0,.63fr)}
-    & .era-feature{width:min(100%,240px)}
+    & .era-feature,& .era-journey .era-feature{width:min(100%,240px)}
     & .era-evolution .era-frame,& .era-releases{grid-template-columns:minmax(0,.84fr) minmax(0,1fr)}
     & .era-frame .era-pair figure{width:min(46%,24svh,154px)}
     & .era-pair{gap:14px}
@@ -90,7 +189,15 @@
     & .era-frame,& .era-evolution .era-frame{grid-template-columns:minmax(0,1fr);gap:17px}
     & .scene .era-frame h1{font-size:clamp(50px,14cqw,74px);margin:10px 0}
     & .scene .era-evolution h1{font-size:clamp(42px,11cqw,59px)}
-    & .era-feature{width:min(58%,24svh,168px)}
+    & .era-feature,& .era-journey .era-feature{width:min(58%,24svh,168px)}
+    & .era-timeline{margin-top:18px;padding-top:12px}
+    & .era-timeline dt{font-size:11px}
+    & .era-night .aside{font-size:13px}
+    & .era-admission dt,& .era-reservation{letter-spacing:.035em}
+    & .era-admission dl{padding-block:2.4cqi}
+    & .scene .era-admission h1{margin-block:3.4cqi}
+    & .era-marquee,& .era-reservation{padding-block:2cqi}
+    & .era-marquee strong{font-size:3.75cqi}
     & .era-frame .era-pair figure{width:min(46%,20svh,142px)}
     & .era-pair{gap:16px;justify-content:flex-start}
     & .era-frame .aside{margin-top:8px;font-size:13px}
@@ -114,11 +221,21 @@
     }
   }
 }
+@media (max-height:755px){
+  @container cinema (max-width:570px){
+    #rv-cinema {
+      & .era-journey{gap:10px}
+      & .era-journey .era-feature{width:17svh}
+      & .scene .era-journey h1{font-size:clamp(43px,12cqw,56px);margin:7px 0}
+      & .screen:has(.era-journey){gap:10px;padding-block:12px}
+    }
+  }
+}
 @media (max-height:630px){
   @container cinema (max-width:570px){
     #rv-cinema {
       & .screen:has(.era-frame){gap:10px;padding-block:12px}
-      & .era-feature{width:max(88px,16svh)}
+      & .era-feature,& .era-journey .era-feature{width:max(82px,15svh)}
       & .era-evolution .era-frame{gap:10px}
       & .era-evolution .era-frame h1{display:inline-block;margin:7px 10px 0 0;font-size:36px}
       & .era-evolution .era-frame p{display:inline-block;font-size:13px}

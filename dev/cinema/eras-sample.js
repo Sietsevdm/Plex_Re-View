@@ -23,6 +23,8 @@ window.ReViewErasSample = demo=>{
       const peak=d.months.indexOf(Math.max(...d.months));
       const date=day=>[d.year,String(peak+1).padStart(2,'0'),day].join('-');
       const dark=series('Dark',2017,81540);
+      const start=(d.year-2)+'-05-18',end=d.year+'-03-16';
+      const elapsedSeconds=(Date.parse(end)-Date.parse(start))/1000;
       const evolution=d.months.map((seconds,i)=>{
         const month=i+1;
         if(!seconds) return {month,seconds,genre:null,movie:null,show:null};
@@ -37,6 +39,13 @@ window.ReViewErasSample = demo=>{
           decade:2020,seconds:Math.round(d.totalSeconds*.46),known:58,total:60},
         gotAway:{...film('Heat',1995,8880),percent:87,day:date('03')},
         discovery:{...dark,start:date('12'),end:date('16'),days:5,elapsedSeconds:350100,episodes:26,seasons:3},
+        lateBloomer:{...film('Jaws',1975,7440),day:date('06')},
+        longGoodbye:{...series('Breaking Bad',2008,164250),start,end,days:elapsedSeconds/86400+1,elapsedSeconds,episodes:62,seasons:5},
+        movieNight:{weekday:5,minute:1230,genre:'Science Fiction',seconds:7440,plays:Math.max(1,Math.floor(.73*d.movies.plays)),film:film('Dune: Part Two',2024,9600)},
+        rabbitHole:{role:'director',name:'Christopher Nolan',items:[
+          {...film('Inception',2010,8880),day:d.year+'-02-02'},
+          {...film('Interstellar',2014,10140),day:d.year+'-02-09'},
+          {...film('Oppenheimer',2023,10800),day:d.year+'-02-15'}]},
         evolution,partial:false,
       };
     }

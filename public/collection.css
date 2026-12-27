@@ -40,6 +40,23 @@
   & .award-progress progress::-webkit-progress-value{background:var(--metal)}
   & .award-progress progress::-moz-progress-bar{background:var(--metal)}
   & .award-chapter{margin:0;padding:0;border:0}
+  & .award-stage{
+    display:flex;align-items:center;justify-content:space-between;isolation:isolate;
+    background:linear-gradient(110deg,#16120ff5,#080708 65%);border-radius:var(--round);
+    box-shadow:inset 0 0 0 1px #ffc26125;overflow:hidden;padding-left:clamp(14px,3cqw,42px)
+  }
+  & .award-stage>div{padding-block:12px;z-index:1}
+  & .award-stage .display{font-size:clamp(42px,6.6cqw,92px);margin:0 0 .12em}
+  & .award-stage .award-total{color:#ddd9d2;font-size:clamp(13px,1.15cqw,16px);text-wrap:balance}
+  & .award-stage img{
+    flex:none;width:min(48%,43svh,448px);height:auto;aspect-ratio:16/9;
+    mask-image:linear-gradient(90deg,transparent,#000 22%)
+  }
+  @media(max-height:840px){
+    & .screen:has(.award-chapter){padding-block:clamp(12px,2.4svh,22px);gap:14px}
+    & .award-chapter .award{padding-block:12px}
+    & .award-chapter .award .medal{max-width:10svh}
+  }
   & .fingerprint .display{font-size:clamp(34px,5cqw,76px)}
   & .fingerprint-panel{
     display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;
@@ -144,7 +161,13 @@
     & .poster-year .gold:before{content:" "}
     & .month-posters{width:min(100%,630px);margin-inline:auto}
     & .month-tile .fallback{font-size:10px}
-    & .vault.award-chapter .display{font-size:42px}
+    & .award-chapter .award-stage .display{font-size:clamp(26px,7cqw,55px)}
+    & .award-stage .award-total{font-size:clamp(11px,1.9cqw,14px);gap:6px;line-height:1.35}
+    & .award-stage .award-total svg{width:1.15em;height:1.15em}
+    & .award-chapter .awards{margin-top:12px}
+    & .award-chapter .award{padding:10px 4px;gap:4px}
+    & .award-chapter .award .medal{margin-bottom:2px}
+    & .award-chapter .secret-awards{margin-top:10px}
   }
 }
 @container cinema (max-width:705px){
@@ -187,6 +210,30 @@
     & .award-detail span{display:block;margin:4px 0}
     & .award .medal{width:49px}
     & .award small{font-size:11px}
+    & .award-stage img{width:52%;margin-left:-5%}
+    & .award-chapter .award-detail{gap:7px;padding:10px 12px}
+    & .award-chapter .award-detail span{display:inline;margin-left:5px}
+    & .award-chapter .award-progress progress{margin-top:4px}
+    @media (max-height:760px){
+      & .screen:has(.award-chapter){gap:7px;padding-block:9px}
+      & .award-chapter .award .medal{width:34px}
+      & .award-chapter .award{padding-block:6px}
+      & .award-chapter .awards{margin-top:8px;gap:6px}
+      & .award-chapter .secret-awards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:8px}
+      & .award-chapter .secret-awards strong{grid-column:1/-1;font-size:12px}
+      & .award-chapter .secret-award{padding:5px;font-size:11px}
+      & .award-chapter .secret-award .medal{width:20px}
+      & .award-chapter .award-detail{padding:8px 10px;margin-top:8px;gap:5px}
+      & .award-chapter .award-detail p{line-height:1.35}
+    }
+    @media(max-height:630px){
+      & .award-stage>div{padding-block:7px}
+      & .award-stage img{width:43%}
+      & .award-chapter .award{padding:4px 2px;gap:2px}
+      & .award-chapter .award b{font-size:11px}
+      & .award-chapter .award .medal{width:25px;margin-bottom:0}
+      & .award-chapter:has(.secret-award:nth-of-type(3)) .award .medal{display:none}
+    }
     & .revival>div:last-child{justify-content:center}
     & .revival figure{max-width:29%}
     & .journey-chart{gap:4px}

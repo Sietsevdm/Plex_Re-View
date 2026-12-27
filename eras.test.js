@@ -22,9 +22,11 @@ test('each active offline story has illustrated era chapters matching its own mo
     const chapters=eras.chapters(d,{});
     if(!d.plays){assert.equal(chapters.length,0);continue;}
     assert.deepEqual(Array.from(chapters,s=>s.label),
-      ['Time machine','The one that got away','Your biggest discovery','Your viewing evolution']);
-    const {timeMachine,gotAway,discovery,evolution}=d.retrospective;
-    for(const card of [timeMachine.oldest,timeMachine.newest,gotAway,discovery]) assert.ok(demo.assets[card.title]);
+      ['Time machine','The late bloomer','The one that got away','Your biggest discovery',
+        'The long goodbye','Your perfect movie night','Your viewing evolution']);
+    const {timeMachine,gotAway,discovery,lateBloomer,longGoodbye,movieNight,evolution}=d.retrospective;
+    for(const card of [timeMachine.oldest,timeMachine.newest,gotAway,discovery,lateBloomer,longGoodbye,movieNight.film])
+      assert.ok(demo.assets[card.title]);
     for(const row of evolution){
       assert.equal(row.seconds,d.months[row.month-1]);
       if(row.seconds) assert.ok(demo.assets[row.movie.title] && demo.assets[row.show.title]);
@@ -54,6 +56,45 @@ test('a late-night discovery uses elapsed time even when two calendar dates are 
   assert.equal(chapter.detail,'1h 35m');
   assert.match(chapter.content(),/22 Mar – 23 Mar/);
   assert.doesNotMatch(chapter.content(),/2 days/);
+});
+
+test('the first-watch timeline and verified completion span include both years and their own artwork',()=>{
+  const lateBloomer={title:'Old <film>',type:'movie',year:1975,day:'2026-03-08'};
+  const longGoodbye={title:'Long <series>',year:2009,start:'2024-12-30',end:'2026-01-03',
+    elapsedSeconds:369*86400+400,episodes:62,seasons:5};
+  const [late,long]=eras.chapters({retrospective:{lateBloomer,longGoodbye}},{});
+  assert.equal(late.backdrop,lateBloomer);
+  assert.equal(late.detail,'51 years later');
+  assert.match(late.content(),/Released.*1975.*8 Mar 2026/s);
+  assert.equal(long.backdrop,longGoodbye);
+  assert.equal(long.detail,'369 days');
+  assert.match(long.content(),/62 episodes across 5 seasons.*30 Dec 2024.*3 Jan 2026/s);
+  assert.doesNotMatch(late.content()+long.content(),/<film>|<series>/);
+  const [fresh,short]=eras.chapters({retrospective:{
+    lateBloomer:{...lateBloomer,year:2026,type:'tv'},
+    longGoodbye:{...longGoodbye,start:'2026-01-02',elapsedSeconds:5700},
+  }},{});
+  assert.match(fresh.content(),/First aired/);
+  assert.doesNotMatch(fresh.content(),/0 years/);
+  assert.equal(short.detail,'1h 35m');
+});
+
+test('the cinema ticket uses the film backdrop and formats the four personal values, keeping the name off share details',()=>{
+  const movieNight={film:{title:'Feature'},weekday:3,minute:1230,genre:'Science <Fiction>',
+    seconds:7440,plays:14};
+  const [scene]=eras.chapters({retrospective:{movieNight},year:2026,user:{name:'A <viewer>'}},{});
+  assert.equal(scene.backdrop,movieNight.film);
+  assert.equal(scene.detail,'Wednesday · 20:30');
+  assert.equal(scene.description,'Science <Fiction> · 2h 04m');
+  const html=scene.content();
+  assert.match(html,/Your perfect movie night.*Wednesday.*20:30.*Science .*2h 04m/s);
+  assert.match(html,/Reserved for A .*2026.*14 movie plays/s);
+  assert.doesNotMatch(html,/<viewer>|<Fiction>/);
+  const [unknown]=eras.chapters({retrospective:{movieNight:{...movieNight,weekday:0,
+    minute:0,genre:null,seconds:600,plays:1}},year:2024},{});
+  assert.equal(unknown.detail,'Sunday · 00:00');
+  assert.match(unknown.content(),/No genre data.*10 min.*1 movie play lasting/s);
+  assert.doesNotMatch(unknown.content(),/undefined|null|NaN/);
 });
 
 test('arrow shortcuts stay inside the month strip, skip gaps and update the share card selection',()=>{

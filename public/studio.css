@@ -9,7 +9,7 @@
       &.old-photo::after{content:"";position:absolute;inset:0;background:var(--chapter-shade)}
     }
     /* A map, credits or summary puts smaller labels on the bright side, too. */
-    &:has(.studio-meta,.summary-lines,.screen-persona) > .photo:has(>img:not(.poster-wash)) + .shade{background-color:#06080c52}
+    &:has(.studio-meta,.summary-lines,.screen-persona,.award-chapter) > .photo:has(>img:not(.poster-wash)) + .shade{background-color:#06080c52}
     & > .photo + .shade + .scene{
       text-shadow:0 1px 3px #000c,0 1px 10px #0008;
       & :is(.stat small,.aside,.studio-note,.summary-lines dt){color:#e0e2e7}
@@ -91,12 +91,16 @@
   & .scene .play-name{font-weight:650;overflow-wrap:anywhere}
   & .play-name span{font-weight:400;color:#c1c6ce}
   & .marathon .studio-note{margin-top:10px}
-  & .screen-persona{grid-template-columns:minmax(0,58fr) minmax(0,42fr)}
-  & .festival{position:relative;aspect-ratio:1;width:min(100%,380px);margin:auto;display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--gold);font-size:clamp(12px,1.5cqw,18px);filter:drop-shadow(0 6px 18px #0009)}
-  & .festival>svg{position:absolute;inset:0;width:100%;height:100%}
-  & .festival>div svg{width:3.3em;height:3.3em;margin-bottom:.6em;stroke-width:1.4}
-  & .festival b{letter-spacing:.18em}
-  & .festival strong{font:400 2.45em var(--display)}
+  & .screen-persona{grid-template-columns:minmax(0,48fr) minmax(0,52fr);gap:0}
+  & .screen-persona>div{z-index:1}
+  & .persona-year{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  & .persona-year span{border-left:1px solid #ffffff47;padding-left:12px;font-size:12px;font-weight:650;letter-spacing:.08em}
+  & .persona-art{
+    width:126%;height:auto;aspect-ratio:16/9;margin-left:-16%;
+    mask-image:linear-gradient(90deg,transparent,#000 25% 80%,transparent),
+      linear-gradient(0deg,transparent,#000 14% 89%,transparent);
+    mask-composite:intersect
+  }
 }
 @keyframes rv-project{
   0%,100%{opacity:0}
@@ -133,10 +137,21 @@
   #rv-cinema .hero .cuts .action{font-size:12px;padding-inline:9px;gap:4px}
   #rv-cinema .hero .cuts .action svg{width:15px}
 }
+@container cinema (max-width:705px){
+  #rv-cinema{
+    & .screen-persona{grid-template-columns:minmax(0,1fr);gap:14px;text-align:center}
+    & .persona-art{grid-row:1;width:min(110%,54svh,520px);margin:0;justify-self:center}
+    & .persona-year{justify-content:center;gap:8px}
+    & .persona-year span{font-size:11px;padding-left:8px}
+    & .screen-persona p,& .screen-persona .aside{margin-inline:auto;text-wrap:balance}
+    @media(max-height:680px){
+      & .screen:has(.screen-persona){gap:10px;padding-block:12px}
+      & .screen-persona{gap:9px}
+    }
+  }
+}
 @container cinema (max-width:570px){
   #rv-cinema{
-    & .screen-persona{grid-template-columns:minmax(0,1fr)}
-    & .festival{width:185px;grid-row:1;font-size:11px}
     & .cast-choice:nth-child(n+4) :is(.portrait,.cover){display:none}
     & .cast-choice:nth-child(n+4) b{font-size:11px}
     & .hero .cuts .action[data-cmd=card]{font-size:0;gap:0;width:44px}

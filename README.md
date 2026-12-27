@@ -26,9 +26,9 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 [![Severance in the TV spotlight with mint accents picked from the backdrop](docs/screenshots/tv-spotlight.jpg)](docs/screenshots/tv-spotlight.jpg)
 
 <details>
-<summary>See all 12 chapter highlights</summary>
+<summary>Explore the chapter highlights</summary>
 
-[![Chapter highlights including a seasonal filmstrip for viewing evolution and a cinema in silhouette for viewing personality](docs/screenshots/chapter-highlights.jpg)](docs/screenshots/chapter-highlights.jpg)
+[![Twenty highlights including a Friday movie ticket, a director timeline and personalised artwork for awards and viewing personality](docs/screenshots/chapter-highlights.jpg)](docs/screenshots/chapter-highlights.jpg)
 
 </details>
 
@@ -41,6 +41,18 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 | [![A six-hour, 36-minute session spanning midnight with The Matrix, Parasite and Interstellar](docs/screenshots/midnight-marathon.jpg)](docs/screenshots/midnight-marathon.jpg) | [![The Binge Machine earned by spending 81% of watch time on days with at least three hours of viewing](docs/screenshots/viewing-personality.jpg)](docs/screenshots/viewing-personality.jpg) |
 | **The Director’s Cut** | **On this day** |
 | [![The 60-second cut showing the top movie with 48 seconds remaining](docs/screenshots/directors-cut.jpg)](docs/screenshots/directors-cut.jpg) | [![The top five shows and three films watched on 18 December in previous years](docs/screenshots/on-this-day.jpg)](docs/screenshots/on-this-day.jpg) |
+
+### Personal chapters and quiz
+
+| Your perfect movie night | The rabbit hole |
+|:---:|:---:|
+| [![A Friday cinema ticket for science fiction at 20:30, with a running time of 2 hours and 4 minutes](docs/screenshots/movie-night.jpg)](docs/screenshots/movie-night.jpg) | [![Inception, Interstellar and Oppenheimer on a two-week timeline of films directed by Christopher Nolan](docs/screenshots/rabbit-hole.jpg)](docs/screenshots/rabbit-hole.jpg) |
+| **The late bloomer** | **The long goodbye** |
+| [![Jaws first played 51 years after its release](docs/screenshots/late-bloomer.jpg)](docs/screenshots/late-bloomer.jpg) | [![Breaking Bad took 667 days from the pilot to the last completed episode](docs/screenshots/long-goodbye.jpg)](docs/screenshots/long-goodbye.jpg) |
+| **How well do you know yourself?** | **Quiz results** |
+| [![Guess the year’s watch time from three choices](docs/screenshots/quiz.jpg)](docs/screenshots/quiz.jpg) | [![The correct month revealed with a score of three out of three](docs/screenshots/quiz-results.jpg)](docs/screenshots/quiz-results.jpg) |
+| **Projector warm-up** | **Living backdrops** |
+| [![Film projector warming up while Re-View loads the year](docs/screenshots/projector.jpg)](docs/screenshots/projector.jpg) | [![The viewing breakdown over a rainy Severance backdrop with playback controls hidden](docs/screenshots/living-backdrop.jpg)](docs/screenshots/living-backdrop.jpg) |
 
 ### Across the years
 
@@ -63,7 +75,7 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 |:---:|:---:|
 | [![Comparing 2024 and 2026 with watch time, monthly viewing and favourite movies and shows](docs/screenshots/then-vs-now.jpg)](docs/screenshots/then-vs-now.jpg) | [![Account settings showing the last successful Plex library check, Silo history and Watchpath catalog status](docs/screenshots/account-settings.jpg)](docs/screenshots/account-settings.jpg) |
 | **Your viewing fingerprint** | **Achievements and unlocked secrets** |
-| [![Radar chart for bingeing, late nights, rewatches, variety and completion](docs/screenshots/viewing-fingerprint.jpg)](docs/screenshots/viewing-fingerprint.jpg) | [![Six regular badges and two discovered secret achievements with one selected](docs/screenshots/achievements.jpg)](docs/screenshots/achievements.jpg) |
+| [![Radar chart for bingeing, late nights, rewatches, variety and completion](docs/screenshots/viewing-fingerprint.jpg)](docs/screenshots/viewing-fingerprint.jpg) | [![A golden movie camera for two regular achievements and two secret badges](docs/screenshots/achievements.jpg)](docs/screenshots/achievements.jpg) |
 | **Your year in posters** | **Genres in the closing credits** |
 | [![The most watched title for each active month](docs/screenshots/year-in-posters.jpg)](docs/screenshots/year-in-posters.jpg) | [![Genre credits ranked by watch time across the viewer’s top titles](docs/screenshots/credits-genres.jpg)](docs/screenshots/credits-genres.jpg) |
 
@@ -108,7 +120,7 @@ The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally bef
 
 | Chapter map | Poster quick view |
 |:---:|:---:|
-| [![A map of 33 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
+| [![A map of 37 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
@@ -137,6 +149,10 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 | [![The Director’s Chair with the Actresses tab selected and Zendaya in first place](docs/screenshots/mobile-chair.jpg)](docs/screenshots/mobile-chair.jpg) | [![Mobile world map with a country selector and matching movies and shows](docs/screenshots/mobile-world.jpg)](docs/screenshots/mobile-world.jpg) | [![Three marathon posters with timestamps and the first movie selected](docs/screenshots/mobile-marathon.jpg)](docs/screenshots/mobile-marathon.jpg) |
 | **Monthly favourites** | **Title history** | **Watchpath picks** |
 | [![The mobile timeline with January selected](docs/screenshots/mobile-evolution.jpg)](docs/screenshots/mobile-evolution.jpg) | [![Plays of Severance on the linked accounts, newest first](docs/screenshots/mobile-title-history.jpg)](docs/screenshots/mobile-title-history.jpg) | [![Mobile recommendations with direct links to Watchpath guides](docs/screenshots/mobile-after-credits.jpg)](docs/screenshots/mobile-after-credits.jpg) |
+| **Movie night** | **The rabbit hole** | **Quiz** |
+| [![Cinema ticket for a Friday night](docs/screenshots/mobile-movie-night.jpg)](docs/screenshots/mobile-movie-night.jpg) | [![Three Christopher Nolan movies in viewing order](docs/screenshots/mobile-rabbit-hole.jpg)](docs/screenshots/mobile-rabbit-hole.jpg) | [![The first quiz question with three watch time options](docs/screenshots/mobile-quiz.jpg)](docs/screenshots/mobile-quiz.jpg) |
+| **The late bloomer** | **The long goodbye** | **Viewing personality** |
+| [![Jaws release year and first play on a phone](docs/screenshots/mobile-late-bloomer.jpg)](docs/screenshots/mobile-late-bloomer.jpg) | [![Breaking Bad timeline from pilot to completion](docs/screenshots/mobile-long-goodbye.jpg)](docs/screenshots/mobile-long-goodbye.jpg) | [![The Binge Machine portrait on mobile](docs/screenshots/mobile-personality.jpg)](docs/screenshots/mobile-personality.jpg) |
 | **Viewing fingerprint** | **Closing credits** | **Share card** |
 | [![The mobile viewing fingerprint with all five percentages explained](docs/screenshots/mobile-fingerprint.jpg)](docs/screenshots/mobile-fingerprint.jpg) | [![Mobile credits showing the top five series with playback controls](docs/screenshots/mobile-credits.jpg)](docs/screenshots/mobile-credits.jpg) | [![The portrait recap card with Save image and Share controls](docs/screenshots/mobile-share.jpg)](docs/screenshots/mobile-share.jpg) |
 
@@ -182,7 +198,7 @@ node dev/cinema/preview.js
 
 Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Switch between the movie and TV backdrops, then scroll down to see the glass navigation darken over the artwork. Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
 
-Choose **60s cut** to play highlights or open one of the first four **Chapter highlights**. The standalone preview includes sample cast, director and country data. It shows a title poster when no portrait is available. The two-server demo skips TMDB lookups and those two chapters.
+Open the [guided preview](http://127.0.0.1:41827/#premiere) to jump between the new chapters, play three quiz rounds, compare five portraits and five award illustrations, or replay the projector. Under **Living backdrops**, switch between Severance and Dune. The standalone preview uses sample cast, director and country data. The two-server demo skips TMDB lookups.
 
 To try the animations, open the [server](http://127.0.0.1:41827/#transcode-preview) or [graveyard](http://127.0.0.1:41827/#graveyard-preview) preview. Select a thumbnail, then switch between **Server** and **Graveyard** to compare the same level in both chapters.
 
@@ -193,6 +209,7 @@ On [Data](http://127.0.0.1:41827/#data), select [2025](http://127.0.0.1:41827/#d
 ### Your Re-View
 Choose **Play Re-View** for the full recap or **60s cut** for The Director’s Cut. The short version shares one minute across up to ten highlights, then stops at the summary. Use the arrow keys to change chapters and the space bar to pause. Choose **Chapters → Scroll through** to read at your own pace. The player works on phones and desktops and respects your device’s reduced motion setting.
 
+- **How well do you know yourself?** Choose **Play with quiz** beside Chapter highlights to guess your own viewing statistics. Each question pauses playback before the relevant chapter. Pick an answer or skip, then choose **Continue** to resume. After the last answer you can try again. Regular playback and the 60s cut run uninterrupted.
 - **Cinema mode** hides the player controls after three seconds of inactivity during a recap or the closing credits. Move the pointer, tap the screen or use the keyboard to bring them back. Pausing keeps the controls visible.
 - **Re-View archive** opens from the account menu or the shortcuts below your top five. Each year with recorded plays gets a cover based on the title you watched longest. Select a cover to open that year and compare it with another.
 - **Viewing history** opens from a movie or series poster. If the poster selects a month or a play, use **Viewing history** in the selection details. This list includes all available years across your linked accounts, even when your recap shows a single server. Exact mirrored plays appear once. Select **Show older plays** to continue through the list.
@@ -201,6 +218,7 @@ Choose **Play Re-View** for the full recap or **60s cut** for The Director’s C
 - **Homepage spotlight** alternates every eight seconds between your most watched movie and TV show, starting with the one you watched longest. Use the arrows or indicators to pick a title, press play to resume rotation or select the title for details.
 - **On this day** shows your longest play on today’s date one, two and three years ago. It follows the server filter and the server’s calendar, independently of the recap year. Dates without a recorded play are skipped.
 - **Adaptive artwork** picks accent colours from the backdrop and adjusts the crop to keep the subject clear of the menu. The browser analyses the image locally using face detection where available and image detail elsewhere. Chapter changes add a gentle dissolve, projector flicker and light leak when motion is enabled.
+- **Living backdrops** use the colours and brightness of the artwork to suggest rain, drifting dust, snow or soft light. A film projector warms up while your recap loads. It adds no waiting time.
 - **Chapter highlights** open a favourite moment directly. Choose **All chapters** to switch between a connected map and a list. Both track the chapters you visit for each viewer and year until you reload or sign out.
 - **Chapter backdrops** alternate between your five most watched movies and five most watched shows. Replaying a chapter, opening it in scroll view or sharing it keeps the same pick. Title-specific chapters and illustrated scenes keep their own artwork.
 - **Total watch time** in hours and days, plus a breakdown of episodes, shows and movies
@@ -213,6 +231,7 @@ Choose **Play Re-View** for the full recap or **60s cut** for The Director’s C
 - **The Midnight Marathon** finds your longest session at any hour, even across midnight. Breaks up to 15 minutes keep a session together. Breaks add no viewing time and overlapping plays count only once. Select a poster on the timeline for play details.
 - **The Director’s Chair** ranks directors, actors and actresses by watch time. Select a person to see the titles behind their ranking. TV directing credits use specific episodes. Cast rankings use movie or season credits.
 - **Around the World** lets you explore where your favourites came from. Select a country on the map or in the list. A co-production contributes its watch time to each country of origin. Both this chapter and The Director’s Chair use TMDB for up to 20 top titles and up to four seasons per series. Each shows how much information was available.
+- **The rabbit hole** connects two or three of your top 20 titles through a franchise, cast member or director. It reuses the TMDB credits above and shows the first play of each title that year, favouring groups watched within 30 days.
 - **Longest streak** of consecutive viewing days
 - **First and most recent play** of the year with their movie or series posters
 - **Trusty sidekick** reveals the device you used most.
@@ -220,7 +239,7 @@ Choose **Play Re-View** for the full recap or **60s cut** for The Director’s C
 - **The graveyard** counts movie plays that stopped before 50% completion in the selected year. The scene changes from a sunlit clearing (0) to a solitary grave (1–4), a moonlit cemetery (5–14), crowded rows of candles (15–29) and a cinema in a thunderstorm (30+). TV-only recaps skip this chapter.
 - **Server leaderboard rank** and your share of everything watched
 - **Taste twin** finds the viewer with the most similar taste and shows up to three shared favourites.
-- **Your viewing personality** gives you a title like The Night Owl or The Binge Machine and shows the viewing habits that earned it.
+- **Your viewing personality** gives you a title like The Night Owl or The Binge Machine and shows the viewing habits that earned it. Each title gets one of five illustrated portraits.
 
 ### Looking back
 Chapters reflect the year and server you select. Some appear only when your history includes a matching play. For these chapters a finished movie or episode needs at least 90% recorded progress.
@@ -228,9 +247,12 @@ Chapters reflect the year and server you select. Some appear only when your hist
 - **Time machine** shows the oldest and newest productions with known release years. Your favourite decade is the one you spent the most time watching. Series use their premiere year.
 - **The one that got away** picks the film you stopped closest to the finish, from 70% to just under 90%. Any recorded completion in the selected history rules it out, including in another year.
 - **Your biggest discovery** measures elapsed time from the first recorded play to finishing every regular episode in the same year. Re-View checks TMDB episode counts for ended or cancelled shows. Ongoing series, earlier watches, specials and incomplete runs don’t qualify.
+- **The late bloomer** finds the oldest production you first played that year, based on the history Re-View can verify.
+- **The long goodbye** spans the first recorded pilot play to the first time you finished every regular episode of an ended or cancelled series. It can start in an earlier year. The run belongs to the year you completed it.
+- **Your perfect movie night** prints a ticket with your most common day and half-hour start window, favourite genre by watch time and median viewing duration. It uses movie plays of at least ten minutes.
 - **Your viewing evolution** charts watch time by month. Select a month or use the arrow keys to see the leading genre, movie and series by watch time. A title can contribute to multiple genres.
 
-The extra chapters load in the background. Re-View uses available playback metadata and can check up to 60 titles with TMDB, prioritising possible series completions and your most watched titles. The release-year count and timeline indicate gaps. Incomplete playback history suppresses the near-finish and fastest-series chapters.
+The extra chapters load in the background. Re-View uses available playback metadata and can check up to 60 titles with TMDB, prioritising possible series completions and your most watched titles. The release-year count and timeline indicate gaps. If playback history is incomplete, Re-View skips the near-finish, first-watch, series completion and movie-night chapters.
 
 - **Your year in posters** shows the movie or series you spent the most time watching each month. Select a poster for its watch time. Months without viewing stay empty.
 - **The Night Owl** estimates how much viewing fell between midnight and 5 am in the server’s time zone. A play from 11:30 pm to 1 am contributes one hour. Re-View uses the start time and watched duration.
@@ -251,7 +273,7 @@ The five percentages on the radar use movie and episode plays with recorded watc
 | Completion | Share of plays with known progress that reached at least 90% of the runtime |
 
 ### Achievements
-Select a badge on the homepage or in the recap to see its rarity, requirements and progress for the selected year and server.
+Select a badge on the homepage or in the recap to see its rarity, requirements and progress for the selected year and server. The chapter artwork changes from a slate (0) to a ticket (1), reel (2–3), camera (4–5) or crown (6+). Secret badges count towards the illustration.
 
 **Hidden achievements** appear only after you earn them. Select one to discover what unlocked it. Earned badges also appear in the closing credits.
 
@@ -530,7 +552,7 @@ Good to know:
 ### Privacy and security
 - Plex sign-in requires an account in Tautulli. Optional [Silo sign-in](#silo-sign-in) verifies the account and household profile on your Silo server. Only a signed-in Plex owner or a Plex username listed in `ADMIN_USERS` can access Admin.
 - Linking requires signing in to both services. The Silo profile picker only shows profiles from the household that approved sign-in. Admin access grants no additional linking permissions.
-- Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. The Director’s Chair and Around the World also request movie and season details, including cast, crew and countries of origin. The server fetches images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
+- Your Tautulli, Plex and TMDB credentials stay on the server. With TMDB enabled, the server sends media IDs or title searches with the media type and available year to TMDB. The Director’s Chair, Around the World and The rabbit hole share movie and season details, including cast, crew, collections and countries of origin. The server fetches images on behalf of viewers. Viewer names, user IDs, playback times and Plex credentials stay out of those requests.
 - Only the signed-in viewer can open their archive, recommendations and title history. Selecting a poster on the shared leaderboard still opens your own plays. TMDB can supply release dates, genres, series status, episode counts and related titles. Re-View filters recommendations locally.
 - Signed-in viewers can see shared rankings and server records. [Account settings](#account-settings) control your public name, anonymity and participation in Taste Twin. The transcode ranking includes viewers with at least five plays.
 - Data shows server-wide traffic. Plex records can include local viewing. The longest session can show a public name, title, duration and start time unless the viewer appears anonymously.

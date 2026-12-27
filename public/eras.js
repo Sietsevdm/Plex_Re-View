@@ -53,6 +53,83 @@ window.ReViewEras = ({esc,button,cover,kicker,icon,fmt,hours,months})=>{
       <div class="era-feature">${cover(item)}</div>
     </div>`;
   }
+  function milestones(first,a,last,b) {
+    const point=(label,value)=>`<div><dt>${label}</dt>
+      <dd><time datetime="${esc(value)}">${value.length===4?esc(value):date(value)+' '+esc(value.slice(0,4))}</time></dd></div>`;
+    return `<dl class="era-timeline">${point(first,a)}${point(last,b)}</dl>`;
+  }
+  function milestone(item,headline,stat,line,timeline) {
+    const [value,label]=stat.split(' ');
+    return `<div class="era-frame era-journey">
+      <div>${kicker(headline)}
+        <h1 class="display"><span class="gold">${esc(value)}</span>${label?' '+esc(label):''}</h1>
+        <h2>${esc(item.title)}</h2>
+        <p>${line}</p>
+        ${timeline}
+      </div>
+      <div class="era-feature">${cover(item)}</div>
+    </div>`;
+  }
+  function lateBloomerScene(item) {
+    const seen=item.day.slice(0,4),years=Number(seen)-item.year;
+    const stat=years?unit(years,'year'):String(item.year);
+    return {label:'The late bloomer',glyph:'clock',cover:item,backdrop:item,
+      detail:years?stat+' later':'Released in '+seen,description:item.title,
+      content:()=>milestone(item,'The late bloomer',stat,'The oldest title you first watched in '+esc(seen)+'.',
+        milestones(item.type==='tv'?'First aired':'Released',String(item.year),'Your first play',item.day))};
+  }
+  function longGoodbyeScene(item) {
+    const days=Math.floor(item.elapsedSeconds/86400);
+    const stat=days?unit(days,'day'):elapsed(item.elapsedSeconds);
+    const count=unit(item.episodes,'episode')+' across '+unit(item.seasons,'season');
+    return {label:'The long goodbye',glyph:'shows',cover:item,backdrop:item,
+      detail:stat,description:item.title+' · '+count,
+      content:()=>milestone(item,'The long goodbye',stat,count,
+        milestones('Started the pilot',item.start,'Series completed',item.end)+
+        '<span class="aside">Your longest stretch from pilot to completion, among series we could verify.</span>')};
+  }
+  function movieNight(n,d) {
+    const weekday=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][n.weekday];
+    const pad=value=>String(value).padStart(2,'0');
+    const time=pad(Math.floor(n.minute/60))+':'+pad(n.minute%60);
+    const minutes=Math.round(n.seconds/60),h=Math.floor(minutes/60),m=minutes%60;
+    const length=h?h+'h'+(m?' '+pad(m)+'m':''):m+' min';
+    const serial=[d.year,pad(n.weekday+1),time.replace(':',''),String(n.plays).padStart(3,'0')].join(' ');
+    const stars='<span aria-hidden="true">★ ★ ★</span>';
+    return {label:'Your perfect movie night',glyph:'movies',cover:n.film,backdrop:n.film,
+      detail:weekday+' · '+time,description:[n.genre,length].filter(Boolean).join(' · '),
+      preview:()=>`<i class="era-night-preview" aria-hidden="true">
+        <svg viewBox="0 0 300 136" fill="currentColor">
+          <path fill="#ffc354" d="M5 6h290v51a11 11 0 0 0 0 22v51H5V79a11 11 0 0 0 0-22Z"/>
+          <rect x="24" y="17" width="207" height="102" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path stroke="currentColor" fill="none" stroke-dasharray="4 4" d="M243 6v124"/>
+          <path stroke="currentColor" stroke-width="26" stroke-dasharray="2 3 2 2 3 2 1 4 5 1" d="M268 22v92"/>
+          <text text-anchor="middle" x="127" y="44" font-size="21">★ ${weekday.toUpperCase()} ★</text>
+          <text text-anchor="middle" x="127" y="105" font-size="61">${time}</text>
+        </svg></i>`,
+      content:()=>`<div class="era-night">
+        ${kicker('Your perfect movie night')}
+        <div class="era-ticket">
+          <div class="era-admission">
+            <div class="era-marquee">${stars}<strong>Re-View Cinema</strong>${stars}</div>
+            <h1><span>${weekday}</span><time datetime="${time}">${time}</time></h1>
+            <dl>
+              <div><dt>Favourite genre</dt><dd>${esc(n.genre||'No genre data')}</dd></div>
+              <div><dt>Duration</dt><dd>${length}</dd></div>
+            </dl>
+            <div class="era-reservation">
+              <span>${d.user?.name?'Reserved for '+esc(d.user.name):'Private screening'}</span>
+              <b>${esc(d.year)}</b>
+            </div>
+          </div>
+          <div class="era-stub" aria-hidden="true"><strong>Admit one</strong>
+            <div class="era-barcode"><span>${esc(serial)}</span></div>
+          </div>
+        </div>
+        <span class="aside">Your most common day and start time.
+          Duration is the median of ${unit(n.plays,'movie play')} lasting at least 10 minutes.</span>
+      </div>`};
+  }
   function selection(row) {
     const pick=(item,label,symbol)=>item?`<figure>${cover(item)}
       <figcaption><small>${icon(symbol)}${label} · ${duration(item.seconds)}</small>
@@ -110,14 +187,18 @@ window.ReViewEras = ({esc,button,cover,kicker,icon,fmt,hours,months})=>{
     return true;
   }
   function chapters(d,state) {
-    const {timeMachine:t,gotAway:g,discovery:s,evolution:rows=[],partial}=d.retrospective||{};
+    const {timeMachine:t,gotAway:g,discovery:s,lateBloomer,longGoodbye,movieNight:night,
+      evolution:rows=[],partial}=d.retrospective||{};
     const list=[];
     if(t) list.push({label:'Time machine',glyph:'clock',cover:t.newest,backdrop:t.newest,
       detail:t.decade+'s',description:duration(t.seconds)+' watched from my favourite decade.',content:()=>releases(t)});
+    if(lateBloomer) list.push(lateBloomerScene(lateBloomer));
     if(g) list.push({label:'The one that got away',glyph:'movies',cover:g,backdrop:g,
       detail:fmt(g.percent)+'% watched',description:g.title,content:()=>almost(g)});
     if(s) list.push({label:'Your biggest discovery',glyph:'shows',cover:s,backdrop:s,
       detail:elapsed(s.elapsedSeconds),description:s.title+' · '+unit(s.episodes,'episode'),content:()=>discovery(s)});
+    if(longGoodbye) list.push(longGoodbyeScene(longGoodbye));
+    if(night) list.push(movieNight(night,d));
     const active=rows.filter(r=>r.seconds>0);
     if(active.length) {
       const month=active.find(r=>r.month===state.eraMonth)||active[0];

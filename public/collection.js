@@ -34,11 +34,20 @@ window.ReViewCollection = ({button,cover,historyButton,esc,icon,kicker,big,numbe
       i:id,name,rule,rarity:'Secret',unlocked:true,progress:'Discovered',ratio:1
     }));
   }
-  const awardSummary=(items,bonus)=>items.filter(b=>b.unlocked).length+' of '+items.length+' unlocked'+
-    (bonus.length?' + '+many(bonus.length,'secret'):'');
+  // Secret discoveries count towards the prize, but they never inflate
+  // the displayed fraction of regular achievements.
+  function awards(d){
+    const items=badges(d), bonus=secrets(d);
+    const unlocked=items.filter(b=>b.unlocked);
+    const names=[...unlocked,...bonus].map(b=>b.name);
+    const summary=unlocked.length+' of '+items.length+' unlocked'+(bonus.length?' + '+many(bonus.length,'secret'):'');
+    const thumbnail=names.length>=6?'assets/prize-crown.jpg':names.length>=4?'assets/prize-camera.jpg':
+      names.length>=2?'assets/prize-reel.jpg':names.length?'assets/prize-ticket.jpg':'assets/prize-slate.jpg';
+    return {items,bonus,names,summary,thumbnail};
+  }
   function earned(d){
     if(!d.highlights||!d.plays) return [];
-    return [...badges(d),...secrets(d)].filter(b=>b.unlocked).map(b=>b.name);
+    return awards(d).names;
   }
   function medal(b){
     return `<span class="medal tone-${b.i}" aria-hidden="true"><svg viewBox="0 0 100 110">
@@ -57,13 +66,18 @@ window.ReViewCollection = ({button,cover,historyButton,esc,icon,kicker,big,numbe
   }
   function achievements(d,selected,chapter=false){
     if(!d.highlights||!d.plays) return '';
-    const items=badges(d), bonus=secrets(d);
+    return vault(awards(d),selected,chapter);
+  }
+  function vault({items,bonus,summary,thumbnail},selected,chapter){
     const current=items[selected]||bonus.find(b=>b.i===selected)||items.find(b=>b.unlocked)||bonus[0]||items[0];
+    const total=`<span class="award-total">${icon('trophy')} ${summary}</span>`;
     const tiles=items.map(b=>button('award',medal(b)+`<b>${b.name}</b>
       <small>${icon(b.unlocked?'check':'lock')}${b.unlocked?b.rarity:'Locked'}</small>`,'','award tone-'+b.i,
       `data-value="${b.i}" aria-pressed="${current===b}" data-earned="${b.unlocked}"`)).join('');
     return `<section class="vault${chapter?' award-chapter':' shelf'}" aria-label="Achievements">
-      <div class="between">${chapter?big('Your <span class="gold">awards</span>'):'<h2>Achievements</h2>'}<span class="award-total">${icon('trophy')} ${awardSummary(items,bonus)}</span></div>
+      ${chapter?`<div class="award-stage"><div>${big('Your <span class="gold">awards</span>')}${total}</div>
+        <img src="${thumbnail}" alt="" loading="lazy"></div>`:
+        `<div class="between"><h2>Achievements</h2>${total}</div>`}
       <div class="awards" style="--count:${items.length}">${tiles}</div>
       ${bonus.length?`<div class="secret-awards"><strong>Secret achievements</strong>${bonus.map(b=>
         button('award',medal(b)+esc(b.name),'','secret-award tone-'+b.i,
@@ -205,8 +219,9 @@ window.ReViewCollection = ({button,cover,historyButton,esc,icon,kicker,big,numbe
       const values=axes(h.fingerprint).filter(m=>m.ratio!=null).map(m=>m.value+' '+m.label.toLowerCase());
       add('Your viewing fingerprint','chart',values[0],values.slice(1).join(' · '),fingerprint(d,true));
     }
-    add('Achievements','trophy',awardSummary(badges(d),secrets(d)),
-      earned(d).join(' · ')||'The collection starts here.',achievements(d,award,true));
+    const prizes=awards(d);
+    result.push({label:'Achievements',glyph:'trophy',detail:prizes.summary,thumbnail:prizes.thumbnail,
+      description:prizes.names.join(' · ')||'The collection starts here.',html:vault(prizes,award,true)});
     return result;
   }
   return {chapters,achievements,posterYear,fingerprint,earned};

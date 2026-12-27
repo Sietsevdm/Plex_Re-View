@@ -103,6 +103,154 @@ test('discovery rejects rewatches, missing episodes, ongoing shows, inconsistent
     assert.equal((await recap(rows,{metadata:async()=>info})).discovery,null);
 });
 
+test('late bloomer picks the oldest release newly started by this viewer, including series and unfinished plays', async () => {
+  const before = at(12,31,18,2024);
+  const rows = [
+    film('Translated',90,{year:1920,guid:'tmdb://movie/12'}),
+    film('Original',12,{year:1920,started:before,guid:'com.plexapp.agents.themoviedb://12?lang=de'}),
+    film('Undated',50,{year:1921,started:null}),film('Undated',50,{year:1921}),
+    episode('Returning',1,1,before,{grandparent_rating_key:3}),
+    episode('Returning',1,2,at(1,1),{grandparent_rating_key:4,grandparent_year:1940}),
+    film('Younger film',100,{year:1970}),
+    episode('Classic',1,2,at(6,1),{year:2022}),
+    episode('Classic',1,1,at(4,2),{year:2021,percent_complete:22}),
+    episode('Classic',1,1,before,{user_id:2}),
+    episode('Classic',1,1,at(2,2,1,2026)),
+    film('Not mine',100,{year:1900,user_id:2}),
+  ];
+  const opts = {metadata:async item=>item.title === 'Classic' ? {year:1962} : null,
+    register:item=>'poster-'+item.title};
+  const {lateBloomer, timeMachine, evolution} = await recap(rows,opts);
+  assert.equal(timeMachine.oldest.title,'Translated');
+  assert.deepEqual(lateBloomer,{title:'Classic',type:'tv',year:1962,day:'2025-04-02',
+    seconds:3600,thumb:null,artRef:'poster-Classic'});
+  assert.equal(evolution[3].show.artRef,lateBloomer.artRef);
+  assert.equal((await recap(rows,{...opts,partial:true})).lateBloomer,null);
+});
+
+test('late bloomer distinguishes known remakes and does not infer a production date from an episode', async () => {
+  const rows = [film('Story',90,{year:1930,started:at(2,1,6,2022)}),
+    film('Story',100,{year:1998,started:at(5,1)}),film('Same year',80,{year:1998,started:at(6,1)})];
+  assert.equal((await recap(rows)).lateBloomer.title,'Story');
+  assert.equal((await recap([episode('No year',1,1,at(1,1),{year:1960}),
+    film('Invalid',100,{year:'unknown'}),film('Future',90,{year:2026})])).lateBloomer,null);
+});
+
+test('long goodbye tracks the pilot through first completion across years, name changes and resumed episodes', async () => {
+  const original = {grandparent_guid:'tmdb://tv/9',grandparent_rating_key:1};
+  const latest = {grandparent_guid:'com.plexapp.agents.themoviedb://9?lang=en',grandparent_rating_key:2};
+  const start = at(12,30,18,2024), end = at(1,2);
+  const rows = [
+    episode('First name',0,1,at(1,1,1,2022),original),
+    episode('First name',1,1,start,{...original,percent_complete:33}),
+    episode('First name',1,1,start+2400,{...original,percent_complete:90}),
+    episode('First name',1,2,at(12,31,18,2024),original),
+    episode('Now translated',2,1,end,latest),
+    episode('Now translated',1,1,at(3,14),latest),
+    episode('Now translated',2,1,at(9,8),latest),
+    episode('Now translated',2,1,at(12,31,19,2024),{...latest,user_id:2}),
+    episode('Quick',1,1,at(8,3)),episode('Quick',1,2,at(8,4)),
+  ];
+  const opts = {metadata:async item=>item.title === 'Quick' ? ended(2) : {...ended(2,1),year:2013}};
+  const {longGoodbye:g,discovery} = await recap(rows.reverse(),opts);
+  assert.deepEqual([g.title,g.type,g.year,g.start,g.end,g.days,g.episodes,g.seasons,g.elapsedSeconds],
+    ['Now translated','tv',2013,'2024-12-30','2025-01-02',4,3,2,end+1800-start]);
+  assert.equal(discovery.title,'Quick');
+  assert.doesNotMatch(JSON.stringify(g),/tmdb:|guid|user_id|rating_key/);
+  assert.equal((await recap(rows,{...opts,partial:true})).longGoodbye,null);
+});
+
+test('long goodbye rejects rewatches, unverified endings and ambiguous or conflicting editions', async () => {
+  const first = episode('A',1,1,at(1,1)), last = episode('A',1,2,at(2,2));
+  const earlier = at(1,1,1,2024);
+  const cases = [
+    [[first,last,{...first,started:earlier},{...last,started:earlier+3600}],ended(2)],
+    [[first,last,{...first,started:null}],ended(2)],
+    [[first,last],null],[[first,last],ended(3)],[[first,last],{...ended(2),status:'Returning Series'}],
+    [[first,{...last,percent_complete:89}],ended(2)],[[first,{...last,percent_complete:null}],ended(2)],
+    [[first,{...last,user_id:2}],ended(2)],
+    [[{...first,grandparent_year:1980},{...last,grandparent_year:2022}],ended(2)],
+    [[first,{...last,grandparent_year:2022}],ended(2)],
+    [[{...first,grandparent_guid:'tvdb://1'},{...last,grandparent_guid:'tvdb://2'}],ended(2)],
+  ];
+  for (const [rows,info] of cases)
+    assert.equal((await recap(rows,{metadata:async()=>info})).longGoodbye,null);
+});
+
+test('long goodbye includes same-year runs and counts a midnight finale in the year it actually finished', async () => {
+  const opts = {metadata:async()=>ended(2)};
+  const run = await recap([episode('Same',1,1,at(3,1)),episode('Same',1,2,at(3,2))],opts);
+  assert.equal(run.longGoodbye.days,2);
+  assert.deepEqual(run.longGoodbye,run.discovery);
+  const crossing = [episode('Late',1,1,at(12,30,18,2024)),episode('Late',1,2,at(12,31,23,2024)+3000)];
+  assert.equal((await recap(crossing,{...opts,year:2024})).longGoodbye,null);
+  const {longGoodbye, evolution} = await recap(crossing,opts);
+  assert.equal(longGoodbye.end,'2025-01-01');
+  assert.equal(longGoodbye.days,3);
+  assert.equal(evolution[0].seconds,0);
+});
+
+test('overnight resumes use the actual finish for both series records without crediting idle time', async () => {
+  const opts = {metadata:async()=>ended(2)};
+  const pilot = episode('A',1,1,at(12,30,18,2024));
+  const finale = episode('A',1,2,at(12,31,20,2024),{stopped:at(1,1,10)});
+  const first = await recap([pilot,finale],{...opts,year:2024});
+  assert.equal(first.discovery,null);
+  assert.equal(first.longGoodbye,null);
+  assert.equal(first.evolution[11].seconds,3600);
+  const next = await recap([pilot,finale],opts);
+  assert.equal(next.longGoodbye.end,'2025-01-01');
+  assert.equal(next.longGoodbye.elapsedSeconds,finale.stopped-pilot.started);
+  assert.equal(next.evolution[0].seconds,0);
+  assert.doesNotMatch(JSON.stringify(next),/stopped/);
+  for (const stopped of [null,finale.started-1,finale.stopped*1000]) {
+    const old = await recap([pilot,{...finale,stopped}],{...opts,year:2024});
+    assert.equal(old.discovery.end,'2024-12-31');
+    assert.equal(old.longGoodbye.end,'2024-12-31');
+  }
+});
+
+test('movie night uses local movie starts, median watched seconds and the most watched film in the leading genre', async () => {
+  const rows = [
+    film('Friday',90,{started:at(1,3,19)+1900,play_duration:600,genres:['Drama','drama']}),
+    film('Friday',95,{started:at(1,10,19)+3500,play_duration:2200,genres:['Drama']}),
+    film('Saturday',80,{started:at(1,4,22),duration:1600}),
+    film('Sunday',100,{started:at(1,5,21),duration:4200,genres:['Comedy']}),
+    film('Tiny',100,{play_duration:599,genres:['Comedy']}),
+    film('Other viewer',100,{user_id:2,duration:9000}),
+    film('Earlier',100,{started:at(1,2,18,2024),duration:8500}),
+    episode('Not a movie',1,1,at(1,3,22),{duration:9000}),
+  ];
+  const opts = {metadata:async item=>item.title === 'Saturday' ? {genres:[{name:'Drama'}]} : null,
+    register:item=>'art-'+item.title};
+  const {movieNight:n} = await recap(rows,opts);
+  assert.deepEqual([n.weekday,n.minute,n.seconds,n.plays,n.genre],[5,1170,1900,4,'Drama']);
+  assert.deepEqual([n.film.title,n.film.seconds,n.film.artRef],['Friday',2800,'art-Friday']);
+  assert.equal((await recap(rows,{...opts,partial:true})).movieNight,null);
+  assert.equal((await recap(rows.slice(4))).movieNight,null);
+});
+
+test('movie night breaks frequency ties by watch time, then the earlier bin, and handles missing genres', async () => {
+  const rows = [film('B',90,{started:at(1,4,23),duration:2400}),
+    film('A',90,{started:at(1,5,20),duration:2400}),film('C',90,{started:at(1,3,18),duration:600})];
+  const {movieNight:n} = await recap(rows);
+  assert.deepEqual([n.weekday,n.minute,n.seconds,n.plays,n.genre,n.film.title],[0,1200,2400,3,null,'A']);
+});
+
+test('all retrospective chapters share the existing sixty-title metadata budget', async () => {
+  const rows = Array.from({length:70},(_,i)=>[1,2].map(n=>episode('Show '+i,1,n,at(4,n)))).flat();
+  const requested = [];
+  const result = await recap(rows,{metadata:async(item,opts)=>{
+    requested.push([item.title,opts.series]);
+    return {...ended(2),year:2001,genres:['Comedy']};
+  }});
+  assert.equal(requested.length,60);
+  assert.equal(new Set(requested.map(([title])=>title)).size,60);
+  assert.ok(requested.every(([,series])=>series));
+  assert.ok(result.discovery && result.longGoodbye && result.lateBloomer);
+  assert.equal(result.partial,true);
+});
+
 test('missing metadata is explicit, bounded and never treated as a series release year', async () => {
   let running = 0, peak = 0, calls = 0;
   const rows = Array.from({length:75}, (_, i) => episode('Example '+i,1,1,at(4,3),{year:2024}));
