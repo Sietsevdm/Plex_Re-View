@@ -12,7 +12,7 @@ window.ReViewFinale=(()=>{
     return canvas.getContext('2d');
   };
 
-  // Sample the real app icon, ignoring the dark glass behind the two arcs.
+  // Sample the coloured mark, ignoring the dark tile and play cutout.
   // Unequal grid dimensions leave room for upright 2:3 movie posters.
   function sampleLogo(pixels){
     const tiles=[];

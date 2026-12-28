@@ -23,7 +23,7 @@ window.ReViewReel=({esc,button,icon,kicker,cover,historyButton,posterURL,wideURL
       <figcaption>${esc(item.title)}</figcaption></figure>`).join('');
     return `<div class="reel-opening${shots?'':' title-only'}">
       <div class="reel-footage" aria-hidden="true">${shots}</div>
-      <div class="reel-name"><b><img alt="" src="/logo.svg?v=3"> Re-View</b>
+      <div class="reel-name"><b><img alt="" src="/logo.svg?v=4"> Re-View</b>
       ${display(esc(d.user.name))}${kicker('Your '+d.year+' in film &amp; TV')}</div></div>`;
   }
 
@@ -157,7 +157,7 @@ window.ReViewReel=({esc,button,icon,kicker,cover,historyButton,posterURL,wideURL
     return `<div class="poster-finale" role="img" aria-label="Your year in posters. Your movie and series posters assemble into the Re-View logo.">
       <canvas aria-hidden="true"></canvas>
       <div class="final-title">${kicker(esc(d.year)+' · Your year in')}${display('Posters'+gold('.'))}</div>
-      <img class="final-mark" src="/logo.svg?v=3" alt="">
+      <img class="final-mark" src="/logo.svg?v=4" alt="">
       <div class="final-billing"><strong>Re-View</strong>${kicker(esc(d.year)+' · '+esc(scene.detail))}</div>
     </div>`;
   }
