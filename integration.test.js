@@ -64,6 +64,7 @@ async function setup(t, { offline = false, login = true, guide = false, tmdb = f
     }
     if (hostname === 'guide.test') {
       upstream.watchpath.push({pathname,headers:options.headers,body:options.body});
+      if (upstream.guideOffline) return new Response(null, {status:503});
       if (pathname === '/catalog.json') return Response.json([
         {id:'flow',name:'Flow',nodes:[{key:'a',title:'Flow',type:'movie',tmdb:823219},{key:'b',title:'Next',type:'movie'}]},
         {id:'classic',name:'Classic',nodes:[{key:'one',title:'Classic',type:'movie'},{key:'two',title:'Return',type:'movie'}]},
@@ -1038,7 +1039,68 @@ test('reloading the recap restores only this session’s current Watchpath guide
   assert.deepEqual(changed.unconfirmed,[]);
   assert.deepEqual((await viewer(story)).watchpath,changed);
   advance(30*60000+1);
-  assert.equal((await viewer(story)).watchpath.loading,true);
+  assert.deepEqual((await viewer(story)).watchpath,{...changed,updating:true});
+});
+
+test('a container update restores a linked guide and its poster immediately, scoped to this login and year',async t=>{
+  const {client,upstream,advance,restart}=await setup(t,{guide:true});
+  const user=client(), other=client();
+  await user.plex();
+  await user(poll,await user.start(linkSilo));
+  await other.plex(2,{offer:false});
+  const request=await guideRequest(user);
+  const progress=await user(guidePath,request);
+  assert.deepEqual(progress.sources,{plex:'library',silo:'library'});
+  const scans=upstream.requests.length, catalogs=upstream.watchpath.length;
+  await restart();
+  const restored=await user(story);
+  assert.notEqual(restored.guideToken,request.guideToken);
+  assert.deepEqual(restored.watchpath,progress);
+  assert.equal((await other(story)).watchpath.loading,true);
+  assert.equal((await user('/api/wrapped?year=2023')).watchpath.loading,true);
+  assert.equal(upstream.requests.length,scans);
+  assert.equal(upstream.watchpath.length,catalogs);
+  await user(guidePath,request,409);
+  const ref=restored.watchpath.unconfirmed[0].poster.artRef;
+  const signed={'x-review-viewer':(await user(me)).healthToken};
+  const title=await user('/api/title-history?ref='+ref,null,200,signed);
+  assert.equal(title.title,'Flow');
+  // A fresh library scan for account settings must not discard the restored cards.
+  await user('/api/health',{healthToken:signed['x-review-viewer']});
+  assert.deepEqual((await user(story)).watchpath,progress);
+  advance(86400000);
+  await restart();
+  const next=await user(story);
+  assert.deepEqual(next.watchpath,{...progress,updating:true});
+  upstream.movies.push({title:'Next',ratingKey:'11',viewCount:1});
+  const renewed=await user(guidePath,{year:2024,guideToken:next.guideToken});
+  assert.ok(renewed.checkedAt>progress.checkedAt);
+  assert.deepEqual(renewed.unconfirmed,[]);
+  await restart();
+  assert.deepEqual((await user(story)).watchpath,renewed);
+  await user(unlink,await user.proof());
+  await restart();
+  assert.equal((await user(story)).watchpath.loading,true);
+});
+
+test('a saved guide survives a temporary catalog failure after restart and is removed on denied access',async t=>{
+  const {client,upstream,advance,restart}=await setup(t,{guide:true});
+  const user=client();
+  await user.plex();
+  const progress=await user(guidePath,await guideRequest(user));
+  advance(3600000);
+  await restart();
+  upstream.guideOffline=true;
+  const request=await guideRequest(user);
+  assert.equal((await user(guidePath,request)).unavailable,true);
+  assert.equal((await user(guidePath,{...request,refresh:true})).unavailable,true);
+  await restart();
+  assert.deepEqual((await user(story)).watchpath,{...progress,updating:true});
+  upstream.guideOffline=false;
+  upstream.plexDenied=true;
+  assert.equal((await user(guidePath,request)).sources.plex,'signin');
+  await restart();
+  assert.equal((await user(story)).watchpath.loading,true);
 });
 
 test('a partial library reuses its matches for one minute and never promotes them to a complete check',async t=>{

@@ -37,8 +37,11 @@ window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
   const reconnect = needsAccess(secondary);
   const details = [];
   if (direct) {
-    const time = new Date(guide.checkedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-    details.push(`Watched status from ${direct} · Checked at ${time}.`);
+    const checked = new Date(guide.checkedAt);
+    const time = checked.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    const date = checked.toDateString()===new Date().toDateString() ? '' :
+      checked.toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' ';
+    details.push(`Watched status from ${direct} · Checked ${date}at ${time}.`);
   }
   if (incomplete) details.push(`Some ${incomplete} titles couldn’t be checked. Playback history fills in where possible.`);
   if (fallback) details.push(`Using playback history for ${fallback}.`);
@@ -50,6 +53,7 @@ window.ReViewWatchpath = (guide, {esc, icon, cover}) => {
   const busy = !!(guide.loading || guide.updating);
   const ready = !busy && !guide.unavailable;
   if (guide.updating) details.push('Updating progress…');
+  if (guide.cached) details.push('Couldn’t refresh progress. Showing your last saved results.');
   const header = guide.loading ? 'Checking lifetime progress…' : guide.unavailable ?
     'Couldn’t load your franchise progress. Try refreshing in a moment.' :
     details.join(' ') || 'Estimated from your playback history across all years.';

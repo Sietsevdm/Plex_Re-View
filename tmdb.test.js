@@ -6,7 +6,7 @@ const series = { type: 'tv', title: 'Breaking Bad' };
 const show = { name: series.title, poster_path: '/poster.jpg', backdrop_path: '/wide.jpg' };
 const images = {
   thumb: 'https://image.tmdb.org/t/p/w500/poster.jpg',
-  art: 'https://image.tmdb.org/t/p/w1280/wide.jpg',
+  art: 'https://image.tmdb.org/t/p/original/wide.jpg',
 };
 
 function mockApi(t, ...responses) {
@@ -40,6 +40,7 @@ test('direct TMDB IDs beat indirect IDs and one gallery covers both missing and 
   const api = createTmdb({ token: 'Bearer test-token' });
   const item = { type: 'tv', guid: ['imdb://tt999', {id:'tmdb://123'}] };
   const { src: broken } = await api.select(item, 'art');
+  assert.equal(broken, 'https://image.tmdb.org/t/p/original/broken.jpg');
   const [first, wide] = await Promise.all([api.select(item, 'thumb'), api.select(item, 'art', broken)]);
   assert.equal(first.src, 'https://image.tmdb.org/t/p/w500/first.jpg');
   assert.equal(wide.src, images.art);

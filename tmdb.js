@@ -4,7 +4,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 const normalized = title => String(title || '').normalize('NFKD').toLowerCase()
   .replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const image = (path, size) => typeof path === 'string' && /^\/[a-z\d_-]+\.(?:jpe?g|png|webp)$/i.test(path)
-  ? `https://image.tmdb.org/t/p/w${size}${path}` : null;
+  ? `https://image.tmdb.org/t/p/${size}${path}` : null;
 const unique = items => items?.length === 1 ? items[0] : null;
 const list = rows => Array.isArray(rows) ? rows : [];
 
@@ -16,7 +16,7 @@ function people(rows, directing = false) {
     if (!Number.isSafeInteger(row?.id) || row.id <= 0 || typeof row.name !== 'string' ||
         !row.name.trim() || row.name.length > 150) continue;
     if (directing ? row.job !== 'Director' : ![1, 2].includes(row.gender)) continue;
-    result.push({ id:row.id, name:row.name.trim(), gender:row.gender, photo:image(row.profile_path, 185) });
+    result.push({ id:row.id, name:row.name.trim(), gender:row.gender, photo:image(row.profile_path, 'w185') });
   }
   return result;
 }
@@ -166,7 +166,7 @@ export function createTmdb({ token, apiKey } = {}) {
     rememberProduction(entry, item, type);
     entry.countries = countries(item);
     entry.reason = 'no-image';
-    const thumb = image(item?.poster_path, 500), art = image(item?.backdrop_path, 1280);
+    const thumb = image(item?.poster_path, 'w500'), art = image(item?.backdrop_path, 'original');
     return thumb || art ? { thumb, art } : null;
   }
 
@@ -208,9 +208,9 @@ export function createTmdb({ token, apiKey } = {}) {
       if (retryAt > Date.now()) return { reason: 'rate-limited' };
       entry.gallery = get(item.type + '/' + entry.id + '/images', {}, AbortSignal.timeout(3500))
         .then(data => ({
-          thumb: galleryURLs(data?.posters, 500, defaults?.thumb),
-          art: galleryURLs(data?.backdrops, 1280, defaults?.art),
-          logo: galleryURLs(data?.logos, 500),
+          thumb: galleryURLs(data?.posters, 'w500', defaults?.thumb),
+          art: galleryURLs(data?.backdrops, 'original', defaults?.art),
+          logo: galleryURLs(data?.logos, 'w500'),
         }))
         .catch(error => {
           entry.until = Math.min(entry.until, Date.now() + 60000);

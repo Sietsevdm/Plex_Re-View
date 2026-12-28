@@ -382,7 +382,7 @@ If a required setting is missing, the deploy stops with a message like *"require
 
 ### Updating
 
-**Keeping Plex and Silo connected.** Keep the same `SESSION_SECRET` and the writable `review-data` volume mounted at `/app/data`. Active sign-ins and verified library access then survive a restart or redeploy in the same browser. Updates do not extend the original expiry times.
+**Keeping Plex and Silo connected.** Keep the same `SESSION_SECRET` and the writable `review-data` volume mounted at `/app/data`. Active sign-ins, verified library access and saved Watchpath cards then survive a restart or redeploy in the same browser. Updates do not extend the original expiry times.
 
 **Upgrading from 12-hour Silo sessions.** Existing approvals keep their original expiry. If you signed in with Plex, choose **Manage link → Reconnect Silo** once to keep Silo connected for the rest of that Plex session. If you signed in with Silo, sign in again to start a new 30-day session. Your verified link stays in place.
 
@@ -438,7 +438,7 @@ To update later, run `git pull && docker compose up -d --build`.
 
 **Storage.** Keep the `review-data` Docker volume mounted at `/app/data`, including for Plex-only installations. Re-View uses account and profile IDs to store links, remember who has been offered linking and save [account settings](#account-settings) in `viewer-settings-v1.json`. Renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links and prompts. Settings follow each provider’s URL, so disabling Silo preserves Plex privacy choices. Re-View also stores private bookmarks, quiz progress, spoiler and highlight preferences and the server’s cinema prices on that volume.
 
-Re-View encrypts browser session records and approved library credentials in `viewer-sessions-v1.json` using AES-256-GCM and a key derived from `SESSION_SECRET`. Keep this secret separate from the volume and its backups. If restoring an older backup, omit the session file to avoid restoring previously signed-out sessions. Keep the link and settings files.
+Re-View encrypts browser sessions and approved library credentials in `viewer-sessions-v1.json`. It saves Watchpath cards and the details needed to load their posters in separate `watchpath-guide-v1-*.json` files. Both use AES-256-GCM with separate keys derived from `SESSION_SECRET`. Keep this secret separate from the volume and its backups. When restoring an older backup, omit the session file and the Watchpath cache to avoid restoring signed-out sessions or outdated progress. Keep the link and settings files.
 
 The Node process must be able to write to that directory. For a direct Node installation the default is `./data`, configurable with `RE_VIEW_DATA_DIR`. Run one instance per volume. Without `SESSION_SECRET`, direct Node installations keep sessions in memory only.
 
@@ -487,7 +487,9 @@ To separate your recaps, open the account menu, choose **Manage link → Unlink 
 
 Re-View only fetches the public `catalog.json` from Watchpath. No viewer information, tokens or progress are sent to Watchpath. Opening a guide passes the franchise ID. Library checks are read-only and run separately from the recap. The public catalog is cached for six hours. Each history lookup has a 15-second limit and a 50,000-record cap.
 
-Reloading **My Re-View** restores recent franchise cards for the same signed-in session and year. After five minutes, the next visit updates them in the background. Partial library checks retry after one minute. **Refresh progress** rechecks both playback history and connected libraries immediately. Cards stay in server memory for up to 30 minutes and clear on restart. Signing out, reconnecting or changing linked accounts prevents reuse of the previous cards.
+The first successful check after upgrading saves your franchise cards. On later visits, including after a container update, **My Re-View** shows those cards immediately for the same browser session and year. After five minutes, the next visit updates them in the background. Partial library checks retry after one minute. **Refresh progress** rechecks playback history and connected libraries immediately.
+
+Re-View keeps up to five recap years per browser until the sign-in expires, for at most 30 days. Signing out, reconnecting, changing linked accounts or losing library access invalidates the saved cards. The encrypted cache contains no raw playback history, library scans or credentials. If storage is unavailable, the cards stay in memory for up to 30 minutes.
 
 Re-View checks the Plex server identity before reusing a saved server token. Silo reads use the approved profile. Access belongs to the browser session that verified each account. Signing out removes both services’ access for that session. Unlinking removes access to the second service across browsers. If access expires or you switch devices, Re-View still combines linked playback histories. Choose **Reconnect Plex** to renew Plex access in place. If you signed in with Silo, use **Manage link** for Plex and sign in again if the primary Silo session has expired.
 
@@ -499,7 +501,9 @@ Re-View checks the Plex server identity before reusing a saved server token. Sil
 
 Re-View requests posters and backdrops separately. It prefers a TMDB ID and can also match by IMDb, TVDB or an unambiguous title. When history alone cannot identify a title, Re-View checks the movie or series metadata in Tautulli for an external ID or release year. If the default image is missing or fails to load, it checks that title’s TMDB image gallery before trying Plex through Tautulli. It can also retry Plex directly when `PLEX_URL` and `PLEX_TOKEN` are set. Leave both TMDB settings blank to use Plex alone.
 
-The TMDB credit shows that a credential is configured. To check a specific poster, open the browser’s Network panel, reload the page and inspect the `/api/img` response. `X-Artwork-Source` shows which service supplied the image. When Plex supplies a fallback, `X-Artwork-Fallback` explains why. With TMDB enabled, the container also logs each fallback reason once until **Admin → Refresh data** or a restart.
+The homepage banner and full-screen recap request each TMDB backdrop at its original resolution. The result depends on the source image. Large originals use more bandwidth, so small preview cards use the 1280-pixel version. If an original fails to load or exceeds the 16 MiB image limit, Re-View tries the same frame at 1280 pixels before changing artwork. A reduced fallback is cached for five minutes.
+
+The TMDB credit shows that a credential is configured. To check a specific image, open the browser’s Network panel, reload the page and inspect the `/api/img` response. `X-Artwork-Source` shows which service supplied the image. For TMDB backdrops, `X-Artwork-Size` shows `original` or `w1280`. When Plex supplies a fallback, `X-Artwork-Fallback` explains why. With TMDB enabled, the container also logs each fallback reason once until **Admin → Refresh data** or a restart.
 
 | Fallback reason | What to check |
 |---|---|
@@ -563,7 +567,7 @@ Browser ──► Re-View (Node, one container) ──┬──► Tautulli API 
 - **`silo-login.js`** handles Silo device approval, household profile selection and PIN verification.
 - **`stats.js`**: turns raw watch history into the yearly stats. Covered by tests (`npm test`).
 - **`silo.js`** reads paginated Silo history, profiles and bandwidth. **`sources.js`** stores verified account links and profile settings and matches media across servers using provider IDs or an unambiguous title.
-- **`watchpath.js`** combines the public catalog with viewer library flags from **`library-access.js`** and **`library-readers.js`** and lifetime playback from **`lifetime.js`**.
+- **`watchpath.js`** combines the public catalog with viewer library flags from **`library-access.js`** and **`library-readers.js`** and lifetime playback from **`lifetime.js`**. **`watchpath-store.js`** restores saved franchise cards after updates.
 - **`retrospective.js`** ranks releases, series completions, near finishes and monthly favourites. **`recommendations.js`** chooses personal suggestions and removes previously watched titles.
 - **`artwork.js`** and **`tmdb.js`** look up artwork on demand, cache title matches across viewers and serve images through the signed-in session.
 - **`dev/demo.js`**: a fake Tautulli and Plex for trying the app without a real server.

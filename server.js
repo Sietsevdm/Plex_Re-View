@@ -7,6 +7,7 @@ import { createSiloLogin } from './silo-login.js';
 import { combine, defaultSettings, profileStore, settingsStore } from './sources.js';
 import { createArtwork } from './artwork.js';
 import { createWatchpath } from './watchpath.js';
+import { createWatchpathStore } from './watchpath-store.js';
 import { lifetimeHistory, titleHistory } from './lifetime.js';
 import { buildRetrospective } from './retrospective.js';
 import { recommend } from './recommendations.js';
@@ -39,9 +40,6 @@ const sessions = createSessionStore({
   directory:dataDirectory, secret:process.env.SESSION_SECRET, tautulliURL:TAUTULLI_URL,
   plexURL:PLEX_URL, siloURL:siloLogin ? siloURL : null, links, libraries:!!watchpath.url,
 });
-// Only retain rendered guide data in memory. A new library grant or scan
-// invalidates every year in that browser without touching another session.
-const guideSnapshots = new Map();
 const libraries = librarySessions({
   store:sessions,
   invalidate:key => guideSnapshots.delete(key),
@@ -207,6 +205,9 @@ const tautulliUrl = (cmd, params = {}) =>
 const artwork = createArtwork({
   token: process.env.TMDB_READ_TOKEN?.trim(), apiKey: process.env.TMDB_API_KEY?.trim(),
   plexUrl: PLEX_URL, plexToken: PLEX_TOKEN, tautulliUrl, sign,
+});
+const guideSnapshots = createWatchpathStore({
+  directory:dataDirectory, url:watchpath.url, artwork, sessions, libraries, links,
 });
 // Report each problem once per refresh. Never log the title, viewer, URL or credential.
 const artworkWarnings = new Set();
@@ -492,6 +493,7 @@ function saveLink(plexId, siloId, unlink = false) {
     libraries.unlink(plexId, siloId);
   }
   else links.link(plexId, siloId);
+  guideSnapshots.changed(plexId, siloId);
   pairingRevision++;
   for (const id of [plexId, siloId]) linkVersions.set(id, (linkVersions.get(id) || 0) + 1);
 }
@@ -706,35 +708,6 @@ const healthToken = (req, viewer, pair) => sign('health:' + linkToken(req, viewe
 const guideProof = (req, viewer, pair, self, year) =>
   sign(JSON.stringify(['watchpath',linkToken(req,viewer,pair),self,year]));
 
-// Keep the last presentation, not playback rows or credentials. A normal
-// reload can paint it with the recap. Older cards stay visible while the
-// browser rechecks progress against both libraries in the background.
-function savedGuide(req, token, artworkOwner) {
-  const saved = guideSnapshots.get(sessions.key(getCookie(req,'rv',true)))?.get(token);
-  if (!saved || saved.until <= Date.now()) return {url:watchpath.url, loading:true};
-  // The bounded artwork index may evict a reference before its card ages out.
-  const {unfinished = [], unconfirmed = []} = saved.guide;
-  const expired = card => card.poster?.artRef && !artwork.lookup(artworkOwner,card.poster.artRef);
-  if (unfinished.some(expired) || unconfirmed.some(expired)) return {url:watchpath.url, loading:true};
-  return saved.refreshAt <= Date.now() ? {...saved.guide, updating:true} : saved.guide;
-}
-function rememberGuide(req, token, guide, refreshAt) {
-  const states = Object.values(guide.sources);
-  if (guide.unavailable || guide.partial || states.some(s => !['library','history','partial'].includes(s))) return;
-  const key = sessions.key(getCookie(req,'rv',true));
-  const entries = guideSnapshots.get(key) || new Map();
-  entries.delete(token);
-  entries.set(token, {guide, refreshAt, until:Date.now() + 30 * 60000});
-  if (entries.size > 5) entries.delete(entries.keys().next().value);
-  guideSnapshots.set(key,entries);
-  if (guideSnapshots.size > 512) guideSnapshots.delete(guideSnapshots.keys().next().value);
-}
-setInterval(() => {
-  for (const [key, entries] of guideSnapshots) {
-    for (const [token, saved] of entries) if (saved.until <= Date.now()) entries.delete(token);
-    if (!entries.size) guideSnapshots.delete(key);
-  }
-}, 60000).unref();
 // The same session/link proof binds all personal history reads to the active viewer.
 function checkViewer(req, viewer, pair) {
   if (req.headers['x-review-viewer'] !== healthToken(req, viewer, pair))
@@ -805,7 +778,9 @@ async function progressFor(req, owner, refresh, health = false) {
   const { plexId, siloId, ids } = progressIds(owner);
   if (plexId && !await findUser(plexId)) throw httpErr(401, 'Please sign in again.');
   const cookie = getCookie(req, 'rv', true);
-  if (refresh) guideSnapshots.delete(sessions.key(cookie));
+  // A health reset clears all years. Refreshing a single guide replaces
+  // that year on success, so a temporary outage cannot erase its last good copy.
+  if (health && refresh) guideSnapshots.delete(sessions.key(cookie));
   const catalogRequest = watchpath.catalog(health && refresh);
   const [catalog, access, history] = await Promise.all([
     catalogRequest, catalogRequest.then(data => libraries.read(cookie, ids, data, refresh)),
@@ -915,7 +890,8 @@ const routes = {
 
   'GET /api/wrapped': async (req, res, url) => {
     const snapshot = pairingRevision;
-    const { viewer, self, pair, pairs, revision, artworkOwner } = await identity(req);
+    const owner = await identity(req);
+    const { viewer, self, pair, pairs, revision, artworkOwner } = owner;
     // Both sides of a comparison must belong to the same session and link.
     if (req.headers['x-review-viewer']) checkViewer(req, viewer, pair);
     const comparing = req.headers['x-review-compare'];
@@ -963,7 +939,7 @@ const routes = {
       ...recap,
       playback:playback.read(pair || [viewer.id], year, scope),
       prices:playback.prices(),
-      ...(guideToken && { watchpath:savedGuide(req,guideToken,artworkOwner), guideToken }),
+      ...(guideToken && { watchpath:guideSnapshots.read(getCookie(req,'rv',true),owner,year), guideToken }),
       warning: view.warning || (!comparing && (prior?.warning || !prior) ? 'Last year’s comparison is unavailable.' : undefined),
       elapsedDays,
       user: { name: user.friendly_name || user.username, thumb: user.user_thumb || user.thumb },
@@ -1039,7 +1015,7 @@ const routes = {
     const complete = library.filter(l => !l.partial);
     const result = { ...(guide || { url:watchpath.url, year, unfinished:[], suggestions:[] }), sources,
       provider:viewer.provider, checkedAt:complete.length ? Math.min(...complete.map(l => l.checkedAt)) : undefined };
-    rememberGuide(req,guideToken,result,refreshAt);
+    guideSnapshots.save(getCookie(req,'rv',true),owner,result,refreshAt);
     return result;
   },
 
@@ -1129,6 +1105,7 @@ const routes = {
     const result = ref ? await artwork.get(artworkOwner, ref, kind) : await artwork.plexImage(src);
     if (!result) throw httpErr(404, 'No image');
     const fallback = artwork.enabled && result.fallback;
+    const reduced = kind === 'art' && result.size === 'w1280';
     if (fallback && !artworkWarnings.has(fallback)) {
       artworkWarnings.add(fallback);
       console.warn('TMDB artwork fallback to Plex (' + fallback + ')');
@@ -1136,9 +1113,10 @@ const routes = {
     res.writeHead(200, {
       'Content-Type': result.type, 'X-Content-Type-Options': 'nosniff',
       'X-Artwork-Source': result.source || 'plex',
+      ...(result.size && { 'X-Artwork-Size': result.size }),
       ...(result.fallback && { 'X-Artwork-Fallback': result.fallback }),
       'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-      'Cache-Control': fallback ? 'private, no-store' : 'private, max-age=86400',
+      'Cache-Control': fallback ? 'private, no-store' : reduced ? 'private, max-age=300' : 'private, max-age=86400',
     });
     res.end(result.data);
   },

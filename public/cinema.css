@@ -711,10 +711,10 @@
   /* Keep the upper part of wide backdrops visible below the glass masthead. */
   & .hero:not(.login) .photo img{object-position:72% 10%}
   & .hero:not(.login) .photo .focus-right{object-position:84% 10%}
-  /* The photo extends under the glass. The overlay starts at the lower
-     edge of the bar and gains opacity over the full height of the banner. */
+  /* Start clear below the glass, build contrast early behind the title,
+     then ease into the unchanged fade below the viewing totals. */
   & .hero:not(.login) > .shade{
-    mask-image:linear-gradient(to bottom,transparent 0%,#000 100%);
+    mask-image:linear-gradient(to bottom,transparent 0%,#0006 25%,#000a 50%,#000d 75%,#000 100%);
     background:linear-gradient(90deg,#08090dd9,#08090dc7 calc(var(--gutter) + clamp(300px,22cqw,340px)),
       #08090d16 max(61%,580px),transparent max(74%,680px))
   }

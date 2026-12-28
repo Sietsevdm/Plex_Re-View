@@ -879,6 +879,9 @@ test('both hero images and chapter posters use the signed-in viewer’s referenc
   assert.match(feature,/1 play\b/);
   assert.doesNotMatch(html(),/NaN/);
   for(const type of ['tv','movie']) assert.ok(html().includes('/api/img?ref=ref-'+type+'&#38;kind=art'));
+  const tiles = buttons(html(),'moment').join('');
+  assert.match(tiles,/ref=ref-tv&#38;kind=preview/);
+  assert.doesNotMatch(tiles,/kind=art/);
   await click('scroll');
   for(const type of ['tv','movie']) assert.ok(html().includes('/api/img?ref=ref-'+type+'&#38;kind=thumb'));
   assert.doesNotMatch(html(),/assets\/dunes|themoviedb\.org\/3/);
@@ -1084,15 +1087,20 @@ test('a saved Watchpath shelf renders without a new check and keeps cards during
   const stale=await open();
   assert.match(stale.html(),/Updating progress…[\s\S]*A new adventure/);
   assert.deepEqual(calls[1],[2026,'proof',false]);
-  checks.shift()({...guide,suggestions:[]});
+  checks.shift()({url:guide.url,unavailable:true});
   await setImmediate();
+  assert.match(shelf.outerHTML,/Showing your last saved results[\s\S]*A new adventure/);
+  assert.doesNotMatch(shelf.outerHTML,/Updating progress/);
+  const retry=stale.click('refresh-guide');
+  checks.shift()({...guide,suggestions:[]});
+  await retry;
   assert.doesNotMatch(shelf.outerHTML,/A new adventure|Updating progress/);
 });
 
 test('opening a personal archive year also makes older recaps selectable in Then vs now', async()=>{
   const calls=[];
   const live={
-    connect:async()=>({name:'Sam',id:'1',server:'My server',years:[2026,2025],healthToken:'proof',compareToken:'compare'}),
+    connect:async()=>({name:'Sam',id:'1',server:'My server',years:[2026,2025],healthToken:'proof',compareToken:'compare',tmdbEnabled:true}),
     async archive(scope,token){
       assert.equal(token,'proof');
       return {years:[{year:2012,seconds:3600,plays:1,favourite:{title:'Title <one>',artRef:'cover'}}],partial:true};
@@ -1101,6 +1109,7 @@ test('opening a personal archive year also makes older recaps selectable in Then
   };
   const view=await page('#archive',null,{},null,null,{browser:{live},render(){},lookup(){}});
   assert.match(view.html(),/Title &#60;one&#62;/);
+  assert.match(view.html(),/ref=cover&#38;kind=preview/);
   assert.match(view.html(),/Some history is unavailable/);
   await view.click('open-year','2012');
   await view.navigate('');

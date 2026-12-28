@@ -481,6 +481,68 @@ test('TMDB artwork is shared across the recap and leaderboard, with Plex fallbac
   }
 });
 
+test('movie and TV backdrops use original TMDB files, including gallery art, while previews stay smaller', async t => {
+  const { get, requests, plexPaths, responses } = await app(t, { respond({ pathname }) {
+    if (pathname === '/3/movie/438631/images') return Response.json({ backdrops:[{file_path:'/gallery.jpg'}] });
+    if (pathname === '/t/p/original/gallery.jpg') return new Response(backdrop);
+    if (pathname === '/t/p/w1280/b.jpg') return new Response(poster);
+  } });
+  const [show, movie] = (await get(recap)).backdrops;
+  const preview = image(show.artRef, 'preview');
+  await get(preview, 1, 404);
+  await get(preview, null, 401);
+  assert.deepEqual(await get(preview), poster);
+  assert.equal(responses.get(preview).get('x-artwork-size'), 'w1280');
+  assert.equal(responses.get(preview).get('cache-control'), 'private, max-age=86400');
+  for (const item of [show, movie]) {
+    const url = image(item.artRef, 'art');
+    assert.deepEqual(await get(url), backdrop);
+    assert.equal(responses.get(url).get('x-artwork-source'), 'tmdb');
+    assert.equal(responses.get(url).get('x-artwork-size'), 'original');
+    assert.equal(responses.get(url).get('cache-control'), 'private, max-age=86400');
+  }
+  assert.deepEqual(requests.map(r => new URL(r.url).pathname).filter(p => p.startsWith('/t/p/')),
+    ['/t/p/w1280/b.jpg', '/t/p/original/b.jpg', '/t/p/original/gallery.jpg']);
+  assert.deepEqual(plexPaths, []);
+});
+
+test('oversized originals fall back briefly to the same frame and a retry recovers full quality', async t => {
+  let blocked = true;
+  const { get, requests, responses, plexPaths } = await app(t, { respond({ pathname }) {
+    if (blocked && pathname === '/t/p/original/b.jpg')
+      return new Response(backdrop, {headers:{'content-length': String(17 * 1024 * 1024)}});
+  } });
+  const url = image((await get(recap)).backdrops[0].artRef, 'art');
+  assert.deepEqual(await get(url), backdrop);
+  assert.equal(responses.get(url).get('x-artwork-size'), 'w1280');
+  assert.equal(responses.get(url).get('cache-control'), 'private, max-age=300');
+  blocked = false;
+  assert.deepEqual(await get(url), backdrop);
+  assert.equal(responses.get(url).get('x-artwork-size'), 'original');
+  assert.deepEqual(requests.map(r => new URL(r.url).pathname).filter(p => p.startsWith('/t/p/')),
+    ['/t/p/original/b.jpg', '/t/p/w1280/b.jpg', '/t/p/original/b.jpg']);
+  assert.deepEqual(plexPaths, []);
+});
+
+test('unreadable backdrops retry the gallery at original size before falling back to Plex', async t => {
+  let available = true;
+  const history = rows.map(r => r.media_type === 'episode' ? {...r, grandparent_rating_key: 42} : r);
+  const { get, requests, responses } = await app(t, { history, respond({ pathname }) {
+    if (pathname === '/3/tv/1396/images') return Response.json({backdrops:[{file_path:'/next.jpg'}]});
+    if (pathname === '/t/p/original/next.jpg' && available) return new Response(backdrop);
+    if (pathname.startsWith('/t/p/')) return new Response('invalid');
+  } });
+  const url = image((await get(recap)).backdrops[0].artRef, 'art');
+  assert.deepEqual(await get(url), backdrop);
+  assert.equal(responses.get(url).get('x-artwork-size'), 'original');
+  assert.deepEqual(requests.map(r => new URL(r.url).pathname).filter(p => p.startsWith('/t/p/')),
+    ['/t/p/original/b.jpg', '/t/p/w1280/b.jpg', '/t/p/original/next.jpg']);
+  available = false;
+  assert.deepEqual(await get(url), plex);
+  assert.equal(responses.get(url).get('x-artwork-source'), 'plex');
+  assert.equal(responses.get(url).get('x-artwork-size'), null);
+});
+
 test('spotlight logos require a viewer reference and only serve verified TMDB images', async t => {
   const logo = readFileSync(new URL('./public/Re-View.png', import.meta.url));
   const { get, requests, plexPaths, responses } = await app(t, { respond({ pathname }) {
