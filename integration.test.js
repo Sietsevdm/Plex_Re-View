@@ -201,14 +201,14 @@ async function setup(t, { offline = false, login = true, guide = false, tmdb = f
       advance();
       return { ...link, flowId };
     }
-    async function plex(id = 2, { offer = login } = {}) {
+    async function plex(id = 2, { offer = login, spoilers } = {}) {
       advance();
       upstream.plex = id;
-      await request('/api/auth/pin', {});
+      await request('/api/auth/pin', {spoilers});
       assert.deepEqual(await request(check, {}), offer ? { ok: true, offerLink: true } : { ok: true });
     }
-    async function silo({ offer = login } = {}) {
-      const start = await request('/api/auth/silo/start', {});
+    async function silo({ offer = login, spoilers } = {}) {
+      const start = await request('/api/auth/silo/start', {spoilers});
       assert.equal(start.userCode, '1234-5678');
       advance();
       assert.deepEqual(await request(poll, {}), offer ? { status: 'ok', offerLink: true } : { status: 'ok' });
@@ -242,6 +242,155 @@ test('only the owner can save settings, and stale tabs cannot overwrite another 
   await b.plex(2);
   await b(settings, { ...input, settingsToken: changed.settingsToken }, 409);
   assert.deepEqual((await b(me)).settings, defaults);
+});
+
+test('primary sign-in protects the first recap, honours an opt-out and preserves choices on a new browser',async t=>{
+  const {client,restart}=await setup(t);
+  for(const provider of ['plex','silo']){
+    const first=client(), other=client();
+    const login=(browser,options)=>provider==='plex'?browser.plex(2,options):browser.silo(options);
+    await login(first);
+    assert.equal((await first(story)).playback.spoilers,true);
+    await login(first,{offer:false,spoilers:false});
+    assert.equal((await first(story)).playback.spoilers,false);
+    await restart();
+    await login(other,{offer:false});
+    assert.equal((await other(me)).playback.spoilers,false);
+    await login(other,{offer:false,spoilers:true});
+    assert.equal((await other(story)).playback.spoilers,true);
+  }
+});
+
+test('only an approved login can change spoiler mode and linking preserves an explicit opt-out',async t=>{
+  const {client,advance,upstream}=await setup(t);
+  const a=client(),b=client();
+  for(const path of ['/api/auth/pin','/api/auth/silo/start'])
+    await a(path,{spoilers:'off'},400);
+  await a.plex(2,{spoilers:false});
+  assert.equal((await a(story)).playback.spoilers,false);
+  await b('/api/auth/pin',{spoilers:true});
+  upstream.pending=true;
+  assert.deepEqual(await b(check,{}),{pending:true});
+  upstream.pending=false;
+  await b('/api/auth/silo/start',{spoilers:true});
+  advance();
+  await b('/api/auth/silo/cancel',{});
+  await a(linkSilo,{...await a.proof(),spoilers:true},400);
+  await a(poll,await a.start(linkSilo));
+  assert.equal((await a(story)).playback.spoilers,false);
+  await b.silo({offer:false,spoilers:true});
+  assert.equal((await a(story)).playback.spoilers,true);
+});
+
+test('playback follows the viewer across devices and restarts, keeping year and server progress separate', async t => {
+  const {client,restart} = await setup(t);
+  const a = client(), b = client(), other = client();
+  await a.plex();
+  await b.plex(2,{offer:false});
+  await other.plex(1);
+  const path = '/api/playback';
+  const defaults = {spoilers:true,collapsed:false,resume:null,finished:false};
+  assert.deepEqual((await a(story)).playback,defaults);
+  const resume = {chapter:'top-movie',cut:false,quiz:{seed:3,answers:[0,-1,null],index:2,revision:0xf1234567}};
+  const input = {year:2024,scope:'all',healthToken:(await a(me)).healthToken,patch:{resume,spoilers:true}};
+  const expected = {...defaults,resume,spoilers:true};
+  assert.deepEqual((await a(path,input)).playback,expected);
+  assert.deepEqual((await b(story)).playback,expected);
+  assert.deepEqual((await b(me)).playback,{spoilers:true,collapsed:false});
+  for (const url of [story+'&server=plex',story.replace('2024','2023')])
+    assert.deepEqual((await b(url)).playback,{...defaults,spoilers:true});
+  assert.deepEqual((await other(story)).playback,defaults);
+  for (const url of [admin,rankings,dataPage]) assert.doesNotMatch(JSON.stringify(await other(url)),/"playback":|top-movie/);
+  await b(path,input,409); // A second device requires its own proof.
+  await b(path,{...input,healthToken:(await b(me)).healthToken,patch:{collapsed:true}});
+  await a(path,{...input,scope:'plex',patch:{resume:{chapter:'bookends',cut:true}}});
+  await restart();
+  assert.deepEqual((await b(story)).playback,{...expected,collapsed:true});
+  assert.deepEqual((await b(story+'&server=plex')).playback.resume,{chapter:'bookends',cut:true});
+  await a(path,{...input,patch:{resume:null,finished:true}});
+  assert.deepEqual((await b(story)).playback,{...expected,collapsed:true,resume:null,finished:true});
+  await a(path,{...input,patch:{resume,finished:false}});
+  assert.deepEqual((await b(story)).playback,{...expected,collapsed:true,finished:true});
+});
+
+test('only the verified pair shares combined playback and unlink rejects queued saves in both directions', async t => {
+  const {client} = await setup(t);
+  const a=client(), b=client();
+  await a.plex();
+  await b.silo();
+  const path='/api/playback';
+  const input = {year:2024,patch:{spoilers:true,resume:{chapter:'daily-rhythm',cut:false}}};
+  const solo = (await a(me)).healthToken;
+  await a(path,{...input,healthToken:solo});
+  assert.equal((await b(story)).playback.resume,null);
+  await b(check,await b.start(linkPlex));
+  await a(path,{...input,healthToken:solo},409);
+  const plex = (await a(me)).healthToken, silo = (await b(me)).healthToken;
+  assert.deepEqual((await b(story)).playback,{spoilers:true,collapsed:false,finished:false,resume:null});
+  const resume = {chapter:'time-machine',cut:false};
+  await b(path,{...input,healthToken:silo,patch:{resume,collapsed:true}});
+  assert.deepEqual((await a(story)).playback,{spoilers:true,collapsed:true,finished:false,resume});
+  await a(path,{...input,healthToken:plex,patch:{finished:true,resume:null}});
+  assert.equal((await b(story)).playback.finished,true);
+  await a(unlink,await a.proof());
+  await b(path,{...input,healthToken:silo},409);
+  await a(path,{...input,healthToken:plex},409);
+  assert.deepEqual((await b(story)).playback,{spoilers:true,collapsed:false,finished:false,resume:null});
+  assert.deepEqual((await a(story)).playback.resume,input.patch.resume);
+  assert.equal((await a(story)).playback.finished,false);
+});
+
+test('playback accepts only bounded chapter and quiz state for the current browser', async t => {
+  const {client}=await setup(t);
+  const path='/api/playback', a=client();
+  await a(path,{},401);
+  await a.plex();
+  const input={year:2024,healthToken:(await a(me)).healthToken,patch:{collapsed:true}};
+  await a(path,input,403,{'sec-fetch-site':'cross-site'});
+  await a(path,input,403,{'content-type':'text/plain'});
+  await a(path+'?user=1',input,400);
+  await a(path,{...input,userId:2},400);
+  await a(path,{...input,healthToken:undefined},409);
+  for (const scope of ['other',[],null]) await a(path,{...input,scope},400);
+  for (const year of ['2024',1999,9999,2024.5]) await a(path,{...input,year},400);
+  const quiz={seed:0,index:0,answers:[0]}, resume={chapter:'top-show',cut:false};
+  for (const patch of [null,{},[],{spoilers:1},{collapsed:'true'},{finished:null},{id:'1'},{prices:{}},
+    {resume:1},{resume:{...resume,userId:2}},{resume:{chapter:'<tag>',cut:false}},
+    {resume:{...resume,chapter:'x'.repeat(81)}},{resume:{...resume,cut:true,quiz}},
+    ...[{seed:-1},{index:3},{revision:-1},{revision:2**32},{answers:[3]},{answers:[1,1,1,1]},{user:1}].map(change=>
+      ({resume:{...resume,quiz:{...quiz,...change}}}))]) await a(path,{...input,patch},400);
+  assert.deepEqual((await a(story)).playback,{spoilers:true,collapsed:false,finished:false,resume:null});
+});
+
+test('cinema prices survive restarts and only the authenticated Plex admin can edit them', async t => {
+  const {client,restart}=await setup(t);
+  const path='/api/admin/prices', owner=client(), viewer=client(), linked=client();
+  await owner(path,{},401);
+  await viewer.plex();
+  await owner.plex(1);
+  await linked.silo();
+  await linked(check,await linked.start(linkPlex));
+  const defaults={currency:'EUR',ticket:12,popcorn:5,drink:3.5};
+  assert.deepEqual((await owner(admin)).prices,defaults);
+  assert.deepEqual((await viewer(story)).prices,defaults);
+  const prices={currency:'USD',ticket:18.99,popcorn:9999.99,drink:0};
+  const input={healthToken:(await owner(me)).healthToken,prices};
+  for (const a of [viewer,linked]) {
+    await a(path,input,403);
+    await a(path,{...input,healthToken:(await a(me)).healthToken},403);
+  }
+  await owner(path,{prices},409);
+  await owner(path,input,403,{'sec-fetch-site':'cross-site'});
+  for(const change of [{currency:'ZZZ'},{currency:'eur'},{ticket:-1},{ticket:'5'},{popcorn:5.123},
+    {drink:10000},{drink:undefined},{user:1}])
+    await owner(path,{...input,prices:{...prices,...change}},400);
+  assert.deepEqual((await owner(admin)).prices,defaults);
+  assert.deepEqual(await owner(path,input),{prices});
+  await restart();
+  assert.deepEqual((await owner(admin)).prices,prices);
+  assert.deepEqual((await viewer(story)).prices,prices);
+  await linked(unlink,await linked.proof());
+  await owner(path,input,409);
 });
 
 test('aliases and privacy apply to live rankings, taste twins and cached records without revealing a profile', async t => {

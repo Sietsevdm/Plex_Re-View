@@ -5,7 +5,7 @@ import {setImmediate} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {buildWrapped} from './stats.js';
 
-const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','eras','quiz','warmup','rabbit','library','cinema']
+const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','eras','quiz','warmup','rabbit','encore','playback','library','cinema']
   .map(name => readFileSync(new URL('./public/'+name+'.js', import.meta.url), 'utf8')).join('\n');
 
 // Exercise the real page router and renderer without an account or an external server.
@@ -103,7 +103,7 @@ async function loginPage(client={}) {
     prompt:()=>prompt?.open?prompt.html:'',
     closePrompt(value){assert.ok(prompt?.open);prompt.returnValue=value;return prompt.onclose()},
     navigate:hash=>{location.hash=hash;return events.hashchange()},
-    click:(cmd,value)=>events.click({target:{closest:()=>({dataset:{cmd,value}})}}),
+    click:(cmd,value)=>events.click({target:{closest:()=>({dataset:{cmd,value},setAttribute(){}})}}),
     timerCount:()=>timers.size,
     freeze:()=>events.pagehide({persisted:true}),
     restore:()=>events.pageshow({persisted:true}),
@@ -121,6 +121,21 @@ async function loginPage(client={}) {
     },
   };
 }
+
+test('sign-in defaults to a protected recap and sends only a deliberate change to either provider',async()=>{
+  const choices=[];
+  for(const provider of ['login','silo-start']){
+    const app=await loginPage({
+      signIn:async spoilers=>choices.push(spoilers),
+      startSilo:async(_,spoilers)=>{choices.push(spoilers);return {status:'pending',userCode:'1234-5678'}},
+    });
+    assert.match(buttons(app.html(),'login-spoilers')[0],/role="switch"\s+aria-checked="true"/);
+    assert.match(buttons(app.html(),'silo-start')[0],/src="\/assets\/silo-mark\.svg"/);
+    await app.click('login-spoilers');
+    await app.click(provider);
+  }
+  assert.deepEqual(choices,[false,false]);
+});
 
 test('only configured Silo servers offer another provider alongside Plex', async () => {
   const {html}=await loginPage({siloEnabled:false});
@@ -323,6 +338,28 @@ test('the admin overview shows only aggregate figures and refresh, including on 
 const plexSession={id:'1',name:'Alex <P>',provider:'plex',siloEnabled:true,siloLoginEnabled:true,
   years:[2026],linked:false,linkToken:'session-link-token'};
 const siloSession={...plexSession,id:'silo:22:default',provider:'silo'};
+
+test('Plex viewers can start Silo linking or restore missing access from a protected homepage',async()=>{
+  for(const linked of [true,false]){
+    let token;
+    const app=await loginPage({
+      connect:async()=>({...plexSession,linked,needsSiloSignIn:linked,reconnectLibrary:linked}),
+      load:async()=>({...recap(3),playback:{spoilers:true}}),
+      linkSilo:async proof=>{token=proof;return {status:'pending',flowId:'new',userCode:'1234-5678'}},
+    });
+    await app.navigate('');
+    assert.match(buttons(app.html(),'home-silo')[0],/silo-mark\.svg.*Sign in with Silo/);
+    assert.doesNotMatch(app.html(),/Hours watched|Your top 5/);
+    await app.click('home-silo');
+    assert.equal(token,plexSession.linkToken);
+    assert.match(app.html(),/Waiting for approval/);
+  }
+  for(const profile of [siloSession,{...plexSession,linked:true},{...plexSession,siloLoginEnabled:false}]){
+    const app=await loginPage({connect:async()=>profile});
+    await app.navigate('');
+    assert.equal(buttons(app.html(),'home-silo').length,0);
+  }
+});
 
 test('a first Plex sign-in offers Silo once and dismissing keeps the recap and menu link',async()=>{
   for(const value of ['skip','']){
@@ -896,6 +933,84 @@ test('quiz pauses before real chapters, scores a single guess and keeps normal p
     assert.doesNotMatch(html(),/quiz-scene/);
     await click('back');
   }
+});
+
+test('highlights show one small batch and the quiz remains in the hero when folded',async()=>{
+  const {sample}=studioSample();
+  const {html,click}=await page('',null,{},sample);
+  assert.equal(buttons(html(),'moment').filter(b=>!b.includes(' hidden>')).length,4);
+  assert.equal(buttons(html(),'highlights-next').length,1);
+  await click('highlights-toggle');
+  assert.match(html(),/id="chapter-highlights" class="stills" hidden/);
+  assert.match(buttons(html(),'highlights-toggle')[0],/aria-expanded="false"/);
+  assert.equal(buttons(html(),'highlights-next').length,0);
+  assert.ok(html().indexOf('Play with quiz')<html().indexOf('Chapter highlights'));
+  await click('quiz-start');
+  assert.ok(html().includes('Question 1 of 3'));
+  await click('quiz-answer','1');
+  await click('back');
+  assert.match(html(),/id="chapter-highlights" class="stills" hidden/);
+  await click('resume');
+  assert.equal(buttons(html(),'quiz-next').length,1);
+  assert.ok(html().includes('Question 1 of 3'));
+});
+
+test('spoiler-free mode hides personal results and still supports resuming before the finale',async()=>{
+  const {sample}=studioSample();
+  const {html,click}=await page('',null,{},sample);
+  await click('spoilers');
+  const hidden=()=>{
+    assert.ok(html().includes('premiere-lock'));
+    assert.doesNotMatch(html(),/Chapter highlights|Hours watched|Your top 5|Total watch time|Severance|data-scene-art/);
+    assert.equal(buttons(html(),'quiz-start').length,1);
+  };
+  hidden();
+  await click('play');
+  await click('next');
+  await click('back');
+  hidden();
+  assert.equal(buttons(html(),'resume').length,1);
+  await click('resume');
+  assert.match(buttons(html(),'goto').find(b=>b.includes('aria-current="step"')),/Your breakdown/);
+  await click('goto',buttonValue(buttons(html(),'goto').at(-1)));
+  await click('back');
+  assert.equal(buttons(html(),'resume').length,0);
+  assert.ok(html().includes('Chapter highlights'));
+});
+
+test('resuming a quiz after history changes never re-scores old answers',async()=>{
+  const d=recap(4),saved=[];
+  const live={
+    connect:async()=>({id:'1',name:'Viewer',years:[2026],healthToken:'proof'}),
+    load:async()=>d,
+    savePlayback:async(year,scope,patch,proof)=>{saved.push({year,scope,patch,proof})},
+  };
+  const {html,click}=await page('',null,{},null,null,{browser:{live},render(){},lookup(){}});
+  await click('quiz-start');
+  await click('quiz-answer','2');
+  await click('back');
+  assert.equal(saved.at(-1).year,2026);
+  assert.equal(saved.at(-1).proof,'proof');
+  assert.equal(saved.at(-1).patch.resume.quiz.answers[0],2);
+  assert.equal(saved.at(-1).patch.resume.chapter,'total-watch-time');
+  d.totalSeconds+=7200;
+  await click('resume');
+  assert.equal(buttons(html(),'quiz-next').length,0);
+  await click('forget');
+  assert.equal(buttons(html(),'quiz-answer').length,3);
+});
+
+test('genre lighting respects production year and avoids ambiguous title matches',()=>{
+  const window={};
+  runInNewContext(readFileSync(new URL('./public/playback.js',import.meta.url),'utf8'),{window});
+  const {tone}=window.ReViewPlayback({});
+  const titleGenres=['Horror','Sci-Fi & Fantasy','Comedy'].map((genre,i)=>({
+    type:'movie',title:'Example',year:1990+i,genres:[genre],
+  }));
+  const d={retrospective:{titleGenres}};
+  assert.deepEqual(titleGenres.map(item=>tone(d,item)),['horror','scifi','comedy']);
+  assert.equal(tone(d,{title:'Example'}),'');
+  assert.equal(tone(d,{...titleGenres[0],kind:'shows',type:undefined}),'');
 });
 
 test('credits refresh the highlights even if no two titles share a credit',async()=>{

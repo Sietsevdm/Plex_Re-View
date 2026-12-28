@@ -1,8 +1,12 @@
-// Optional controls for the fictional, loopback-only #premiere demo.
-window.ReViewTour=({root,defaults,scenes,startQuiz,getQuiz,show})=>{
+// Optional controls for the fictional, loopback-only demos.
+window.ReViewTour=({start,root,defaults,scenes,startQuiz,getQuiz,show})=>{
+  const encore=start==='encore',home='My Re-View',prices='Cinema prices',spoilers='Spoiler-free mode',resume='Resume your recap',lighting='Genre lighting';
+  const chapters=['The unexpected double feature','The comeback tour','The hidden gem','The box office'];
+  const cues=['The late bloomer',chapters[1],chapters[0]];
   const night='Your perfect movie night',quiz='Quiz',awards='Achievements',persona='Your viewing personality';
   const weather='Living backdrops',machine='Projector';
-  const stops=[night,'The rabbit hole','The late bloomer','The long goodbye',quiz,persona,awards,weather,machine];
+  const stops=encore?[home,quiz,...chapters,prices,spoilers,resume,lighting]:
+    [night,'The rabbit hole','The late bloomer','The long goodbye',quiz,persona,awards,weather,machine];
   const profiles=[
     ['binge','The Binge Machine','You like settling in for a long watch.','68% of your time came on days with at least three hours of viewing.'],
     ['explorer','The Explorer','You rarely settle for one genre.','Your top picks cover 19 genres across 12 countries.'],
@@ -11,6 +15,7 @@ window.ReViewTour=({root,defaults,scenes,startQuiz,getQuiz,show})=>{
     ['balanced','The All-Rounder','You make room for a little of everything.','You split your time almost evenly between movies and shows.']
   ];
   const variations={
+    [lighting]:['Horror · Jaws','Sci-fi · Severance','Comedy · Paddington 2'],
     [persona]:profiles.map(p=>p[1]),[awards]:['Slate','Ticket','Reel','Camera','Crown'],
     [weather]:['Severance','Dune: Part Two']
   };
@@ -36,6 +41,20 @@ window.ReViewTour=({root,defaults,scenes,startQuiz,getQuiz,show})=>{
     variant.hidden=!variations[name];
     options(variant,variations[name]||[]);
     variant.selectedIndex=index;
+    if(encore&&!restore){
+      if(name===home) return show({});
+      if(name===prices) return show({page:'admin'});
+      if(name===spoilers){
+        original.playback={...original.playback,spoilers:true,finished:false};
+        return show({});
+      }
+      if(name===resume){
+        const saved=original.playback?.resume||{chapter:'the-comeback-tour',cut:false};
+        original.playback={...original.playback,resume:saved};
+        return show({});
+      }
+      if(name===lighting) name=cues[index];
+    }
     if(name===weather) return !restore&&show({feature:index?'movies':'shows',rotate:false});
     if(name===machine) return !restore&&show({panel:'warmup'});
     if(solo){
@@ -85,7 +104,12 @@ window.ReViewTour=({root,defaults,scenes,startQuiz,getQuiz,show})=>{
   });
   new MutationObserver(()=>{
     const title=root.querySelector('.segments .active')?.getAttribute('aria-label');
-    const active=root.querySelector('.quiz-scene')?quiz:root.querySelector('.warmup')?machine:
+    if(feature.value===lighting&&title===cues[variant.selectedIndex]) return;
+    const active=encore?
+      root.querySelector('.quiz-scene')?quiz:root.querySelector('.box-prices')?prices:
+      root.querySelector('.hero')?(feature.value===resume&&root.querySelector('.resume-line')?resume:
+        root.querySelector('.premiere-lock')?spoilers:home):title:
+      root.querySelector('.quiz-scene')?quiz:root.querySelector('.warmup')?machine:
       root.querySelector('.hero')?weather:title;
     if(!stops.includes(active)||feature.value===active) return;
     feature.value=active;
@@ -94,7 +118,7 @@ window.ReViewTour=({root,defaults,scenes,startQuiz,getQuiz,show})=>{
   return {
     example(){
       if(solo) return {name:quiz};
-      if(!variant.hidden&&(year[defaults.viewer]!==original||feature.value===weather))
+      if(!variant.hidden&&(year[defaults.viewer]!==original||feature.value===weather||feature.value===lighting))
         return {name:feature.value,index:variant.selectedIndex};
     },
     restore(value){

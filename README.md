@@ -28,7 +28,7 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 <details>
 <summary>Explore the chapter highlights</summary>
 
-[![Twenty highlights including a Friday movie ticket, a director timeline and personalised artwork for awards and viewing personality](docs/screenshots/chapter-highlights.jpg)](docs/screenshots/chapter-highlights.jpg)
+[![Four highlights on the second page, with arrows, a collapse control and access to all chapters](docs/screenshots/chapter-highlights.jpg)](docs/screenshots/chapter-highlights.jpg)
 
 </details>
 
@@ -42,7 +42,19 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 | **The Director’s Cut** | **On this day** |
 | [![The 60-second cut showing the top movie with 48 seconds remaining](docs/screenshots/directors-cut.jpg)](docs/screenshots/directors-cut.jpg) | [![The top five shows and three films watched on 18 December in previous years](docs/screenshots/on-this-day.jpg)](docs/screenshots/on-this-day.jpg) |
 
+### First viewing and returning to a recap
+
+| Spoiler-free mode | Resume your recap |
+|:---:|:---:|
+| [![The protected homepage hides stats and lets you start a full recap, quiz or short cut](docs/screenshots/spoiler-free.jpg)](docs/screenshots/spoiler-free.jpg) | [![Resume the full recap at The comeback tour or start over](docs/screenshots/resume.jpg)](docs/screenshots/resume.jpg) |
+
 ### Personal chapters and quiz
+
+| The unexpected double feature | The comeback tour |
+|:---:|:---:|
+| [![Comedy to horror with Paddington 2 and Jaws, 14 minutes apart](docs/screenshots/double-feature.jpg)](docs/screenshots/double-feature.jpg) | [![Returning to Severance after 193 days](docs/screenshots/comeback-tour.jpg)](docs/screenshots/comeback-tour.jpg) |
+| **The hidden gem** | **The box office** |
+| [![One of 24 movie viewers finished Spirited Away](docs/screenshots/hidden-gem.jpg)](docs/screenshots/hidden-gem.jpg) | [![Cinema receipt with popcorn added to 262 movie tickets](docs/screenshots/box-office.jpg)](docs/screenshots/box-office.jpg) |
 
 | Your perfect movie night | The rabbit hole |
 |:---:|:---:|
@@ -100,11 +112,13 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 
 | Sign in with Plex or Silo | Choose a Silo profile |
 |:---:|:---:|
-| [![Plex and Silo sign-in beside a gold filmstrip featuring six 2026 releases](docs/screenshots/sign-in.jpg)](docs/screenshots/sign-in.jpg) | [![Silo household with Alex and Sam’s PIN-protected profile](docs/screenshots/silo-profiles.jpg)](docs/screenshots/silo-profiles.jpg) |
+| [![Plex and Silo sign-in with spoiler-free mode enabled beneath both buttons](docs/screenshots/sign-in.jpg)](docs/screenshots/sign-in.jpg) | [![Silo household with Alex and Sam’s PIN-protected profile](docs/screenshots/silo-profiles.jpg)](docs/screenshots/silo-profiles.jpg) |
 
-The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally before you sign in. Use the top-right button to pause its light and dust effects. They start paused if your device requests reduced motion. After sign-in, the homepage switches to your own most watched movie and TV show.
+The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally before you sign in. Use the top-right button to pause its light and dust effects. They start paused if your device requests reduced motion. [On mobile](docs/screenshots/mobile-sign-in.jpg), the spoiler switch sits just below both buttons. Your most watched movie and TV show appear when the recap is revealed.
 
-[![First sign-in offers to link Plex and Silo now or later](docs/screenshots/link-prompt.jpg)](docs/screenshots/link-prompt.jpg)
+| Link after sign-in | Add Silo from My Re-View |
+|:---:|:---:|
+| [![First sign-in offers to link Plex and Silo now or later](docs/screenshots/link-prompt.jpg)](docs/screenshots/link-prompt.jpg) | [![Sign in with Silo from a protected Plex homepage](docs/screenshots/home-silo.jpg)](docs/screenshots/home-silo.jpg) |
 
 | Link from the account menu | Manage your link |
 |:---:|:---:|
@@ -120,7 +134,7 @@ The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally bef
 
 | Chapter map | Poster quick view |
 |:---:|:---:|
-| [![A map of 37 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
+| [![A map of 41 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
@@ -149,6 +163,8 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 | [![The Director’s Chair with the Actresses tab selected and Zendaya in first place](docs/screenshots/mobile-chair.jpg)](docs/screenshots/mobile-chair.jpg) | [![Mobile world map with a country selector and matching movies and shows](docs/screenshots/mobile-world.jpg)](docs/screenshots/mobile-world.jpg) | [![Three marathon posters with timestamps and the first movie selected](docs/screenshots/mobile-marathon.jpg)](docs/screenshots/mobile-marathon.jpg) |
 | **Monthly favourites** | **Title history** | **Watchpath picks** |
 | [![The mobile timeline with January selected](docs/screenshots/mobile-evolution.jpg)](docs/screenshots/mobile-evolution.jpg) | [![Plays of Severance on the linked accounts, newest first](docs/screenshots/mobile-title-history.jpg)](docs/screenshots/mobile-title-history.jpg) | [![Mobile recommendations with direct links to Watchpath guides](docs/screenshots/mobile-after-credits.jpg)](docs/screenshots/mobile-after-credits.jpg) |
+| **Spoiler-free mode** | **Double feature** | **The box office** |
+| [![Protected mobile homepage](docs/screenshots/mobile-spoiler-free.jpg)](docs/screenshots/mobile-spoiler-free.jpg) | [![Two contrasting films watched back to back](docs/screenshots/mobile-double-feature.jpg)](docs/screenshots/mobile-double-feature.jpg) | [![Mobile cinema ticket estimate with optional snacks](docs/screenshots/mobile-box-office.jpg)](docs/screenshots/mobile-box-office.jpg) |
 | **Movie night** | **The rabbit hole** | **Quiz** |
 | [![Cinema ticket for a Friday night](docs/screenshots/mobile-movie-night.jpg)](docs/screenshots/mobile-movie-night.jpg) | [![Three Christopher Nolan movies in viewing order](docs/screenshots/mobile-rabbit-hole.jpg)](docs/screenshots/mobile-rabbit-hole.jpg) | [![The first quiz question with three watch time options](docs/screenshots/mobile-quiz.jpg)](docs/screenshots/mobile-quiz.jpg) |
 | **The late bloomer** | **The long goodbye** | **Viewing personality** |
@@ -186,7 +202,7 @@ Run `npm run demo:dual` from the repository root with Node.js 22 or later. The r
 
 To test a PIN-protected profile, open [Silo sign-in](http://127.0.0.1:42818/) in a private window and choose **Sam** with the demo PIN `1234`.
 
-For a complete example, open [Sietse’s linked demo account](http://127.0.0.1:42817/) and select **All servers**. Explore the chapters, select a badge, open a sample Watchpath guide or save a chapter as a cinema ticket. Try **Account settings → Appear anonymously** and save. Open [Mila’s viewer account](http://127.0.0.1:42817/?user=2) to see how the leaderboard changes.
+For a complete example, open [Sietse’s linked demo account](http://127.0.0.1:42817/) and select **All servers**. Choose **Turn off spoiler-free mode** to explore the dashboard immediately. Explore the chapters, select a badge, open a sample Watchpath guide or save a chapter as a cinema ticket. Try **Account settings → Appear anonymously** and save. Open [Mila’s viewer account](http://127.0.0.1:42817/?user=2) to see how the leaderboard changes.
 
 The [interactive recap preview](http://127.0.0.1:42818/demo-recap) opens at **Then vs now** and **The closing credits**. Try any two of the five sample years. In **Account settings**, the demo shows a successful Plex library check, Silo history awaiting a fresh sign-in and the local Watchpath catalog. All three use fictional data.
 
@@ -197,6 +213,8 @@ node dev/cinema/preview.js
 ```
 
 Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Switch between the movie and TV backdrops, then scroll down to see the glass navigation darken over the artwork. Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
+
+Open the [cinema preview](http://127.0.0.1:41827/#encore) to try the four new chapters, spoiler-free mode, an unfinished recap, genre lighting and cinema prices. The sample for **The hidden gem** illustrates a larger audience of 24 viewers.
 
 Open the [guided preview](http://127.0.0.1:41827/#premiere) to jump between the new chapters, play three quiz rounds, compare five portraits and five award illustrations, or replay the projector. Under **Living backdrops**, switch between Severance and Dune. The standalone preview uses sample cast, director and country data. The two-server demo skips TMDB lookups.
 
@@ -209,7 +227,9 @@ On [Data](http://127.0.0.1:41827/#data), select [2025](http://127.0.0.1:41827/#d
 ### Your Re-View
 Choose **Play Re-View** for the full recap or **60s cut** for The Director’s Cut. The short version shares one minute across up to ten highlights, then stops at the summary. Use the arrow keys to change chapters and the space bar to pause. Choose **Chapters → Scroll through** to read at your own pace. The player works on phones and desktops and respects your device’s reduced motion setting.
 
-- **How well do you know yourself?** Choose **Play with quiz** beside Chapter highlights to guess your own viewing statistics. Each question pauses playback before the relevant chapter. Pick an answer or skip, then choose **Continue** to resume. After the last answer you can try again. Regular playback and the 60s cut run uninterrupted.
+- **Spoiler-free mode** starts on for new viewers. You can change it below the sign-in buttons or in **Account settings**. Leave the switch untouched to use your saved choice. The homepage hides the featured title, stats and highlights until you reach the final summary for that year and server selection. You can also turn it off early.
+- **Resume** returns to the last chapter of the full recap, quiz or 60s cut. Progress follows your account across devices, separately for each year and server selection. If your viewing history changes the questions, **Start over** gives you a fresh quiz.
+- **How well do you know yourself?** Choose **Play with quiz** beside **Play Re-View** to guess your own viewing statistics. Each question pauses playback before the relevant chapter. Pick an answer or skip, then choose **Continue** to resume. After the last answer you can try again. Regular playback and the 60s cut run uninterrupted.
 - **Cinema mode** hides the player controls after three seconds of inactivity during a recap or the closing credits. Move the pointer, tap the screen or use the keyboard to bring them back. Pausing keeps the controls visible.
 - **Re-View archive** opens from the account menu or the shortcuts below your top five. Each year with recorded plays gets a cover based on the title you watched longest. Select a cover to open that year and compare it with another.
 - **Viewing history** opens from a movie or series poster. If the poster selects a month or a play, use **Viewing history** in the selection details. This list includes all available years across your linked accounts, even when your recap shows a single server. Exact mirrored plays appear once. Select **Show older plays** to continue through the list.
@@ -219,7 +239,12 @@ Choose **Play Re-View** for the full recap or **60s cut** for The Director’s C
 - **On this day** shows your longest play on today’s date one, two and three years ago. It follows the server filter and the server’s calendar, independently of the recap year. Dates without a recorded play are skipped.
 - **Adaptive artwork** picks accent colours from the backdrop and adjusts the crop to keep the subject clear of the menu. The browser analyses the image locally using face detection where available and image detail elsewhere. Chapter changes add a gentle dissolve, projector flicker and light leak when motion is enabled.
 - **Living backdrops** use the colours and brightness of the artwork to suggest rain, drifting dust, snow or soft light. A film projector warms up while your recap loads. It adds no waiting time.
-- **Chapter highlights** open a favourite moment directly. Choose **All chapters** to switch between a connected map and a list. Both track the chapters you visit for each viewer and year until you reload or sign out.
+- **Genre lighting** uses the featured title’s known genres. Horror gets a darker frame and a slow flicker, science fiction gets cool light and comedy gets a warmer glow. Reduced motion keeps the lighting still.
+- **The unexpected double feature** looks for consecutive films you watched for at least ten minutes each and finished to 90% or more, at most an hour apart. It favours contrasting genres and breaks ties by shortest gap. Gaps are estimates when a stop time is unavailable.
+- **The comeback tour** shows the longest break of at least two calendar months before you returned to a series that year.
+- **The hidden gem** finds a movie you finished that at most 10% of the year’s movie finishers also completed. It needs at least ten distinct movie finishers and a complete server history. Only aggregate counts appear.
+- **The box office** prices one cinema ticket per movie play. Toggle popcorn and a drink to add one of each selected extra per visit.
+- **Chapter highlights** shows up to four at a time. Use the arrows to switch pages or select the heading to collapse the section. Re-View remembers that choice. Choose **All chapters** to switch between a connected map and a list. Both track the chapters you visit for each viewer and year until you reload or sign out.
 - **Chapter backdrops** alternate between your five most watched movies and five most watched shows. Replaying a chapter, opening it in scroll view or sharing it keeps the same pick. Title-specific chapters and illustrated scenes keep their own artwork.
 - **Total watch time** in hours and days, plus a breakdown of episodes, shows and movies
 - **Year vs. last year**, comparing the same period while the year is still running
@@ -315,6 +340,8 @@ The same selection filters the server’s longest session, peak simultaneous str
 ### Admin
 Check total plays, active viewer counts, monthly watch time and playback devices. With Silo connected, choose either server or both. Admins can refresh the data. They cannot open someone else’s recap or manage another viewer’s links.
 
+Under **Cinema prices**, choose a currency and enter local ticket, popcorn and drink prices. **Save prices** applies them to everyone’s estimates. The initial prices are €12, €5 and €3.50 respectively.
+
 ## 📋 Requirements
 
 - **Docker** (standalone, not Swarm), optionally with **Portainer** CE 2.x
@@ -409,7 +436,7 @@ To update later, run `git pull && docker compose up -d --build`.
 
 **Shared rankings.** Unlinked viewers appear separately. A verified link combines both profiles into one spot on the **All servers** leaderboard. Only the owner can open the full recap.
 
-**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`, including for Plex-only installations. Re-View uses account and profile IDs to store links, remember who has been offered linking and save [account settings](#account-settings) in `viewer-settings-v1.json`. Renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links and prompts. Settings follow each provider’s URL, so disabling Silo preserves Plex privacy choices.
+**Storage.** Keep the `review-data` Docker volume mounted at `/app/data`, including for Plex-only installations. Re-View uses account and profile IDs to store links, remember who has been offered linking and save [account settings](#account-settings) in `viewer-settings-v1.json`. Renaming a profile is safe. Changing `SILO_URL` or `TAUTULLI_URL` selects a separate set of links and prompts. Settings follow each provider’s URL, so disabling Silo preserves Plex privacy choices. Re-View also stores private bookmarks, quiz progress, spoiler and highlight preferences and the server’s cinema prices on that volume.
 
 Re-View encrypts browser session records and approved library credentials in `viewer-sessions-v1.json` using AES-256-GCM and a key derived from `SESSION_SECRET`. Keep this secret separate from the volume and its backups. If restoring an older backup, omit the session file to avoid restoring previously signed-out sessions. Keep the link and settings files.
 
@@ -431,7 +458,7 @@ Your account password stays in Silo. Re-View verifies the household profile and 
 ### Link your accounts
 
 1. Sign in to Re-View with your own Plex or Silo account. With [Silo sign-in](#silo-sign-in) enabled, Re-View asks **Link Plex and Silo?** once per unlinked Plex account or Silo profile. Existing viewers see it the next time they sign in after updating. Refreshing a signed-in session won’t trigger it.
-2. Choose **Sign in with Silo** or **Sign in with Plex** to continue. Choose **Not now** to keep your recap separate. You can always open the **account menu** at the top right and choose **Link Silo account** or **Link Plex account** later.
+2. Choose **Sign in with Silo** or **Sign in with Plex** to continue. Choose **Not now** to keep your recap separate. Plex viewers can also choose **Sign in with Silo** directly on **My Re-View**, even with spoilers hidden. The shortcut returns if a linked Silo library needs approval in a new Plex session. You can always open the **account menu** at the top right and choose **Link Silo account** or **Link Plex account** later.
 3. Sign in to the other service. If Silo asks who’s watching, choose your own household profile and enter its PIN if required. Re-View links the two accounts automatically when verification succeeds.
 4. Choose **All servers** and open **Linked profiles** on the homepage to see the breakdown. Use **Plex** or **Silo** beside the year to see each server separately.
 
@@ -630,7 +657,9 @@ Re-View was inspired by these great projects:
 
 ## 📄 License
 
-[MIT](LICENSE): free to use, change and share, also commercially, as long as the copyright notice is kept.
+Re-View is available under the [MIT license](LICENSE).
+
+The [Silo mark](https://github.com/Silo-Server/silo-server/blob/main/web/public/silo-mark.svg) © 2026 Silo Media L.L.C. identifies the Silo sign-in option. Silo and the Silo mark are trademarks of Silo Media L.L.C. See the [Silo trademark policy](https://github.com/Silo-Server/silo-server/blob/main/TRADEMARK.md).
 
 ---
 

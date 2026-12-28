@@ -59,6 +59,43 @@ test('empty year', () => {
   assert.equal(w.server.rank, 0);
 });
 
+test('hidden gem counts distinct finishers in scope and only returns the current viewer’s rare film and aggregate', () => {
+  const finished = {...rows[2], title:'Rare', year:1993, guid:'tmdb://17', percent_complete:90, play_duration:6000};
+  const popular = {...finished, title:'Popular', rating_key:24, guid:'tmdb://25'};
+  const crowd = Array.from({length:19},(_,i)=>({...popular,user_id:i+2,friendly_name:'secret'}));
+  const history = [finished,{...finished,started:finished.started+86400},popular,...crowd,
+    {...finished,user_id:2,title:'Translated',rating_key:57,guid:'com.plexapp.agents.themoviedb://17?lang=de'},
+    {...finished,user_id:'2',rating_key:'silo:movie-tmdb-17'},
+    {...finished,user_id:3,rating_key:87,year:2022,guid:'tmdb://21'},
+    {...finished,user_id:4,percent_complete:89},
+    {...finished,user_id:21,started:t('2024-12-01T22:00')},
+    {...popular,user_id:22,percent_complete:null},
+    {...popular,user_id:23,media_type:'episode',grandparent_title:'Series'},
+    {...popular,user_id:24,play_duration:0},
+    {...popular,user_id:25,title:' '},
+  ];
+  const d=buildWrapped(history,1,2025,[],item=>'art-'+item.title);
+  assert.deepEqual(d.highlights.hiddenGem,{title:'Rare',type:'movie',year:1993,seconds:12000,
+    thumb:'/library/metadata/20/thumb',artRef:'art-Rare',viewers:2,audience:20});
+  assert.equal(d.highlights.hiddenGem.artRef,d.movies.top[0].artRef);
+  assert.doesNotMatch(JSON.stringify(d.highlights.hiddenGem),/secret|user_id|guid|tmdb|Translated/);
+  assert.equal(buildWrapped(history,4,2025).highlights.hiddenGem,undefined);
+  assert.equal(buildWrapped(history,1,2025,[],undefined,undefined,{partial:true}).highlights.hiddenGem,undefined);
+});
+
+test('hidden gem skips tiny audiences, unknown outcomes and common films, using watch time to break ties', () => {
+  const film={...rows[2],title:'A',percent_complete:98};
+  const other={...film,title:'B',rating_key:21,play_duration:5000};
+  const guests=Array.from({length:9},(_,i)=>({...film,title:'C',rating_key:22,user_id:i+2}));
+  const gem=history=>buildWrapped(history,1,2025).highlights.hiddenGem;
+  assert.equal(gem([film,...guests.slice(1)]),undefined);
+  assert.equal(gem([film,...guests,{...film,user_id:3}]),undefined);
+  assert.equal(gem([film,...guests,{...film,user_id:3,percent_complete:undefined}]),undefined);
+  assert.equal(gem([{...film,percent_complete:89},...guests]),undefined);
+  assert.equal(gem([film,other,...guests]).title,'A');
+  assert.equal(gem([film,...guests]).viewers,1);
+});
+
 test('binge posters collapse repeat plays and keep a TV adaptation separate from its movie', () => {
   const film = { ...rows[2], title: 'Remake', play_duration: 400 };
   const repeat = { ...film, play_duration: 200 };

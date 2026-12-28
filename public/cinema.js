@@ -57,6 +57,7 @@
   const weekdays = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const times = Array.from({length:24},(_,i)=>String(i).padStart(2,'0')+':00');
   const iconPaths = {
+    eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
     quiz:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 4.5 2.6C12 12.35 12 13 12 14M12 17h.01',
     lock:'M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
     external:'M14 4h6v6M20 4l-9 9M9 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4',
@@ -89,6 +90,7 @@
     check:'M4 12l5 5L20 6'
   };
   function icon(id){
+    if(id==='silo') return '<img class="silo-mark" src="/assets/silo-mark.svg" width="9" height="27" alt="">';
     const fill = ['play','pause'].includes(id);
     return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${fill?'currentColor':'none'}" stroke="${fill?'none':'currentColor'}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85"><path d="${iconPaths[id]}"/></svg>`;
   }
@@ -320,6 +322,7 @@
     caption.dataset.caption=item.title;
     caption.setAttribute('aria-label',featureTitle(item));
     caption.innerHTML=featureLabel(item);
+    setMood($('.hero'),wrapped(),item);
     window.ReViewProjector?.refresh(root);
     scheduleRotation();
   }
@@ -347,11 +350,17 @@
     const empty = servers&&state.scope!=='all'
       ? big('No plays<br>on '+serverName())+`<p>${who} has no activity here in ${d.year}.</p>${button('scope','Show all servers','layers','action primary','data-value="all"')}`
       : big('No plays<br>in '+d.year)+`<p>Looks like the couch had a year off.</p>${latest?button('latest','View '+latest,'calendar','action primary',`data-value="${latest}"`):demo?button('profiles','Switch demo viewer','user','action primary'):''}`;
-    const intro = d.plays ? headline()+spotlight+introActions() : empty;
-    const notice=state.accountNotice&&account.linked?`<div class="link-result welcome" role="status">
+    const intro = d.plays ? headline()+spotlight+playback.controls(d) : empty;
+    const status=state.accountNotice&&account.linked?`<div class="link-result welcome" role="status">
       <i aria-hidden="true">${icon('play')}${icon('screen')}</i><div><b>Welcome, ${who}!</b><small>${state.accountNotice}</small></div></div>`:
       state.accountNotice?`<div class="link-result row" role="status">${icon('check')}${state.accountNotice}</div>`:'';
-    const heading = `<div class="intro">${kicker(who+'’s '+d.year+' Re-View')}${intro}${notice}</div>${controls}`;
+    const notice=status+(offerSilo()?`<div class="home-silo">
+      ${button('home-silo','Sign in with Silo','silo','textlink')}
+      <span>${account.linked?'Refresh your Silo library access.':'Combine your Plex and Silo history.'}</span>
+    </div>`:'');
+    if(playback.locked(d)) return playback.premiere(d,notice);
+    const heading = `<div class="intro"><div class="intro-credits">${kicker(who+'’s '+d.year+' Re-View')}
+      ${d.plays&&!d.playback?.finished?playback.spoilerControl(false):''}</div>${intro}${notice}</div>${controls}`;
     const guide=window.ReViewWatchpath?.(d.watchpath,{esc,icon,cover})||'';
     const shortcut=(cmd,name,desc,glyph)=>button(cmd,`<span><b>${name}</b><small>${desc}</small></span>${icon('next')}`,glyph,'feature-link');
     const links=`<div class="feature-links">
@@ -370,7 +379,7 @@
     const p = d.previous, device = d.platforms[0], twin = d.twin, traits = personality(d);
     const compare = p ? metric('Watch time in '+p.year,hours(p.totalSeconds)+' h',many(p.plays,'play')+(p.samePeriod?' · 1 Jan – '+esc(p.until):''))+
       metric('Watch time in '+d.year,hours(d.totalSeconds)+' h',many(d.plays,'play')+' · '+change(d)+' vs '+p.year) : '';
-    return `<section class="hero pad">${photo(photos)}
+    return `<section class="hero pad">${photo(photos)}${mood(d,top)}
       <div class="hero-heading">${heading}</div>
       <div class="hero-summary">${strip}${servers?.sourceRow(d)||''}</div>
     </section><div class="pad">${chapterShelf(d)}${shelf}
@@ -459,6 +468,7 @@
     return `<div class="route">
       ${pageHead('Server overview',serverName()+' · Admin',button('refresh','Refresh data','refresh','action minor'))}
       <div class="refresh-status" role="status"></div>
+      ${encore.admin(a.prices)}
       ${stats([['clock',hours(a.seconds),'Hours streamed'],['play',fmt(a.plays),'Plays'],['twin',active+'/'+a.totalUsers,'Active viewers'],['user',active?hours(a.seconds/active):'0','Hours per viewer']])}
       <h2>Watch time by month</h2>${bars('Hours streamed',a.months,months)}
       <h2>Devices</h2>${list(a.platforms,(t,i)=>`<li>${rank(i)}<span class="device">${icon('screen')}</span>${desc(t.title,many(t.plays,'play'))}${labelValue(hours(t.seconds)+' h')}</li>`)}
@@ -562,25 +572,46 @@
     syncMotion();
     top();
   }
+  // Until the switch is touched, the server uses the verified viewer’s
+  // saved choice. No previous viewer’s preference is kept on the device.
+  let loginSpoilers;
+  const loginHint=()=>loginSpoilers===undefined?'Returning viewers keep their saved setting.':
+    loginSpoilers?'Spoiler-free mode will be saved to your account.':'Your results will appear as soon as you sign in.';
   function signedOut(error=''){
     const silo=!demo&&live.siloEnabled;
     return loginShell(`${kicker('Your year in streaming')}${big('Your<br><span class="gold">Re-View</span>')}
       <p>Relive your favourite shows, movie nights and “just one more” episodes.</p>
       <div class="cluster providers">${button(demo?'profiles':'login','Sign in with Plex','play','action primary')}
-        ${silo?button('silo-start','Sign in with Silo','screen','action silo-provider'):''}</div>
+        ${silo?button('silo-start','Sign in with Silo','silo','action silo-provider'):''}</div>
+      <div class="signin-choice">
+        <button type="button" class="signin-switch" data-cmd="login-spoilers" role="switch"
+          aria-checked="${loginSpoilers!==false}" aria-describedby="spoiler-help">
+          <i aria-hidden="true"></i>Spoiler-free mode
+        </button>
+        <small id="spoiler-help">Hide stats and highlights until the final chapter.
+          <span aria-live="polite">${loginHint()}</span></small>
+      </div>
       ${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}`);
   }
 
+  const offerSilo=()=>canManage()&&account.provider==='plex'&&account.siloLoginEnabled&&account.linkToken&&
+    (account.linked===false||account.needsSiloSignIn);
+  function startHomeLink(){
+    stopRotation();
+    history.replaceState(null,'',location.pathname+'#accounts');
+    state.page='accounts';
+    return startDevice(true);
+  }
   function offerAccountLink(){
     if(!canManage()||account.linked!==false||!account.linkToken||!window.HTMLDialogElement) return;
     const to=otherProvider(), from=to==='Plex'?'Silo':'Plex';
     root.insertAdjacentHTML('beforeend',`<dialog class="link-prompt" aria-labelledby="link-title" aria-describedby="link-detail link-later">
       <form method="dialog">
-        <div class="link-art" aria-hidden="true"><span>${icon('play')}</span>${icon('link')}<span>${icon('screen')}</span></div>
+        <div class="link-art" aria-hidden="true"><span>${icon('play')}</span>${icon('link')}<span>${icon('silo')}</span></div>
         <h2 class="display" id="link-title">Link <span class="gold">Plex</span> and <span class="silo">Silo</span>?</h2>
         <p id="link-detail">You’re signed in as <b>${esc(account.name)}</b> on ${from}. Link your ${to} account to combine your watch history into one recap and one leaderboard spot.</p>
         <div class="cluster">
-          <button class="action primary" value="link" autofocus>${icon('external')}Sign in with ${to}</button>
+          <button class="action primary" value="link" autofocus>${icon(to==='Silo'?'silo':'external')}Sign in with ${to}</button>
           <button class="action" value="skip">Not now</button>
         </div>
         <small id="link-later">You can link later from your account menu.</small>
@@ -592,12 +623,7 @@
     dialog.onclose=()=>{
       if(!dialog.isConnected) return;
       dialog.remove();
-      if(dialog.returnValue==='link'){
-        // Continue exactly as if the viewer started from the account menu.
-        history.replaceState(null,'',location.pathname+'#accounts');
-        state.page='accounts';
-        return startDevice(true);
-      }
+      if(dialog.returnValue==='link') return startHomeLink();
       $('[data-cmd=account]')?.focus({preventScroll:true});
       scheduleRotation();
     };
@@ -623,7 +649,7 @@
       linked?button('home','View my Re-View','play','action primary')+
         (account.reconnectPlex?button('reconnect-plex','Reconnect Plex','external'):'')+
         (reconnect?button('link-start','Reconnect '+to,'external'):'')+button('unlink-confirm','Unlink accounts'):
-      button('link-start','Sign in with '+to,'external','action primary')+button('home','Cancel');
+      button('link-start','Sign in with '+to,to==='Silo'?'silo':'external','action primary')+button('home','Cancel');
     showOpening(loginShell(`${kicker('Your accounts')}${big(heading)}
       <div class="link-identity row">${avatar(name,thumb)}
         <div class="stretch"><b>${esc(name)}</b><small>Signed in with ${from}</small></div>
@@ -730,7 +756,7 @@
     const signal=flow.controller.signal;
     try{
       const {link}=flow;
-      const result=await (action==='start'?(link?live.linkSilo(account.linkToken,signal):live.startSilo(signal)):
+      const result=await (action==='start'?(link?live.linkSilo(account.linkToken,signal):live.startSilo(signal,loginSpoilers)):
         action==='select'?live.selectSilo(profile,signal,flow.flowId):live.pollSilo(signal,flow.flowId));
       if(flow!==device) return;
       if(link&&action==='start'){
@@ -814,12 +840,21 @@
   const studio=window.ReViewStudio({esc,icon,button,tabs,kicker,big,many,cover,historyButton,day});
   const rabbit=window.ReViewRabbit({esc,cover,icon,kicker});
   const quiz=window.ReViewQuiz({esc,button,icon,kicker,hours,months});
+  const encore=window.ReViewEncore({esc,button,icon,kicker,cover,fmt,many});
+  const playback=window.ReViewPlayback({demo,account:()=>account,state:()=>state,button,esc,kicker,quiz,
+    onError(error,d){
+      if(sessionError(error)||d&&d!==wrapped()) return;
+      const el=$('.playback-note');
+      if(el) el.textContent='Changes could not be saved. Check your connection.';
+    }});
+  let chapterLoads=[];
   let quizRun=null,tour=null;
   const eras=window.ReViewEras({esc,button,cover,kicker,icon,fmt,hours,months});
   const library=window.ReViewLibrary({root,esc,icon,button,round,kicker,hours,many,cover,wideURL,posterURL,localTime});
   const sampleLibrary=()=>window.ReViewLibrarySample(demo,state.viewer);
   if(demo) window.ReViewStudioSample?.(demo,studio);
   if(demo) window.ReViewErasSample?.(demo);
+  if(demo) window.ReViewEncoreSample?.(demo);
   const credits=window.ReViewCredits({esc,icon,cover,hours,many,button,round,brand,kicker,backdropImage,earned:collection.earned});
   const compareYears=window.ReViewCompare({esc,icon,cover,fmt,button,
     backdrop:d=>backdropImage(d.backdrops?.[0]||d.backdrop||mostWatched(d))});
@@ -882,6 +917,13 @@
       scene.backdrop=picks[next++%picks.length];
     }
   }
+  function mood(d,item){
+    return `<i class="genre-light" data-tone="${playback.tone(d,item)}" aria-hidden="true"></i>`;
+  }
+  function setMood(container,d,item){
+    const layer=container?.querySelector?.('.genre-light');
+    if(layer) layer.dataset.tone=playback.tone(d,item);
+  }
   function scenes(d){
     const entries = [];
     function add(label,title,body,aside='',extra='',cover=null,illustration=''){
@@ -931,6 +973,7 @@
     // Let the comeback follow the graveyard, even on a year with every chapter.
     entries.push(...extra.filter(x=>x.label==='Back from the Grave'),...extra.filter(x=>x.label!=='Back from the Grave'));
     entries.push(...eras.chapters(d,state));
+    entries.push(...encore.chapters(d,state));
     const connection=rabbit.chapter(d.rabbitHole||d.retrospective?.rabbitHole);
     if(connection) entries.push(connection);
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
@@ -952,7 +995,8 @@
     const layout=illustration?' illustrated':s.poster?' withposter':'';
     const background=art?'':s.backdrop?
       photo(backdropImage(s.backdrop,live?'fetchpriority="high"':'loading="lazy"')):wash(s.cover);
-    return `${background}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.content?s.content():s.html}</section>`;
+    const light=art?'':mood(wrapped(),s.cover||s.backdrop);
+    return `${background}${light}<section class="scene${layout}"${live?' aria-live="polite"':''}>${illustration}${s.content?s.content():s.html}</section>`;
   }
   const previewLabels={'Biggest binge':'Biggest binge','Transcode shame':'Transcode','The graveyard':'Graveyard'};
   const artPreviews = {
@@ -1017,14 +1061,22 @@
     const all=scenes(d);
     const choices=[d.shows.top.length?'Top show':'Top movie','Biggest binge','Transcode shame','The graveyard',
       'Achievements','The Night Owl','Your comfort show','The Rewatch King'];
-    const featured=['The rabbit hole','The late bloomer','Your perfect movie night','The long goodbye',
+    const featured=['The unexpected double feature','The comeback tour','The hidden gem','The box office',
+      'The rabbit hole','The late bloomer','Your perfect movie night','The long goodbye',
       'The Director’s Chair','Around the World','The Midnight Marathon','Your viewing personality',
       'Time machine','The one that got away','Your biggest discovery','Your viewing evolution'];
     const moments=[...featured,...choices].map(label=>all.findIndex(s=>s.label===label)).filter(i=>i>=0);
-    return `<section class="moments"><div class="between moments-heading"><h2>Chapter highlights</h2>
-      <div class="row">${button('quiz-start','Play with quiz','quiz','action minor')}
+    const pages=Math.ceil(moments.length/4),page=Math.min(state.highlightPage||0,Math.max(0,pages-1));
+    const folded=!!d.playback?.collapsed;
+    const arrows=pages>1&&!folded?`<div class="page-arrows">
+      ${round('highlights-prev','Previous highlights','prev')}<small aria-live="polite">${page+1} / ${pages}</small>
+      ${round('highlights-next','Next highlights','next')}</div>`:'';
+    return `<section class="moments" data-page="${page}" data-pages="${pages}"><div class="between moments-heading">
+      <h2>${button('highlights-toggle','Chapter highlights'+icon('down'),'','fold-highlights',
+        `aria-controls="chapter-highlights" aria-expanded="${!folded}"`)}</h2>
+      <div class="row">${arrows}
       ${button('browse','All '+all.length+' chapters'+icon('next'),'map','textlink')}</div></div>
-      <div class="stills">${moments.map(i=>{
+      <div id="chapter-highlights" class="stills"${folded?' hidden':''}>${moments.map((i,slot)=>{
         const s=all[i], {detail,src,glyph}=chapterInfo(d,s,i,all.length);
         const shots=s.label==='The Midnight Marathon'?d.highlights.marathon.titles:s.label==='Biggest binge'?d.binge.titles:s.items;
         const posters=s.label==='The Director’s Chair'
@@ -1035,8 +1087,9 @@
           s.illustration?tileImage(src,glyph):
           tileImage(wideURL(s.cover)||src||posters[0],glyph,posterURL(s.cover));
         const hue=s.label==='Transcode shame'?'#74b9ff':s.label==='The graveyard'?'#b9a2ff':s.label==='Biggest binge'?'#ffb654':'#6fd5c9';
-        return `<button type="button" class="still" data-cmd="moment" data-value="${i}" style="--jacket:${hue}">
-          <span class="still-art ${montage?'montage':s.thumbnail?'chapter-still':''}" style="--slices:${posters.length}">${artwork}<b>${pad(i+1)}</b><span>${icon('play')}</span></span>
+        const hidden=Math.floor(slot/4)!==page;
+        return `<button type="button" class="still" data-cmd="moment" data-value="${i}" style="--jacket:${hue}"${hidden?' hidden':''}>
+          <span class="still-art ${montage?'montage':s.thumbnail?'chapter-still':''}" style="--slices:${posters.length}">${hidden||folded?artwork.replaceAll('<img ','<img loading="lazy" '):artwork}<b>${pad(i+1)}</b><span>${icon('play')}</span></span>
           <span class="still-caption">${s.label}${icon('next')}</span>
           <small>${esc(detail)}</small>
         </button>`;
@@ -1060,6 +1113,33 @@
           ${i===state.scene?icon('play'):visited.has(i)?icon('check'):''}</button>`;
       }).join('')}</div>
     </section>`;
+  }
+  async function resumeRecap(restart=false){
+    const d=wrapped(), saved=d.playback?.resume;
+    if(!saved) return;
+    if(restart&&saved.quiz) return startQuiz(saved.quiz.seed+1);
+    const list=()=>saved.cut?studio.cut(scenes(d)):scenes(d);
+    let index=restart?0:playback.position(list(),saved);
+    if(index<0){
+      const el=$('.playback-note');
+      if(el) el.textContent='Finding your saved chapter…';
+      const request=requestId;
+      await Promise.allSettled(chapterLoads);
+      if(request!==requestId||d!==wrapped()||state.panel||state.page!=='home') return;
+      index=playback.position(list(),saved);
+      if(el) el.textContent=index<0?'This chapter isn’t available. Start over to play from the beginning.':'';
+      if(index<0) return;
+    }
+    state.cut=saved.cut;state.highlights=false;
+    quizRun=playback.attempt(d,saved);
+    if(saved.quiz&&!quizRun){
+      const el=$('.playback-note');
+      if(el) el.textContent='Your viewing stats have changed. Choose Start over for an updated quiz.';
+      return;
+    }
+    state.scene=index;state.bingeIndex=elapsed=0;
+    paused=reduced.matches||!theme.animated;
+    openPanel('story');
   }
   function startQuiz(seed=0){
     quizRun={rounds:quiz.rounds(wrapped(),seed),answers:[],index:-1,seed};
@@ -1097,13 +1177,17 @@
       const i=rounds.findIndex(r=>r.before===s.label);
       if(i>=0&&(answers[i]==null||quizRun.index===i)){
         quizRun.index=i;
+        playback.mark(d,all,state.scene,false,quizRun);
         return `<section class="screen playback quiz-screen">
           <div class="between">${brand()}${round('back','Close Re-View','close')}</div>
           <section class="scene quiz-scene" aria-live="polite">${quiz.view(rounds,i,answers)}</section>
           <div></div></section>`;
       }
     }
-    if(!state.highlights) markVisited(state.cut?scenes(d).findIndex(scene=>scene.label===s.label):state.scene);
+    if(!state.highlights){
+      markVisited(state.cut?scenes(d).findIndex(scene=>scene.label===s.label):state.scene);
+      playback.mark(d,all,state.scene,state.cut,quizRun);
+    }
     const timeline = all.map((x,i)=>{
       const active=i===state.scene;
       const style=active?'active':i<state.scene?'visited':'';
@@ -1118,8 +1202,9 @@
         ${round('next','Next chapter','next','round',last?'disabled':'')}</div>
         ${button(last?'back':'card',last?'Finish':'Share chapter',last?'check':'share','action minor',last?'':'data-value="'+state.scene+'"')}</div></div></section>`;
   }
+  let scrollScenes;
   function continuous(d){
-    const sections=scenes(d);
+    const sections=scrollScenes=scenes(d);
     return `<div class="continuous"><div class="between pad story-head">${brand()}<div class="row">${motionButton()}${button('chapters','Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>
       ${sections.map((s,i)=>`<section class="screen" data-scene="${i}">${sceneFrame(s)}
         <div class="between"><small>${pad(i+1)} / ${sections.length}</small>${i<sections.length-1?button('card','Share chapter','share','action minor',`data-value="${i}"`)+round('advance','Next chapter','down','round',`data-value="${i+1}"`):button('back','Finish','check','action minor')}</div>
@@ -1266,12 +1351,12 @@
   function refreshChapters(d){
     if(state.panel&&state.panel!=='chapters') return;
     const shelf=$('.moments'), active=document.activeElement;
-    const selected=state.panel||shelf?.contains(active)?active?.dataset:null;
+    const selected=(state.panel||shelf?.contains(active))?active?.dataset:null;
     const cmd=state.panel?'goto':'moment';
     const label=selected?.cmd===cmd?scenes(d)[Number(selected.value)]?.label:null;
     if(d.moreChapters||d.nextRabbit) installChapters(d);
     const focus=label?`[data-cmd=${cmd}][data-value="${scenes(d).findIndex(s=>s.label===label)}"]`:
-      state.panel?'[data-cmd=chapters]':selected?.cmd==='quiz-start'?'[data-cmd=quiz-start]':'[data-cmd=browse]';
+      state.panel?'[data-cmd=chapters]':selected?.cmd?.startsWith('highlights-')?`[data-cmd=${selected.cmd}]`:'[data-cmd=browse]';
     if(state.panel) return render({animate:false,focus});
     if(shelf) shelf.outerHTML=chapterShelf(d);
     if(selected) $(focus)?.focus({preventScroll:true});
@@ -1283,6 +1368,11 @@
       if(id!==requestId||payload!==d) return;
       d.moreChapters=chapters;
       refreshChapters(d);
+      if(!state.panel) setMood($('.hero'),d,features(d).find(item=>item.kind===state.feature));
+      else if(state.panel==='story'){
+        const scene=playerScenes(d)[state.scene];
+        setMood($('.screen'),{retrospective:chapters},scene?.cover||scene?.backdrop);
+      }
     }catch(error){
       if(id===requestId&&payload===d) sessionError(error);
     }
@@ -1415,7 +1505,11 @@
       entry.target.classList.add('in');
       countUp(entry.target);
       const section=entry.target.closest('[data-scene]');
-      if(section && state.panel==='scroll') markVisited(Number(section.dataset.scene));
+      if(section && state.panel==='scroll'){
+        const index=Number(section.dataset.scene),d=wrapped();
+        markVisited(index);
+        playback.mark(d,scrollScenes,index,false,null);
+      }
       reveal.unobserve(entry.target);
     }
   },{threshold:.12});
@@ -1473,6 +1567,19 @@
     if(account.years.includes(s.year)) state.year=s.year;
     if(dataYears().includes(s.dataYear)) state.dataYear=s.dataYear;
     if(Object.hasOwn(identities,s.viewer)) state.viewer=String(s.viewer);
+    if(demo&&s.playback&&wrapped()){
+      const {resume,spoilers,collapsed,finished}=s.playback;
+      wrapped().playback={spoilers:!!spoilers,collapsed:!!collapsed,finished:!!finished,
+        resume:typeof resume?.chapter==='string'?resume:null};
+    }
+    if(Number.isInteger(s.highlightPage)&&s.highlightPage>0) state.highlightPage=s.highlightPage;
+    if(demo?.prices&&/^[A-Z]{3}$/.test(s.prices?.currency)&&
+        ['ticket','popcorn','drink'].every(k=>Number.isFinite(s.prices[k])&&s.prices[k]>=0&&s.prices[k]<=9999.99)){
+      const {ticket,popcorn,drink,currency}=s.prices;
+      Object.assign(demo.prices,{ticket,popcorn,drink,currency});
+    }
+    state.popcorn=s.popcorn===true;
+    state.drink=s.drink===true;
     if(Object.hasOwn(pages,s.page)&& (s.page!=='admin'||admin())) state.page=s.page;
     if(s.media==='movies') state.media=s.media;
     if(['shows','movies'].includes(s.feature)) state.feature=s.feature;
@@ -1510,11 +1617,18 @@
     if(page==='data') Object.assign(modelContent,{year:dataYear,section:'Data streamed'});
     if(page==='home'){
       modelContent.viewer=wrapped().user.name;
-      modelContent.mostWatched=mostWatched(wrapped())?.title||null;
-      modelContent.backdrop=features(wrapped()).find(x=>x.kind===state.feature)?.title||null;
+      if(!playback.locked(wrapped())){
+        modelContent.mostWatched=mostWatched(wrapped())?.title||null;
+        modelContent.backdrop=features(wrapped()).find(x=>x.kind===state.feature)?.title||null;
+      }
     }
     const privateContent = {version:1,start:root.dataset.start,page,year,dataYear,media,viewer,unit,board,feature:state.feature,rotate:state.rotate,motion,picker:pickerMode,visited:[...seenChapters()]};
     if(tour) privateContent.example=tour.example();
+    if(demo&&wrapped()?.playback) privateContent.playback=wrapped().playback;
+    if(demo?.prices) privateContent.prices={...demo.prices};
+    if(state.popcorn) privateContent.popcorn=true;
+    if(state.drink) privateContent.drink=true;
+    if(state.highlightPage) privateContent.highlightPage=state.highlightPage;
     if(state.panel==='warmup') privateContent.warmup=true;
     if(state.panel==='chapters'){
       Object.assign(privateContent,{pickerOpen:true,scene:state.scene});
@@ -1591,7 +1705,6 @@
     syncMotion();
     scheduleRotation();
     window.ReViewProjector?.mount(root);
-    if(!demo&&d?.spotlight&&['','story','chapters','scroll'].includes(state.panel)) void loadSpotlight(d);
     bindCharts();
     if(state.panel==='scroll'){
       root.querySelectorAll('.scene').forEach(section=>reveal.observe(section));
@@ -1637,6 +1750,8 @@
   // One response belongs to one route. Discard slower requests after switching years or users.
   function clearSession(){
     quizRun=null;
+    scrollScenes=null;
+    chapterLoads=[];
     showControls();
     window.ReViewProjector?.clear(root);
     clearDevice();
@@ -1759,6 +1874,8 @@
   }
   async function loadPage(focus='',offerLink=false){
     stopRotation();
+    state.highlightPage=0;
+    chapterLoads=[];
     missingLogos.clear();
     state.feature='';
     const id=++requestId;
@@ -1770,6 +1887,8 @@
     root.innerHTML=header()+warmup(message);
     top();
     try{
+      if(playback.settle()) await playback.settle();
+      if(id!==requestId) return;
       const data=state.page==='archive'?await live.archive(state.scope,account.healthToken):
         state.page==='compare'?await comparisonData():await live.load(state.page,state.page==='data'?state.dataYear:state.year,state.scope,undefined,account.healthToken);
       if(id!==requestId) return;
@@ -1780,7 +1899,8 @@
       if(state.page==='home'){
         if(account.tmdbEnabled&&data.highlights?.titles?.some(t=>t.artRef)&&live.spotlight) data.spotlight={};
         if(live.onThisDay) void loadMemories(data);
-        if(data.plays&&live.retrospective) void loadChapters(data);
+        if(data.plays&&live.retrospective) chapterLoads.push(loadChapters(data));
+        if(data.spotlight) chapterLoads.push(loadSpotlight(data));
         state.role=state.country=state.person=state.playIndex=state.eraMonth=undefined;
       }
       render({reset:true,focus});
@@ -1812,9 +1932,12 @@
     if(!account){
       root.innerHTML=warmup('Connecting to Re-View…');
       try{
+        if(playback.settle()) await playback.settle();
+        if(id!==requestId) return;
         const profile=await live.connect();
         if(id!==requestId) return;
         if(!profile) return showLogin();
+        loginSpoilers=undefined;
         account=profile;
         if(profile.linkError){
           linkError=profile.linkError;
@@ -1839,7 +1962,7 @@
     if(location.hash==='#accounts'&&canManage()) return accountPage(linkError);
     if(location.hash==='#settings'&&account.settingsToken){
       state.page='settings';
-      root.innerHTML=header()+window.ReViewSettings(account,{icon,esc,button,accountAction})+footer();
+      root.innerHTML=header()+window.ReViewSettings(account,{icon,esc,button,accountAction,spoilerControl:playback.spoilerControl})+footer();
       top();
       $('#settings-title')?.focus({preventScroll:true});
       if(account.healthToken) void checkHealth();
@@ -1876,7 +1999,7 @@
       expanded=[...root.querySelectorAll('details')].map(e=>e.open);
       scrollBefore=window.scrollY;
       const {cmd,value}=opener?.dataset||{};
-      homeFocus=cmd==='moment'?`[data-cmd=moment][data-value="${value}"]`:['browse','cut','quiz-start'].includes(cmd)?`[data-cmd=${cmd}]`:'[data-cmd=play]';
+      homeFocus=cmd==='moment'?`[data-cmd=moment][data-value="${value}"]`:['browse','cut','quiz-start','resume','forget'].includes(cmd)?`[data-cmd=${cmd}]`:'[data-cmd=play]';
     }
     beforePanel=state.panel;
     if(['scroll','chapters'].includes(beforePanel)) chapterScroll=window.scrollY;
@@ -1889,7 +2012,16 @@
     const from = state.panel;
     state.panel=['card','credits'].includes(from)&&['story','scroll','chapters'].includes(beforePanel)?beforePanel:'';
     if(from==='credits') elapsed=0;
-    if(!state.panel){quizRun=null;state.highlights=state.cut=false;state.bingeIndex=0}
+    if(!state.panel){
+      if(from==='scroll'){
+        const sections=[...root.querySelectorAll('[data-scene]')];
+        const current=sections.findIndex(el=>el.getBoundingClientRect().bottom>=window.innerHeight/2);
+        const end=sections.at(-1)?.getBoundingClientRect().bottom<=window.innerHeight+2;
+        if(end||current>=0) playback.mark(wrapped(),scrollScenes,end?sections.length-1:current,false,null);
+        scrollScenes=null;
+      }
+      quizRun=null;state.highlights=state.cut=false;state.bingeIndex=0;
+    }
     const target=from==='poster'&&returnTo!=='feature'?`[data-cmd=poster][data-value="${state.index}"]`:
       (['story','chapters','scroll'].includes(from)?homeFocus:returnTo?`[data-cmd="${returnTo}"]`:'');
     beforePanel='';
@@ -1990,6 +2122,7 @@
     if(!e.target.matches('.year select')) return;
     if(state.page==='data') return selectDataYear(Number(e.target.value)||null,'.year select');
     state.year=Number(e.target.value);
+    state.highlightPage=0;
     state.feature='';
     if(!demo) return loadPage('.year select');
     render({reset:true,focus:'.year select'});
@@ -2026,7 +2159,34 @@
       window.updateReviewSettings(form);
     }
   }
+  async function savePrices(form){
+    const btn=form.querySelector('button[type=submit]'),status=form.querySelector('[role=status]');
+    if(!admin()||btn.disabled) return;
+    const data=new FormData(form);
+    const prices=Object.fromEntries(['currency','ticket','popcorn','drink'].map(key=>
+      [key,key==='currency'?data.get(key):Number(data.get(key))]));
+    btn.disabled=true;
+    status.textContent='Saving…';
+    try{
+      if(demo){
+        Object.assign(demo.prices,prices);
+        remember();
+      }
+      else {
+        const page=payload;
+        const saved=await live.savePrices(prices,account.healthToken);
+        if(page===payload) page.prices=saved.prices;
+      }
+      status.textContent='Cinema prices saved.';
+    }catch(error){
+      if(!sessionError(error)) status.textContent=error.message||'Could not save prices.';
+    }finally{btn.disabled=false}
+  }
   root.addEventListener('submit',e=>{
+    if(e.target.matches('.box-prices')&&state.page==='admin'){
+      e.preventDefault();
+      return savePrices(e.target);
+    }
     if(e.target.matches('.viewer-settings')&&state.page==='settings'){
       e.preventDefault();
       return saveSettings(e.target);
@@ -2049,7 +2209,51 @@
     if(country?.dataset?.country) return chooseCountry(country,country.dataset.country);
     const t=e.target.closest('button');
     if(!t||t.disabled) return;
+    if(embedded&&state.page==='admin'&&t.form?.matches('.box-prices')){
+      // The embedded preview can validate inputs but cannot submit forms.
+      e.preventDefault();
+      if(t.form.reportValidity()) await savePrices(t.form);
+      return;
+    }
     const {cmd,value}=t.dataset;
+    if(cmd==='box-extra'){
+      if(state.panel==='story'&&!paused) togglePlay();
+      encore.toggle(wrapped(),state,t);
+      return remember();
+    }
+    if(cmd==='resume'||cmd==='forget') return resumeRecap(cmd==='forget');
+    if(cmd==='spoilers'){
+      if(state.page==='settings'){
+        const on=!account.playback?.spoilers;
+        t.disabled=true;
+        const ok=await playback.change(null,{spoilers:on});
+        if(!t.isConnected) return;
+        t.disabled=false;
+        if(ok){
+          $('.playback-note').textContent='';
+          t.outerHTML=playback.spoilerControl(on,'action minor');
+          $('.playback-settings button')?.focus({preventScroll:true});
+        }
+        return;
+      }
+      const d=wrapped();
+      playback.change(d,{spoilers:!d.playback?.spoilers});
+      return render({reset:true,focus:playback.locked(d)?'[data-cmd=spoilers]':'.cuts button'});
+    }
+    if(cmd?.startsWith('highlights-')){
+      const d=wrapped(),shelf=$('.moments');
+      if(cmd==='highlights-toggle') playback.change(d,{collapsed:!d.playback?.collapsed});
+      else if(shelf){
+        const {page,pages}=shelf.dataset;
+        state.highlightPage=(Number(page)+Number(pages)+(cmd==='highlights-next'?1:-1))%Number(pages);
+      }
+      if(shelf){
+        shelf.outerHTML=chapterShelf(d);
+        $(`[data-cmd=${cmd}]`)?.focus({preventScroll:true});
+        remember();
+      }else render({animate:false});
+      return;
+    }
     if(cmd==='dismiss-library') return t.closest('dialog').close();
     if(cmd==='open-year'&&state.page==='archive'){
       state.year=Number(value);
@@ -2135,6 +2339,14 @@
       setMotion(!motion);
       return remember();
     }
+    if(state.page==='logout'&&cmd==='login-spoilers'){
+      loginSpoilers=loginSpoilers===false;
+      t.setAttribute('aria-checked',String(loginSpoilers));
+      const note=$('#spoiler-help span');
+      if(note) note.textContent=loginHint();
+      return;
+    }
+    if(cmd==='home-silo'&&state.page==='home'&&!device&&offerSilo()) return startHomeLink();
     if(!demo&&state.page==='logout'&&cmd==='silo-start'&&live.siloEnabled&&!device) return startDevice();
     if(device){
       if(cmd==='silo-cancel') return cancelDevice();
@@ -2146,8 +2358,8 @@
       return;
     }
     if(!demo&&cmd==='login'){
-      root.querySelectorAll('.providers button').forEach(el=>{el.disabled=true});
-      try{await live.signIn()}catch(error){showLogin(error.message)}
+      root.querySelectorAll('.providers button,.signin-switch').forEach(el=>{el.disabled=true});
+      try{await live.signIn(loginSpoilers)}catch(error){showLogin(error.message)}
       return;
     }
     if(!demo&&cmd==='logout'){
@@ -2243,7 +2455,13 @@
       remember();return;
     }
     if(cmd==='rotate'){setRotation(!state.rotate);remember();return}
-    if(demo&&cmd==='signin'){state={...defaults,year:state.page==='logout'?defaults.year:state.year,viewer:value};return go('home')}
+    if(demo&&cmd==='signin'){
+      const primary=state.page==='logout';
+      state={...defaults,year:primary?defaults.year:state.year,viewer:value};
+      if(primary) playback.change(wrapped(),{spoilers:loginSpoilers??wrapped().playback?.spoilers??true});
+      loginSpoilers=undefined;
+      return go('home');
+    }
     if(demo&&cmd==='profiles') return openPanel('profiles');
     if(cmd==='feature'){state.media=value;state.index=0;return openPanel('poster')}
     if(cmd==='poster'){
@@ -2412,15 +2630,15 @@
     return;
   }
   const start=embedded?root.dataset.start:location.hash.slice(1);
-  if(start==='premiere'&&window.ReViewTour){
-    tour=window.ReViewTour({root,defaults,scenes,startQuiz,getQuiz:()=>quizRun,
+  if(['premiere','encore'].includes(start)&&window.ReViewTour){
+    tour=window.ReViewTour({start,root,defaults,scenes,startQuiz,getQuiz:()=>quizRun,
       show(next){
         quizRun=null;
         state={...defaults,...next};
         paused=true;elapsed=0;
         render({reset:true});
       }});
-    startPreview('your-perfect-movie-night');
+    if(start==='premiere') startPreview('your-perfect-movie-night');
   }else startPreview(start);
   if(embedded) restore(window.openai?.widgetState);
   if(!embedded) window.addEventListener('hashchange',()=>{

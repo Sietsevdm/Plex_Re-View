@@ -12,6 +12,7 @@ import { buildRetrospective } from './retrospective.js';
 import { recommend } from './recommendations.js';
 import { librarySessions, plexAccess, restorePlexAccess, siloAccess } from './library-access.js';
 import { createSessionStore } from './session-store.js';
+import { playbackStore } from './playback-store.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -30,6 +31,7 @@ const watchpath = createWatchpath();
 const dataDirectory = process.env.RE_VIEW_DATA_DIR || 'data';
 const links = silo && profileStore(dataDirectory, TAUTULLI_URL, siloURL);
 const preferences = settingsStore(dataDirectory, TAUTULLI_URL, silo && siloURL);
+const playback = playbackStore(dataDirectory, TAUTULLI_URL, silo && siloURL);
 const siloLogin = silo && /^true$/i.test(process.env.SILO_LOGIN?.trim()) ? createSiloLogin({
   url: siloURL, publicUrl: process.env.SILO_PUBLIC_URL?.trim(),
 }) : null;
@@ -58,6 +60,10 @@ const files = new Map([
   ['/collection.js', 'text/javascript; charset=utf-8'],
   ['/settings.css', 'text/css; charset=utf-8'],
   ['/settings.js', 'text/javascript; charset=utf-8'],
+  ['/playback.js', 'text/javascript; charset=utf-8'],
+  ['/playback.css', 'text/css; charset=utf-8'],
+  ['/encore.js', 'text/javascript; charset=utf-8'],
+  ['/encore.css', 'text/css; charset=utf-8'],
   ['/compare.css', 'text/css; charset=utf-8'],
   ['/compare.js', 'text/javascript; charset=utf-8'],
   ['/credits.css', 'text/css; charset=utf-8'],
@@ -114,6 +120,7 @@ const files = new Map([
   ['/assets/transcode.jpg', 'image/jpeg'],
   ['/assets/transcode-overloaded.jpg', 'image/jpeg'],
   ['/assets/tmdb.svg', 'image/svg+xml'],
+  ['/assets/silo-mark.svg', 'image/svg+xml'],
   ['/assets/anton-latin-400-normal.woff2', 'font/woff2'],
   ['/assets/inter-latin-wght-normal.woff2', 'font/woff2'],
   ['/assets/Anton-LICENSE.txt', 'text/plain; charset=utf-8'],
@@ -160,7 +167,10 @@ function endSession(req) {
   try { sessions.logout(cookie); }
   finally { libraries.drop(cookie); guideSnapshots.delete(sessions.key(cookie)); }
 }
-function beginSession(req, res, viewer) {
+function beginSession(req, res, viewer, spoilers) {
+  // Only a completed primary sign-in can change the preference. The
+  // authenticated identity determines the owner, including a verified pair.
+  playback.signIn(ownPair(viewer, links?.read()) || [viewer.id], spoilers);
   endSession(req);
   const id = viewer.provider + '-' + crypto.randomBytes(32).toString('base64url');
   const cookie = setCookie(req, res, 'rv', id, sessionSeconds);
@@ -395,12 +405,15 @@ function twinView(users, prefs) {
   return { allowed, users: [...visible.values()] };
 }
 
+function selectedScope(scope = silo ? 'all' : 'plex') {
+  if (!(silo ? ['all', 'plex', 'silo'] : ['plex']).includes(scope))
+    throw httpErr(400, 'Unknown server.');
+  return scope;
+}
 function scopeOf(url) {
   const values = url.searchParams.getAll('server');
-  if (!values.length) return silo ? 'all' : 'plex';
-  if (values.length !== 1 || !(silo ? ['all', 'plex', 'silo'] : ['plex']).includes(values[0]))
-    throw httpErr(400, 'Unknown server.');
-  return values[0];
+  if (values.length > 1) throw httpErr(400, 'Unknown server.');
+  return selectedScope(values[0]);
 }
 
 const siloPeople = () => cached('silo:people', 5 * 60e3, silo.users);
@@ -485,6 +498,7 @@ function saveLink(plexId, siloId, unlink = false) {
 async function accountAction(req, url, fields = []) {
   const data = await jsonBody(req);
   if (url.search || Object.keys(data).some(key => !fields.includes(key)) ||
+      ('spoilers' in data && typeof data.spoilers !== 'boolean') ||
       ('link' in data && data.link !== true) || (fields.includes('linkToken') && !data.linkToken))
     throw httpErr(400, 'Invalid sign-in request.');
   return data;
@@ -552,12 +566,12 @@ async function signInSilo(req, res, url) {
   const action = url.pathname.split('/').at(-1);
   if (action === 'start') {
     const linking = url.pathname === '/api/link/silo/start';
-    const body = await accountAction(req, url, linking ? ['linkToken'] : []);
+    const body = await accountAction(req, url, linking ? ['linkToken'] : ['spoilers']);
     if (linking) {
       const { viewer } = linkState(req, 'plex', body.linkToken);
       if (!await findUser(viewer.id)) throw httpErr(401, 'Please sign in again.');
     }
-    const { key: next, ...publicCode } = await siloLogin.start(key, body.linkToken);
+    const { key: next, ...publicCode } = await siloLogin.start(key, body.linkToken, body.spoilers);
     setCookie(req, res, 'rvpair', next, 30 * 60);
     return linking ? { ...publicCode, flowId: flowId(next) } : publicCode;
   }
@@ -589,12 +603,12 @@ async function signInSilo(req, res, url) {
       throw error;
     }
   }
-  const { viewer, ...status } = result;
+  const { viewer, spoilers, ...status } = result;
   if (viewer) {
     try {
       cancelPlex(req);
       setCookie(req, res, 'rvpair', '', 0);
-      const cookie = beginSession(req, res, viewer);
+      const cookie = beginSession(req, res, viewer, spoilers);
       if (reader) libraries.attach(cookie, viewer.id, reader);
       return withLinkPrompt(status, viewer.id);
     } catch (error) {
@@ -625,7 +639,7 @@ function plexLibraryState(req, expected) {
 async function startPlex(req, res, url) {
   const linking = url.pathname === '/api/link/plex/start';
   const library = url.pathname === '/api/library/plex/start';
-  const body = await accountAction(req, url, linking || library ? ['linkToken'] : []);
+  const body = await accountAction(req, url, linking || library ? ['linkToken'] : ['spoilers']);
   if (linking) linkState(req, 'silo', body.linkToken);
   if (library) plexLibraryState(req, body.linkToken);
   cancelPlex(req);
@@ -634,7 +648,7 @@ async function startPlex(req, res, url) {
   const pin = await plex('/pins?strong=true', { method: 'POST' });
   if (!/^\d+$/.test(String(pin?.id)) || !pin.code) throw httpErr(502, 'Invalid sign-in response from Plex.');
   const key = crypto.randomBytes(32).toString('base64url');
-  plexAttempts.set(key, { id: pin.id, token: body.linkToken, library, until: Date.now() + 900000 });
+  plexAttempts.set(key, { id: pin.id, token: body.linkToken, library, spoilers:body.spoilers, until: Date.now() + 900000 });
   setCookie(req, res, 'rvpin', key, 15 * 60);
   return { code: pin.code, clientId: CLIENT_ID, ...((linking || library) && { flowId: flowId(key) }) };
 }
@@ -677,7 +691,7 @@ async function checkPlex(req, res, url) {
       return { ok: true, linked: true, ...(pair && { reconnected:true }) };
     }
     siloLogin?.cancel(getCookie(req, 'rvpair'));
-    const cookie = beginSession(req, res, {provider:'plex', id});
+    const cookie = beginSession(req, res, {provider:'plex', id}, attempt.spoilers);
     grant(cookie, false);
     return withLinkPrompt({ ok: true }, String(user.user_id));
   } catch (error) {
@@ -729,6 +743,19 @@ function checkViewer(req, viewer, pair) {
 function checkHistoryOwner(req, { viewer, revision }) {
   if (revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
     throw httpErr(409, 'Your account link changed. Refresh your recap.');
+}
+// A queued save can arrive after another tab signs out or changes the pair.
+// Check the browser proof and current permissions before committing to disk.
+async function playbackOwner(req, url, fields, admin = false) {
+  const owner = await identity(req);
+  const {viewer, pair} = owner;
+  const body = await accountAction(req, url, ['healthToken', ...fields]);
+  if (admin) await requireAdmin(req);
+  else if (viewer.provider === 'plex' && !await findUser(viewer.id)) throw httpErr(401, 'Please sign in again.');
+  checkHistoryOwner(req, owner);
+  if (body.healthToken !== healthToken(req, viewer, pair))
+    throw httpErr(409, 'Your sign-in or account link changed. Refresh your recap.');
+  return { body, ids:pair || [viewer.id] };
 }
 function historyScope(url, yearly = false) {
   const q = url.searchParams;
@@ -825,6 +852,16 @@ const routes = {
   'POST /api/library/plex/start': startPlex,
   'POST /api/link/unlink': unlink,
   'POST /api/settings': saveSettings,
+  'POST /api/playback': async (req, res, url) => {
+    const {body, ids} = await playbackOwner(req, url, ['year','scope','patch']);
+    const {year,patch} = body, scope = selectedScope(body.scope);
+    if (!Number.isInteger(year) || year < 2000 || year > new Date().getFullYear()) throw httpErr(400, 'Bad year');
+    return { playback:playback.save(ids, year, scope, patch) };
+  },
+  'POST /api/admin/prices': async (req, res, url) => {
+    const {body} = await playbackOwner(req, url, ['prices'], true);
+    return { prices:playback.savePrices(body.prices) };
+  },
   'POST /api/auth/silo/start': signInSilo,
   'POST /api/auth/silo/poll': signInSilo,
   'POST /api/auth/silo/select': signInSilo,
@@ -859,6 +896,8 @@ const routes = {
       healthToken: healthToken(req, viewer, pair),
       compareToken: sign('compare:' + linkToken(req, viewer, pair)),
       ...(pair && watchpath.url && siloLogin && (viewer.provider === 'plex' || PLEX_URL) && { reconnectLibrary:true }),
+      ...(pair && watchpath.url && siloLogin && viewer.provider === 'plex' &&
+        !libraries.connected(getCookie(req, 'rv', true), pair[1]) && { needsSiloSignIn:true }),
       ...(reconnectPlex && { reconnectPlex:true }),
       ...((siloLogin || pair || reconnectPlex) && { linkToken: linkToken(req, viewer, pair) }),
       isAdmin: viewer.provider === 'plex' && isAdmin(user),
@@ -868,6 +907,7 @@ const routes = {
       name: user.friendly_name || user.username,
       thumb: user.user_thumb || user.thumb,
       server, identities,
+      playback:playback.read(pair || [viewer.id]),
       ...viewerSettings(req, viewer, pair),
       years: [0, 1, 2, 3, 4].map(i => y - i),
     };
@@ -914,12 +954,15 @@ const routes = {
       prior.rows.filter(r => !samePeriod || (r.started || r.date) < cutoff);
     const last = buildWrapped(lastRows, target, year - 1);
     const twins = twinView(view.users, sharedSettings(pairs, snapshot));
-    const recap = buildWrapped(view.rows, target, year, twins.users, artwork.register(artworkOwner), twins.allowed);
+    const recap = buildWrapped(view.rows, target, year, twins.users, artwork.register(artworkOwner), twins.allowed,
+      {partial:!!view.warning});
     if (recap.twin) recap.twin.name = sharedName(recap.twin.name);
     const guideToken = watchpath.url && guideProof(req,viewer,pair,self,year);
     return {
       ...(silo && { split: emptySplit(), profiles }),
       ...recap,
+      playback:playback.read(pair || [viewer.id], year, scope),
+      prices:playback.prices(),
       ...(guideToken && { watchpath:savedGuide(req,guideToken,artworkOwner), guideToken }),
       warning: view.warning || (!comparing && (prior?.warning || !prior) ? 'Last year’s comparison is unavailable.' : undefined),
       elapsedDays,
@@ -1018,7 +1061,8 @@ const routes = {
     const pairs = links?.read(), snapshot = pairingRevision;
     const view = await dataset(year, scopeOf(url), pairs);
     const { viewers, ...totals } = sharedBoard(view, year, sharedSettings(pairs, snapshot));
-    return { ...totals, activeUsers: viewers.length, totalUsers: view.users.length, warning: view.warning };
+    return { ...totals, activeUsers: viewers.length, totalUsers: view.users.length, warning: view.warning,
+      prices:playback.prices() };
   },
 
   'GET /api/data': async (req, res, url) => {
