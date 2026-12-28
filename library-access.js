@@ -174,7 +174,6 @@ export function librarySessions({store, restore, invalidate} = {}) {
     if (!session.size) sessions.delete(key);
   }
   function install(key, {id, until, secondary, checkedAt, credentials}, reader) {
-    invalidate?.(key);
     if (!sessions.has(key)) sessions.set(key, new Map());
     const provider = id.startsWith('silo:') ? 'silo' : 'plex';
     const grant = {id, provider, reader, secondary, until, checkedAt, credentials, stop:new AbortController()};
@@ -236,6 +235,8 @@ export function librarySessions({store, restore, invalidate} = {}) {
     attach(cookie, id, reader, secondary = false) {
       const key = store ? store.enrol(cookie) : cookie;
       remove(key, id);
+      // Reinstalling an existing grant on startup leaves its saved guide intact.
+      invalidate?.(key);
       if (sessions.size >= 2048 && !sessions.has(key)) remove(sessions.keys().next().value);
       // Linking or reconnecting either provider never extends the browser session.
       const until = Number(cookie.split('.')[1]);
@@ -250,7 +251,8 @@ export function librarySessions({store, restore, invalidate} = {}) {
         if (!refresh && grant.cache?.catalog === catalog && grant.cache.until > Date.now())
           return grant.cache.result;
         delete grant.cache;
-        invalidate?.(key);
+        // A background scan for recommendations can run independently
+        // of the guide. Only a loss of access invalidates the saved cards.
         grant.scan = Symbol();
         grant.pending = scan(grant, catalog).then(result => {
           grant.needsSignIn = result.issue === 'signin';
@@ -264,6 +266,7 @@ export function librarySessions({store, restore, invalidate} = {}) {
             // Share useful partial matches briefly, without marking the check successful.
             grant.cache = { result, catalog, until:Date.now() + 60000 };
           } else if (!grant.stop.signal.aborted && ['signin','server'].includes(result.issue)) {
+            invalidate?.(key);
             store?.forget(key, grant.id);
           }
           result.checkedAt = grant.checkedAt;

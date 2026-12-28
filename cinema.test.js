@@ -1087,8 +1087,13 @@ test('a saved Watchpath shelf renders without a new check and keeps cards during
   const stale=await open();
   assert.match(stale.html(),/Updating progress…[\s\S]*A new adventure/);
   assert.deepEqual(calls[1],[2026,'proof',false]);
-  checks.shift()({...guide,suggestions:[]});
+  checks.shift()({url:guide.url,unavailable:true});
   await setImmediate();
+  assert.match(shelf.outerHTML,/Showing your last saved results[\s\S]*A new adventure/);
+  assert.doesNotMatch(shelf.outerHTML,/Updating progress/);
+  const retry=stale.click('refresh-guide');
+  checks.shift()({...guide,suggestions:[]});
+  await retry;
   assert.doesNotMatch(shelf.outerHTML,/A new adventure|Updating progress/);
 });
 

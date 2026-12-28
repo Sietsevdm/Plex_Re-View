@@ -1800,9 +1800,10 @@
     const data=payload, id=requestId;
     if(demo||state.page!=='home'||!data?.guideToken||!data.watchpath) return;
     if(refresh&&(data.watchpath.loading||data.watchpath.updating)) return;
-    const {url}=data.watchpath;
+    const saved=data.watchpath;
+    let canReuse=saved.year===state.year&&!saved.loading&&!saved.unavailable;
     if(refresh){
-      data.watchpath={...data.watchpath,updating:true};
+      data.watchpath={...saved,updating:true,cached:false};
       const el=$('.watchpath');
       if(el) el.outerHTML=window.ReViewWatchpath(data.watchpath,{esc,icon,cover});
     }
@@ -1813,9 +1814,14 @@
       if(id!==requestId||payload!==data) return;
       if(error.status===401) return showLogin();
       if(error.status===409){clearSession();return route()}
-      result={url,unavailable:true};
+      result={url:saved.url,unavailable:true};
+      if(error.status>=400&&error.status<500) canReuse=false;
     }
     if(id!==requestId||payload!==data) return;
+    // Keep an already authorized shelf visible if Watchpath is still
+    // starting up after a redeploy. Never hide a request to reconnect.
+    if(result.unavailable&&canReuse)
+      result={...saved,updating:false,cached:true};
     data.watchpath=result;
     const guides=$('[data-guides]');
     if(guides) guides.innerHTML=library.guides(result);

@@ -94,6 +94,7 @@ window.ReViewLibrary = ({root,esc,icon,button,round,kicker,hours,many,cover,prev
     const entries=[...(guide.unfinished||[]).filter(p=>p.verified).slice(0,1),...(guide.suggestions||[])].slice(0,3);
     return `<div class="between"><h3>Watchpath</h3>${link('All franchises','franchises')}</div>
       ${guide.loading?'<small>Checking your franchise progress…</small>':''}
+      ${guide.cached?'<small>Showing your last saved progress.</small>':''}
       ${guide.unavailable?'<small>Franchise suggestions are temporarily unavailable.</small>':''}
       ${entries.map(p=>`<div class="guide-next">${link(p.name,'watch/'+encodeURIComponent(p.id))}
         <span>${p.verified?'Up next · '+esc(p.gap):esc(p.reason)+' · Start with '+esc(p.first)}</span></div>`).join('')}`;
