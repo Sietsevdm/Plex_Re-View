@@ -872,6 +872,14 @@
   #rv-cinema:not(.rv-still) .still:hover .still-art:not(.montage,.chapter-still) img{transform:scale(1.23)}
   #rv-cinema:not(.rv-still) .still:hover .chapter-still img{transform:scale(1.05)}
 }
+/* Keep the title and playback buttons beside the carousel, just above the
+   stats. The spoiler-free screen has no stats and keeps its centred layout. */
+@container cinema (width > 570px){
+  #rv-cinema .hero-heading:has(+ .hero-summary){
+    align-items:flex-end;
+    padding-bottom:clamp(24px,2.2cqw,32px)
+  }
+}
 @container cinema (max-width:880px){
   #rv-cinema{
     & .step-art{width:29px}
