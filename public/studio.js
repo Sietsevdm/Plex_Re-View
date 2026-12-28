@@ -161,7 +161,8 @@ window.ReViewStudio = ({esc,icon,button,tabs,kicker,big,many,cover,historyButton
       'The Midnight Marathon','Biggest binge','Your year in posters','Achievements','Your viewing personality',
       'Viewer personality','Longest streak','Daily rhythm','Bookends','Your breakdown','Trusty sidekick'];
     const picks=labels.map(label=>all.find(s=>s.label===label)).filter(Boolean).slice(0,10);
-    return [...picks,all.at(-1)];
+    // Keep the same ten highlights but tell them in full-recap order.
+    return [...all.filter(s=>picks.includes(s)),all.at(-1)];
   }
   return {rank,chapters,persona,anniversary,metadata,timeline,cut};
 };

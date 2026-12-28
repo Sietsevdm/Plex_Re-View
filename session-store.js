@@ -21,6 +21,10 @@ export function createSessionStore({directory, secret, tautulliURL, plexURL, sil
   const key = secret && hkdfSync('sha256', secret, Buffer.alloc(0), format, 32);
   const scopes = { plex:scope(tautulliURL), silo:scope(siloURL) };
   const servers = { plex:scope(plexURL), silo:scope(siloURL) };
+  // A background job can address one existing record without recovering
+  // its bearer cookie or treating a digest supplied by a caller as proof.
+  const handles = new WeakMap();
+  const keyOf = cookie => handles.get(cookie) ?? digest(cookie);
   let records = new Map(), dirty = false, warned = false;
   let allowLegacy = true;
 
@@ -113,17 +117,38 @@ export function createSessionStore({directory, secret, tautulliURL, plexURL, sil
     flush();
   }
   function viewer(cookie) {
-    if (!cookie || !(deadline(cookie) > Date.now())) return null;
-    const record = records.get(digest(cookie));
+    const internal = handles.has(cookie);
+    if (!internal && (typeof cookie !== 'string' || !(deadline(cookie) > Date.now()))) return null;
+    const record = records.get(keyOf(cookie));
     if (record) return !record.revoked && record.until > Date.now() ? record.viewer : null;
     // Signed Plex cookies issued before this upgrade have no server record.
-    const id = allowLegacy && legacy(cookie);
+    const id = !internal && allowLegacy && legacy(cookie);
     return id ? {provider:'plex', id} : null;
   }
 
   return {
     login, viewer,
-    key: digest,
+    key:keyOf,
+    // Enumerate only signed-in browsers that can populate a private cache.
+    // A verified link does not confer the other provider's library grant.
+    *active() {
+      if (!key || !libraries) return;
+      const pairs = links?.read() || new Map();
+      const partners = new Map([...pairs].map(([plex,silo]) => [silo,plex]));
+      for (const [hash, record] of records) {
+        if (record.revoked || !record.viewer || record.until <= Date.now()) continue;
+        const {id} = record.viewer;
+        const ids = pairs.has(id) ? [id,pairs.get(id)] : partners.has(id) ? [partners.get(id),id] : [id];
+        const grants = ids.filter(id => servers[provider(id)]);
+        if (!grants.every(id => {
+          const kind = provider(id), grant = record[kind];
+          return grant?.id === id && usable(record,kind,grant,pairs);
+        })) continue;
+        const handle = Object.freeze({until:record.until});
+        handles.set(handle,hash);
+        yield { handle, ids, grants };
+      }
+    },
     logout(cookie) {
       if (!cookie) return;
       const hash = digest(cookie);

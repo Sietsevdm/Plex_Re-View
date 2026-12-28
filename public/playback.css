@@ -1,5 +1,35 @@
 /* Recap controls and genre lighting */
+html:has(#rv-cinema > :is(.playback,.credit-roll)){overscroll-behavior-x:contain}
 #rv-cinema {
+  & .touch-tip{display:none}
+  /* Keep vertical scrolling and pinch zoom native. The trophy shelf
+     handles horizontal scrolling inside its own scroll container. */
+  & :is(.playback,.credit-roll),& .playback :is(.pilot-list,.mosaic){
+    touch-action:pan-y pinch-zoom
+  }
+  @media (any-pointer:coarse){
+    & .touch-tip{
+      display:flex;align-items:center;justify-content:center;gap:6px;
+      color:#eee;font-size:12px;line-height:20px;text-shadow:0 1px 5px #000
+    }
+    & .touch-tip svg{color:var(--gold);width:18px;height:18px}
+    & :is(.playback,.credit-roll)>.between .round,
+    & :is(.playback,.credit-roll)>.between .minor{min-height:44px;min-width:44px}
+    & :is(.playback,.credit-roll) .transport .round{width:44px;height:44px}
+    & :is(.playback,.credit-roll) .transport .minor{min-height:44px}
+    & :is(.playback,.credit-roll){padding-bottom:max(18px,env(safe-area-inset-bottom))}
+    @container cinema (max-width:620px){
+      & :is(.playback,.credit-roll) .segments:not(.highlights){gap:2px}
+      & .playback:not(.opening-screen,.finale-screen) .transport,& .credit-roll .transport{
+        display:grid;grid-template-columns:1fr auto 1fr
+      }
+      & :is(.playback,.credit-roll) .transport .minor{font-size:12px;line-height:1.15;text-align:center;justify-content:center;padding:5px}
+      & :is(.playback,.credit-roll) .transport .minor svg{display:none}
+      & .finale-screen .transport .round{width:clamp(32px,10.4cqw,44px);height:44px}
+      & .finale-screen .transport .row{gap:3px}
+      & .playback .scene{min-height:min(350px,52svh)}
+    }
+  }
   & .silo-mark{object-fit:contain;display:inline-block;width:10px;height:26px;flex:none}
   & .login .providers .silo-provider{padding-block:8px;align-self:stretch}
   & .link-art .silo-mark{height:34px;width:13px}

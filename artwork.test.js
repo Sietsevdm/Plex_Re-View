@@ -481,6 +481,52 @@ test('TMDB artwork is shared across the recap and leaderboard, with Plex fallbac
   }
 });
 
+test('poster tiles share viewer-authorized title matches and use a separate cached w185 image', async t => {
+  const { get, requests, plexPaths, responses } = await app(t, { respond({ pathname }) {
+    if (pathname === '/t/p/w185/a.jpg') return new Response(poster);
+    if (pathname === '/t/p/w500/a.jpg') return new Response(backdrop);
+  } });
+  const { artRef } = (await get(recap)).movies.top[0];
+  const tile = image(artRef, 'tile'), thumb = image(artRef);
+  const before = requests.length;
+  await get(tile, null, 401);
+  await get(tile, 1, 404);
+  await get('/api/img?src=/library/metadata/20/thumb&kind=tile', 2, 400);
+  assert.equal(requests.length, before);
+  assert.deepEqual(await Promise.all([get(tile), get(thumb), get(tile)]), [poster, backdrop, poster]);
+  assert.deepEqual(await get(tile), poster);
+  await get(tile, 1, 404);
+  assert.equal(responses.get(thumb).get('x-artwork-size'), null);
+  assert.deepEqual(requests.slice(before).map(r => new URL(r.url).pathname).sort(),
+    ['/3/search/movie','/t/p/w185/a.jpg','/t/p/w500/a.jpg']);
+  assert.deepEqual(plexPaths, []);
+});
+
+test('tiles use w185 gallery alternatives, then small Plex thumbs if TMDB has no usable poster', async t => {
+  const { get, requests, plexPaths, responses } = await app(t, { respond({ pathname }) {
+    if (pathname === '/3/tv/1396/images') return Response.json({posters:[{file_path:'/alternate.jpg'}]});
+    if (pathname === '/t/p/w185/a.jpg') return new Response(null, {status:404});
+    if (pathname === '/t/p/w185/alternate.jpg') return new Response(poster);
+  } });
+  const {shows, movies} = await get(recap);
+  const show = image(shows.top[0].artRef, 'tile');
+  const movie = image(movies.top[1].artRef, 'tile');
+  assert.deepEqual(await get(show), poster);
+  assert.equal(responses.get(show).get('x-artwork-source'), 'tmdb');
+  assert.equal(responses.get(show).get('x-artwork-size'), 'w185');
+  assert.equal(responses.get(show).get('cache-control'), 'private, max-age=86400');
+  assert.deepEqual(await get(movie), plex);
+  assert.equal(responses.get(movie).get('x-artwork-source'), 'plex');
+  assert.equal(responses.get(movie).get('cache-control'), 'private, no-store');
+  assert.deepEqual(plexPaths, ['/library/metadata/21/thumb']);
+  const urls = requests.map(r => new URL(r.url));
+  assert.deepEqual(urls.filter(u => u.hostname === 'image.tmdb.org').map(u => u.pathname),
+    ['/t/p/w185/a.jpg', '/t/p/w185/alternate.jpg', '/t/p/w185/corrupt.jpg']);
+  const proxy = urls.find(u => u.searchParams.get('cmd') === 'pms_image_proxy').searchParams;
+  assert.equal(proxy.get('width'), '185');
+  assert.equal(proxy.get('height'), '278');
+});
+
 test('movie and TV backdrops use original TMDB files, including gallery art, while previews stay smaller', async t => {
   const { get, requests, plexPaths, responses } = await app(t, { respond({ pathname }) {
     if (pathname === '/3/movie/438631/images') return Response.json({ backdrops:[{file_path:'/gallery.jpg'}] });
@@ -528,7 +574,7 @@ test('unreadable backdrops retry the gallery at original size before falling bac
   let available = true;
   const history = rows.map(r => r.media_type === 'episode' ? {...r, grandparent_rating_key: 42} : r);
   const { get, requests, responses } = await app(t, { history, respond({ pathname }) {
-    if (pathname === '/3/tv/1396/images') return Response.json({backdrops:[{file_path:'/next.jpg'}]});
+    if (pathname === '/3/tv/1396/images') return Response.json({backdrops:[{file_path:available ? '/next.jpg' : '/missing.jpg'}]});
     if (pathname === '/t/p/original/next.jpg' && available) return new Response(backdrop);
     if (pathname.startsWith('/t/p/')) return new Response('invalid');
   } });
@@ -538,6 +584,11 @@ test('unreadable backdrops retry the gallery at original size before falling bac
   assert.deepEqual(requests.map(r => new URL(r.url).pathname).filter(p => p.startsWith('/t/p/')),
     ['/t/p/original/b.jpg', '/t/p/w1280/b.jpg', '/t/p/original/next.jpg']);
   available = false;
+  // The downloaded frame is still usable. A catalog refresh can change
+  // the public path and must not serve old artwork for the new URL.
+  assert.deepEqual(await get(url), backdrop);
+  assert.equal(requests.filter(r => r.url.endsWith('/next.jpg')).length, 1);
+  await get('/api/admin/refresh', 1, 200, 'POST');
   assert.deepEqual(await get(url), plex);
   assert.equal(responses.get(url).get('x-artwork-source'), 'plex');
   assert.equal(responses.get(url).get('x-artwork-size'), null);

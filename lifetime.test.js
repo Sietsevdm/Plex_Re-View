@@ -146,7 +146,7 @@ test('lifetime playback spans years, follows both page types and filters exact o
   assert.doesNotMatch(JSON.stringify(result), /private|profile_name|session_id|client_ip/);
 });
 
-test('only private episode rows retain validated provider stops, and the title timeline never exposes them', async () => {
+test('only private history retains validated provider stops, and the title timeline never exposes them', async () => {
   const stop = plex.started + 36000;
   const invalid = [0,plex.started-10,stop*1000,[stop],true,'private'];
   const data = [String(stop),...invalid].map(stopped=>({...plex,media_type:'episode',grandparent_title:'North',stopped}));
@@ -156,7 +156,9 @@ test('only private episode rows retain validated provider stops, and the title t
     started_at:'2022-01-01T10:00:00Z',ended_at:'2022-01-01T10:04:00Z',played_seconds:240}]));
   const {rows} = await lifetimeHistory({tautulli,silo,plexId:'7',siloId,cached:cache()});
   assert.equal(rows[0].stopped,stop);
-  assert.ok(rows.slice(1,-1).every(row=>!('stopped' in row)));
+  assert.ok(rows.slice(1,-2).every(row=>!('stopped' in row)));
+  assert.equal(rows.at(-2).stopped,stop);
+  assert.doesNotMatch(JSON.stringify(titleHistory(rows,{type:'movie',title:'Arrival',guid:plex.guid})),/stopped/);
   assert.equal(rows.at(-1).stopped,Date.parse('2022-01-01T10:04:00Z')/1000);
   assert.equal(rows.at(-1).play_duration,300);
   const history=titleHistory(rows,{type:'tv',title:'Series',guid:'tvdb://55'});

@@ -49,6 +49,37 @@ test('encrypted records are private, bound to one browser and contain only verif
   assert.notEqual(JSON.parse(readFileSync(file)).iv,JSON.parse(data).iv);
 });
 
+test('preload handles require the exact verified grants and stop identifying a viewer at logout or expiry', t => {
+  const {boot,cookie,until,save,pairs} = setup(t);
+  const memory = boot({secret:undefined});
+  save(memory);
+  assert.deepEqual([...memory.active()],[]);
+  save(boot());
+  const store = boot();
+  const [{handle,ids,grants}] = [...store.active()];
+  assert.deepEqual(ids,[plex.id,silo.id]);
+  assert.deepEqual(grants,ids);
+  assert.deepEqual(store.viewer(handle),silo);
+  assert.equal(store.key(handle),store.key(cookie));
+  assert.equal(store.viewer(store.key(handle)),null);
+  assert.equal(store.viewer({...handle}),null);
+  assert.equal(boot().viewer(handle),null);
+  assert.equal(JSON.stringify(handle),JSON.stringify({until}));
+  store.forget(store.key(cookie),plex.id);
+  assert.deepEqual([...store.active()],[]);
+  pairs.clear();
+  assert.deepEqual([...store.active()].map(s=>s.grants),[[silo.id]]);
+  store.logout(cookie);
+  assert.equal(store.viewer(handle),null);
+  assert.deepEqual([...store.active()],[]);
+  const other = boot();
+  save(other);
+  const [job] = other.active();
+  t.mock.method(Date,'now',()=>until);
+  assert.equal(other.viewer(job.handle),null);
+  assert.deepEqual([...other.active()],[]);
+});
+
 test('a different secret, modified ciphertext or damaged file restores no session or credentials', t => {
   const {boot,file,cookie,save} = setup(t);
   const logs = [];

@@ -20,6 +20,7 @@ services:
       PLEX_TOKEN: ${PLEX_TOKEN:-}
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
+      TMDB_CACHE_MB: "${TMDB_CACHE_MB:-512}"
       ADMIN_USERS: ${ADMIN_USERS:-}
       SILO_URL: ${SILO_URL:-}
       SILO_API_KEY: ${SILO_API_KEY:-}

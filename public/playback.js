@@ -1,11 +1,90 @@
 // Private recap preferences, chapter bookmarks and genre cues.
 window.ReViewPlayback=({demo,account,state,button,esc,kicker,quiz,onError})=>{
+  // Keep the story independent of which service supplies a chapter. The
+  // three quiz reveals occur in order, before related chapters give them away.
+  const acts=[
+    ['Your year at a glance',[
+      'Total watch time','Your breakdown','Top show','Top shows','Top movie','Top movies','Year comparison','Bookends']],
+    ['Your viewing rhythm',[
+      'Daily rhythm','The Night Owl','Busiest month','Your viewing evolution',
+      'Longest streak','Biggest binge','The Midnight Marathon']],
+    ['Exploring your taste',[
+      'The Director’s Chair','The rabbit hole','Around the World','Time machine','The late bloomer',
+      'The plot twist','The unexpected double feature','Your perfect movie night','The box office']],
+    ['Stories that stuck',[
+      'Your biggest discovery','The obsession','Your comfort show','The Rewatch King',
+      'The comeback tour','The long goodbye','The franchise collector']],
+    ['Behind the scenes',['The platform switch','Trusty sidekick','Transcode shame']],
+    ['Unfinished business',['The graveyard','Back from the Grave','The one that got away','The pilot graveyard']],
+    ['On your server',['Server leaderboard','Taste twin','The other side','The hidden gem']],
+    ['The closing act',[
+      'Your viewing fingerprint','Your viewing personality','Viewer personality','Achievements','Your year in posters']],
+  ];
+  const order=new Map(acts.flatMap(([act,labels])=>labels.map(label=>[label,act]))
+    .map(([label,act],rank)=>[label,{act,rank}]));
+  function arrange(entries){
+    for(const scene of entries){
+      const place=order.get(scene.comparison?'Year comparison':scene.label);
+      scene.act=place?.act||'The closing act';
+      scene.rank=place?.rank??order.size;
+    }
+    return entries.sort((a,b)=>a.rank-b.rank);
+  }
+  // Use native buttons for each step so touch, keyboard and autoplay
+  // share the same boundaries, quiz gates and chapter bookmarks.
+  function bindTouch(root,step){
+    let start;
+    const interactive='button,a,input,select,textarea,label,summary,[contenteditable],[role=button],dialog,'+
+      '.transport,.segments,.chart,.world-map,.pilot-list,.reel-cabinet,.poster-switch';
+    const cancel=()=>{start=null};
+    root.addEventListener('pointerdown',e=>{
+      cancel();
+      if(e.pointerType!=='touch'||!e.isPrimary||e.defaultPrevented) return;
+      const screen=e.target.closest('.playback,.credit-roll');
+      if(!screen||screen.matches('.quiz-screen,.exploring')||e.target.closest(interactive)) return;
+      // When cinema mode hides the chrome it also hides its hit targets.
+      // These regions should only wake the controls, never skip a chapter.
+      const header=screen.querySelector(':scope > .between');
+      const footer=screen.querySelector('.segments')?.parentElement;
+      if(!header||!footer||e.clientY<=header.getBoundingClientRect().bottom||
+          e.clientY>=footer.getBoundingClientRect().top) return;
+      start={id:e.pointerId,x:e.clientX,y:e.clientY,time:e.timeStamp,screen,moved:false};
+    },{passive:true});
+    root.addEventListener('pointermove',e=>{
+      if(!start||start.id!==e.pointerId) return;
+      const dx=Math.abs(e.clientX-start.x),dy=Math.abs(e.clientY-start.y);
+      if(dx>10||dy>10) start.moved=true;
+      if(dy>14&&dy>dx) cancel();
+    },{passive:true});
+    root.addEventListener('pointercancel',cancel);
+    root.addEventListener('pointerup',e=>{
+      const touch=start;
+      cancel();
+      if(!touch||e.pointerId!==touch.id||!touch.screen.isConnected||document.hidden) return;
+      const {screen,x,y,time,moved}=touch;
+      const dx=e.clientX-x,dy=Math.abs(e.clientY-y),elapsed=e.timeStamp-time;
+      const {width,left}=screen.getBoundingClientRect();
+      let forward;
+      if(!moved&&Math.abs(dx)<=10&&dy<=10&&elapsed<400){
+        const side=(x-left)/width;
+        if(side>.30&&side<.70) return;
+        forward=side>=.70;
+      }else if(elapsed<900&&Math.abs(dx)>=Math.max(44,Math.min(80,width*.13))&&Math.abs(dx)>dy*1.6){
+        forward=dx>0;
+      }else return;
+      const cmd=(screen.matches('.credit-roll')?'roll-':'')+(forward?'next':'prev');
+      const target=screen.querySelector(`[data-cmd="${cmd}"]`);
+      if(target&&!target.disabled) step(target);
+    });
+    document.addEventListener('visibilitychange',cancel);
+  }
   // Only a stable, public chapter identifier travels with the bookmark.
   // Never send chapter text, the summary title (which contains a name), or an index.
   function key(scene){
+    if(scene.summary) return 'your-summary';
     return scene.label.normalize('NFKD').toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   }
-  const position=(list,resume)=>resume?list.slice(0,-1).findIndex(s=>key(s)===resume.chapter):-1;
+  const position=(list,resume)=>resume?list.findIndex(s=>key(s)===resume.chapter):-1;
   const locked=d=>!!(d.plays&&d.playback?.spoilers&&!d.playback.finished);
   let pending;
   function change(d,patch){
@@ -127,5 +206,5 @@ window.ReViewPlayback=({demo,account,state,button,esc,kicker,quiz,onError})=>{
     if(genres.includes('adventure')||genres.includes('fantasy')) return 'adventure';
     return '';
   }
-  return {change,mark,locked,position,attempt,controls,spoilerControl,premiere,tone,settle:()=>pending};
+  return {arrange,bindTouch,change,mark,locked,position,attempt,controls,spoilerControl,premiere,tone,settle:()=>pending};
 };

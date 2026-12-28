@@ -4,6 +4,8 @@ From the repository root, run `node dev/cinema/preview.js` and open [the preview
 
 ## Try the design
 
+[Play the poster finale](http://127.0.0.1:41827/#finale) to see the 12-second logo assembly and its transition into the credits. The sample uses 30 titles across hundreds of tiles. Try the [poster wall and chapter tour](http://127.0.0.1:41827/#reel) to explore the new layouts, trophy shelf and opening sequence. The preview uses fictional viewing histories and times. Select **My Re-View** for the full interactive dashboard.
+
 Open the [cinema preview](http://127.0.0.1:41827/#encore) for four new chapters, the quiz and genre lighting. Fold **Chapter highlights** or page through four at a time. Close a recap halfway and choose **Resume** after refreshing the same tab. Turn on **Spoiler-free** to hide the dashboard until the last chapter. The demo uses fictional plays, including an illustrative 24-person audience for **The hidden gem**. Try changing **Cinema prices** before visiting **The box office**. Price edits reset on reload.
 
 Open the [guided preview](http://127.0.0.1:41827/#premiere) to browse the new chapters with fictional histories. Select **Living backdrops** to switch between rain and dust, or **Projector** to replay the loading animation. **Achievements** and **Your viewing personality** each have five examples. Choose **Quiz** to try all three questions together. On the regular homepage, **Play with quiz** spreads those questions through the full recap.

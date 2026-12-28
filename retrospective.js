@@ -211,8 +211,11 @@ function genreCues(titles) {
 
 // Give likely complete series and frequently watched titles first use of
 // the finite metadata budget. Missing metadata never delays the main recap.
-async function enrich(titles, metadata, deadline, allowPlex) {
+async function enrich(titles, metadata, deadline, allowPlex, onGenres) {
   if (!metadata || Date.now() >= deadline) return;
+  // Pass only new genre matches to the other server-side chapters, using
+  // the exact private title identity. The public cue list stays capped at 20.
+  const enriched = onGenres && new Map();
   const featured = new Set(['movies','shows'].map(kind => titles.find(t => t.seconds && t.kind === kind)));
   const queue = titles.filter(t => t.candidate || !t.year || !t.genres.size)
     .sort((a,b) => Number(b.candidate)-Number(a.candidate) ||
@@ -225,7 +228,10 @@ async function enrich(titles, metadata, deadline, allowPlex) {
         const info = await metadata({...t.input, year:t.year}, {series:t.candidate, deadline, allowPlex});
         if (closed || !info) continue;
         t.year ||= release(info.year);
-        if (!t.genres.size) genres(t, info.genres);
+        if (!t.genres.size) {
+          genres(t, info.genres);
+          if (t.seconds && t.genres.size) enriched?.set(t.identity,[...t.genres.values()]);
+        }
         if (t.candidate) t.series = info;
       } catch { /* Continue with playback fields and the remaining titles. */ }
     }
@@ -236,11 +242,12 @@ async function enrich(titles, metadata, deadline, allowPlex) {
       new Promise(resolve => { timer = setTimeout(resolve, Math.max(0, deadline - Date.now())); }),
     ]);
   } finally { closed = true; clearTimeout(timer); }
+  if (enriched) onGenres(enriched);
 }
 
 // The caller scopes and deduplicates linked histories before this additional
 // owner check. Years are local calendar years, just as in buildWrapped.
-export async function buildRetrospective({rows, userId, year, partial = false, register, metadata,
+export async function buildRetrospective({rows, userId, year, partial = false, register, metadata, onGenres,
   deadline = Date.now()+6500}) {
   const events = [], mine = [];
   for (const row of rows) {
@@ -315,7 +322,7 @@ export async function buildRetrospective({rows, userId, year, partial = false, r
   }
   // Only a Plex member or a verified linked viewer has a numeric owner ID.
   // An unlinked Silo recap can use TMDB without searching the Plex catalog.
-  await enrich(titles, metadata, deadline, /^\d+$/.test(userId));
+  await enrich(titles, metadata, deadline, /^\d+$/.test(userId), onGenres);
 
   function card(t, seconds = t.seconds) {
     if (register && !t.artRef) t.artRef = register({...t.input, year:t.year});

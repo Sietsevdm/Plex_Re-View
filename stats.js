@@ -56,7 +56,9 @@ export function providerIds(values) {
     const id = ref.trim().split('?')[0].toLowerCase().replace(/^com\.plexapp\.agents\./,'')
       .replace(/^themoviedb:/,'tmdb:').replace(/^thetvdb:/,'tvdb:')
       .replace(/\/\/(?:movie|show|tv|series)\//,'//');
-    if (/^(?:tmdb|imdb|tvdb):\/\/(?:tt)?\d+$/.test(id)) ids.push(id);
+    // Library agents sometimes fill missing IDs with zero. Treat those
+    // placeholders as absent so unrelated titles never share a match.
+    if (/^(?:tmdb|imdb|tvdb):\/\/(?:tt)?0*[1-9]\d*$/.test(id)) ids.push(id);
   }
   return ids;
 }

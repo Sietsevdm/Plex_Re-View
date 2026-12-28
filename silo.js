@@ -99,8 +99,8 @@ function groupSessions(sessions, personal) {
     ...p.first.fields,
     started: Math.floor(p.first.start),
     // Keep the actual end across pauses and overnight resumes only for
-    // personal episode history. Never include it in server-wide results.
-    ...(personal && p.first.fields.media_type === 'episode' && p.end > p.first.start && { stopped: Math.floor(p.end) }),
+    // personal history. Never include it in server-wide results.
+    ...(personal && p.end > p.first.start && { stopped: Math.floor(p.end) }),
     duration: Math.round(p.seconds), play_duration: Math.round(p.seconds),
     percent_complete: p.percent,
     platform: p.longest.fields.platform,

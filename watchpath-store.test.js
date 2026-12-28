@@ -5,7 +5,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createArtwork } from './artwork.js';
-import { createWatchpathStore } from './watchpath-store.js';
+import { createWatchpathStore, preloadWatchpath } from './watchpath-store.js';
+import { createSessionStore } from './session-store.js';
 
 const minute = 60000, day = 1440 * minute;
 const hash = input => createHash('sha256').update(input).digest('hex');
@@ -38,7 +39,7 @@ function setup(t, duration = 30*day) {
       const poster={title:item.title,thumb:item.thumb,artRef:artwork.register(owner.artworkOwner)(item)};
       const value={url,year,checkedAt:now,provider:'plex',sources:{plex:'library',silo:'library'},
         unfinished:[{...link,verified:true,poster}],unconfirmed:[{...link,verified:false,poster}],
-        suggestions:[],partial:false,...overrides};
+        completed:[{id:'earned',name:'Private trophy',day:year+'-02-01',poster}],suggestions:[],partial:false,...overrides};
       store.save(browser,owner,value,now+5*minute);
       return value;
     };
@@ -48,7 +49,7 @@ function setup(t, duration = 30*day) {
   return {directory,files,open,cookie,connected,pairs,browsers,advance:ms=>{now+=ms;}};
 }
 
-test('restarts restore the same private shelf and re-sign both sets of posters with the current artwork version',t=>{
+test('restarts restore the same private shelf and re-sign all posters with the current artwork version',t=>{
   const {open,cookie,browsers,files,advance}=setup(t);
   const other='another-'+cookie;
   browsers.set(other,owner.viewer);
@@ -59,7 +60,7 @@ test('restarts restore the same private shelf and re-sign both sets of posters w
   const restored=open('new');
   assert.equal(restored.artwork.lookup(owner.artworkOwner,oldRef),null);
   const data=restored.read();
-  for (const card of [...data.unfinished,...data.unconfirmed]) {
+  for (const card of [...data.unfinished,...data.unconfirmed,...data.completed]) {
     assert.notEqual(card.poster.artRef,oldRef);
     assert.deepEqual(restored.artwork.lookup(owner.artworkOwner,card.poster.artRef),item);
     assert.equal(restored.artwork.lookup('other',card.poster.artRef),null);
@@ -93,6 +94,17 @@ test('missing grants, expired sessions and unlinked accounts never regain access
   browsers.set(cookie,owner.viewer);
   original.save();
   assert.equal(open().store.read(cookie,{...owner,artworkOwner:'other'},2024).loading,true);
+});
+
+test('pre-collector snapshots keep existing cards visible while completion dates refresh',t=>{
+  const {open,cookie}=setup(t);
+  const saved=open().save(2024,{completed:undefined});
+  const restored=open();
+  assert.equal(restored.store.fresh(cookie,owner,2024),false);
+  assert.deepEqual(restored.read().unfinished,saved.unfinished);
+  assert.equal(restored.read().updating,true);
+  restored.save();
+  assert.equal(restored.store.fresh(cookie,owner,2024),true);
 });
 
 test('grant changes remove one browser, link changes remove both browsers, and administrative refresh clears disk',t=>{
@@ -174,7 +186,7 @@ test('a Silo primary can restore partial matches alongside history-only Plex wit
   connected.delete(plex);
   const current={...owner,viewer,artworkOwner:'silo-primary'};
   const config={PLEX_URL:undefined};
-  const shelf={url,year:2024,provider:'silo',sources:{plex:'history',silo:'partial'},unfinished:[],suggestions:[]};
+  const shelf={url,year:2024,provider:'silo',sources:{plex:'history',silo:'partial'},unfinished:[],completed:[],suggestions:[]};
   open('new',config).store.save(cookie,current,shelf,Date.now()+minute);
   const restored=open('new',config).store;
   assert.deepEqual(restored.read(cookie,current,2024),shelf);
@@ -182,4 +194,97 @@ test('a Silo primary can restore partial matches alongside history-only Plex wit
   assert.deepEqual(restored.read(cookie,current,2024),{...shelf,updating:true});
   connected.delete(silo);
   assert.equal(restored.read(cookie,current,2024).loading,true);
+});
+
+test('preloading uses restored sign-ins one at a time, ignores missing grants and drops work after logout', async t=>{
+  const {directory,cookie,pairs,advance,open}=setup(t);
+  t.mock.timers.enable({apis:['setTimeout']});
+  const links={read:()=>new Map(pairs)};
+  const boot=()=>createSessionStore({directory,secret:config.SESSION_SECRET,links,libraries:true,
+    tautulliURL:config.TAUTULLI_URL,plexURL:config.PLEX_URL,siloURL:config.SILO_URL});
+  const first=boot(), until=Number(cookie.split('.')[1]);
+  const browsers=['incomplete','logout','eligible','fresh'].map(label=>label+cookie);
+  for (const browser of browsers) {
+    first.login(browser,owner.viewer);
+    first.save(first.key(browser),{id:plex,until,secondary:false,credentials:{key:'test',machine:'box'}});
+    if (browser!==browsers[0]) first.save(first.key(browser),{id:silo,until,secondary:true,
+      credentials:{access:'fake',account:'21',profile:'family'}});
+  }
+  const sessions=boot();
+  const grants=new Set([...sessions.grants()].map(([key,{id}])=>key+id));
+  const libraries={connected:(handle,id)=>grants.has(sessions.key(handle)+id)};
+  const reopen=()=>open('v1',{}, {sessions,libraries});
+  const {store:guideSnapshots,save}=reopen();
+  const year=new Date().getFullYear();
+  save(year,{},browsers[3]);
+  const scans=[],finished=[];
+  let release, catalogReads=0;
+  const wait=new Promise(resolve=>{ release=resolve; });
+  const stop=preloadWatchpath({
+    watchpath:{url,catalog:async()=>{catalogReads++;return {index:new Map()};}},
+    sessions,guideSnapshots,libraries,
+    identify:async viewer=>({...owner,viewer}),
+    progress:async handle=>{
+      scans.push(sessions.key(handle));
+      if (scans.length===1) await wait;
+      return {id:scans.length};
+    },
+    finish:(handle,viewer,y,data)=>{
+      finished.push([sessions.key(handle),viewer.viewer.id,y,data.id]);
+      save(y,{},handle);
+    },
+  });
+  t.after(stop);
+  async function tick(ms) {
+    advance(ms);
+    t.mock.timers.tick(ms);
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  await tick(0);
+  assert.ok(catalogReads);
+  assert.deepEqual(scans,[]);
+  await tick(5000);
+  await tick(minute);
+  assert.deepEqual(scans,[sessions.key(browsers[1])]);
+  sessions.logout(browsers[1]);
+  release();
+  await tick(0);
+  assert.deepEqual(finished,[]);
+  await tick(2000);
+  const eligible=sessions.key(browsers[2]);
+  assert.deepEqual(finished,[[eligible,plex,year,2]]);
+  const restored=reopen();
+  assert.equal(restored.read(year,browsers[2]).completed[0].id,'earned');
+  for (const browser of browsers.slice(0,2)) assert.equal(restored.read(year,browser).loading,true);
+  await tick(2000); // fresh copy
+  await tick(2000);
+  await tick(minute);
+  assert.deepEqual(scans,[sessions.key(browsers[1]),eligible]);
+  await tick(30*minute);
+  assert.equal(scans.length,3);
+  stop();
+  await tick(day);
+  assert.equal(scans.length,3);
+});
+
+test('catalog preloading survives outages and never starts a private scan without a catalog', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let loads=0,enumerated=0;
+  const watchpath={url,catalog:async()=>{
+    loads++;
+    if (loads===1) throw Error('offline');
+    return loads===2 ? {unavailable:true} : {index:new Map()};
+  }};
+  const sessions={*active(){enumerated++;}};
+  preloadWatchpath({watchpath:{...watchpath,url:undefined},sessions});
+  const stop=preloadWatchpath({watchpath,sessions});
+  t.after(stop);
+  await new Promise(resolve=>setImmediate(resolve));
+  t.mock.timers.tick(5000);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(loads,2);
+  assert.equal(enumerated,0);
+  t.mock.timers.tick(minute);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(enumerated,1);
 });
