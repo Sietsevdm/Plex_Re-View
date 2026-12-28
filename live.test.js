@@ -25,6 +25,48 @@ function browser(reply) {
   return { live, calls, storage, location };
 }
 
+test('playback can finish saving on page exit and both write routes keep session proofs out of URLs', async () => {
+  const sent=[];
+  const {live,calls}=browser((path,options)=>{
+    sent.push(options);
+    return Response.json({ok:true});
+  });
+  const patch={spoilers:true,resume:{chapter:'busiest-month',cut:false}};
+  const prices={currency:'EUR',ticket:15,popcorn:4,drink:2.5};
+  await live.savePlayback(2024,'silo',patch,'session');
+  await live.savePlayback(2025,undefined,{collapsed:false},'session');
+  await live.savePrices(prices,'admin');
+  assert.deepEqual(calls,['POST /api/playback','POST /api/playback','POST /api/admin/prices']);
+  assert.deepEqual(sent.map(s=>JSON.parse(s.body)),[
+    {year:2024,scope:'silo',patch,healthToken:'session'},
+    {year:2025,patch:{collapsed:false},healthToken:'session'},
+    {prices,healthToken:'admin'},
+  ]);
+  assert.equal(sent[0].keepalive,true);
+  assert.equal(sent[1].keepalive,true);
+  assert.ok(sent.every(s=>s.headers['Content-Type']==='application/json' && s.cache==='no-store'));
+});
+
+test('the opening screen sends choices only to Re-View when starting primary sign-in', async () => {
+  const sent=[];
+  const {live,location}=browser((path,options)=>{
+    sent.push([path,JSON.parse(options.body)]);
+    return Response.json({code:'abc',clientId:'client',flowId:'link'});
+  });
+  await live.signIn(false);
+  assert.doesNotMatch(location.href,/spoilers/);
+  await live.startSilo(null,true);
+  await live.signIn();
+  await live.startSilo();
+  await live.linkPlex('proof');
+  await live.linkSilo('proof');
+  assert.deepEqual(sent,[
+    ['/api/auth/pin',{spoilers:false}],['/api/auth/silo/start',{spoilers:true}],
+    ['/api/auth/pin',{}],['/api/auth/silo/start',{}],
+    ['/api/link/plex/start',{linkToken:'proof'}],['/api/link/silo/start',{linkToken:'proof'}]
+  ]);
+});
+
 test('Plex sign-in redirects home and waits for PIN confirmation before loading the viewer', async () => {
   const viewer = { id: '12', years: [2026, 2025] };
   const replies = [{ clientId: 'test', code: 'A+B' }, { pending: true }, { ok: true }, viewer];

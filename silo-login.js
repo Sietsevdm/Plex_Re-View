@@ -75,7 +75,7 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
   }
   setInterval(cleanup, 60000).unref();
 
-  async function start(previous, linkToken = null) {
+  async function start(previous, linkToken = null, spoilers) {
     cleanup();
     starts = starts.filter(at => now() - at < 60000);
     if (attempts.size >= 128 || starts.length >= 30)
@@ -93,7 +93,7 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     const key = id(), wait = interval(result.interval);
     const digits = result.user_code.replace('-', '');
     attempts.set(key, {
-      deviceCode: result.device_code, secret: secret.toString('base64url'), linkToken,
+      deviceCode: result.device_code, secret: secret.toString('base64url'), linkToken, spoilers,
       deadline: now() + 1800000, until: now() + Math.min(result.expires_in, 1800) * 1000,
       next: now() + wait * 1000,
     });
@@ -126,7 +126,8 @@ export function createSiloLogin({ url, publicUrl, fetchImpl = fetch, now = Date.
     // A second sign-in proves profile ownership once. It must never
     // replace the caller's Plex session or create a Silo login cookie.
     if (pair.linkToken) return { verifiedProfile: profileId };
-    return { status:'ok', viewer:{provider:'silo', id:profileId, name:profile.name} };
+    return { status:'ok', viewer:{provider:'silo', id:profileId, name:profile.name},
+      ...(pair.spoilers !== undefined && { spoilers:pair.spoilers }) };
   }
 
   async function poll(pair) {

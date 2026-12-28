@@ -1,9 +1,3 @@
-#rv-cinema .moments-heading .row{gap:clamp(14px,2cqw,26px)}
-#rv-cinema .moments-heading .action svg{color:var(--gold)}
-@container cinema (max-width:640px){
-  #rv-cinema .moments-heading{flex-direction:column;align-items:flex-start;gap:12px}
-  #rv-cinema .moments-heading .row{width:100%;justify-content:space-between;flex-wrap:wrap}
-}
 /* A film leader in place of chapter artwork. No poster gives away the answer. */
 #rv-cinema .quiz-scene {
   position:relative;isolation:isolate;min-width:0;

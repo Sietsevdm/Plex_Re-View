@@ -224,6 +224,10 @@ export function librarySessions({store, restore, invalidate} = {}) {
   }
   return {
     drop(cookie, id) { remove(keyOf(cookie), id); },
+    connected(cookie, id) {
+      const grant = sessions.get(keyOf(cookie))?.get(id);
+      return !!grant && grant.until > Date.now() && !grant.needsSignIn;
+    },
     unlink(plex, silo) {
       for (const [key, session] of sessions) {
         for (const id of [plex, silo]) if (session.get(id)?.secondary) remove(key, id);
@@ -249,6 +253,7 @@ export function librarySessions({store, restore, invalidate} = {}) {
         invalidate?.(key);
         grant.scan = Symbol();
         grant.pending = scan(grant, catalog).then(result => {
+          grant.needsSignIn = result.issue === 'signin';
           // A failed refresh must not replace the last successful check or
           // extend its age. This timestamp belongs to this session grant.
           if (!result.issue && !result.partial && !grant.stop.signal.aborted) {

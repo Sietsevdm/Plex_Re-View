@@ -1,8 +1,9 @@
 // Loaded only by the self-hosted app. Authentication stays in the server's HTTP-only cookies.
 const live = (() => {
   let siloEnabled = false;
-  async function api(path, method = 'GET', data, signal, headers) {
+  async function api(path, method = 'GET', data, signal, headers, keepalive = false) {
     const options = { method, cache: 'no-store' };
+    if (keepalive) options.keepalive = true;
     if (headers) options.headers = headers;
     if (signal) options.signal = signal;
     if (data) {
@@ -24,10 +25,10 @@ const live = (() => {
     return body;
   }
 
-  async function plexLogin(link, linkToken, signal, library = false) {
+  async function plexLogin({link = false, linkToken, signal, library = false, spoilers}) {
     const { clientId, code, flowId } = link
       ? await api(library ? 'library/plex/start' : 'link/plex/start', 'POST', { linkToken }, signal)
-      : await api('auth/pin', 'POST', {});
+      : await api('auth/pin', 'POST', { spoilers });
     if (signal?.aborted) return;
     if (link && (typeof flowId !== 'string' || !flowId)) throw new Error('Start a new Plex link request.');
     const query = new URLSearchParams({
@@ -105,14 +106,17 @@ const live = (() => {
   }
 
   return {
-    connect, signIn: () => plexLogin(false), load,
+    connect, signIn: spoilers => plexLogin({spoilers}), load,
     get siloEnabled() { return siloEnabled; },
-    startSilo: signal => api('auth/silo/start', 'POST', {}, signal),
-    linkPlex: (linkToken, signal) => plexLogin(true, linkToken, signal),
-    reconnectPlex: (linkToken, signal) => plexLogin(true, linkToken, signal, true),
+    startSilo: (signal, spoilers) => api('auth/silo/start', 'POST', { spoilers }, signal),
+    linkPlex: (linkToken, signal) => plexLogin({link:true, linkToken, signal}),
+    reconnectPlex: (linkToken, signal) => plexLogin({link:true, linkToken, signal, library:true}),
     linkSilo: (linkToken, signal) => api('link/silo/start', 'POST', { linkToken }, signal),
     unlink: linkToken => api('link/unlink', 'POST', { linkToken }),
     saveSettings: data => api('settings', 'POST', data),
+    savePlayback: (year, scope, patch, healthToken) =>
+      api('playback', 'POST', {year, scope, patch, healthToken}, null, null, true),
+    savePrices: (prices, healthToken) => api('admin/prices', 'POST', {prices, healthToken}),
     health: (healthToken, refresh = false) => api('health', 'POST', {healthToken, refresh}),
     genres: refs => api('genres', 'POST', {refs}),
     spotlight: refs => api('spotlight', 'POST', {refs}),

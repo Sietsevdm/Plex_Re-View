@@ -281,7 +281,7 @@
   & .login .intro h1{margin:20px 0}
   & .login p{max-width:35ch;color:#e3dfd9;margin-bottom:25px}
   & .login small{margin-top:12px;display:block}
-  & .login .silo-provider svg,& .device-login .display span{color:#61e5ce}
+  & .device-login .display span{color:#61e5ce}
   & .login .silo-provider:hover{border-color:#61e5ce;background:#0d2525e6}
   & .login small[role=alert]{max-width:45ch;color:#ffcba6;font-size:14px}
   & .login .device-login{width:min(100%,480px);max-width:100%;min-width:0}

@@ -17,6 +17,8 @@
   <link rel="stylesheet" href="quiz.css">
   <link rel="stylesheet" href="warmup.css">
   <link rel="stylesheet" href="rabbit.css">
+  <link rel="stylesheet" href="encore.css">
+  <link rel="stylesheet" href="playback.css">
   <link rel="stylesheet" href="library.css">
   <link rel="stylesheet" href="projector.css">
   <link rel="stylesheet" href="sharing.css">
@@ -65,12 +67,32 @@
   <script src="quiz.js"></script>
   <script src="warmup.js"></script>
   <script src="rabbit.js"></script>
+  <script src="encore.js"></script>
+  <script src="playback.js"></script>
   <script src="library.js"></script>
   <script src="eras-sample.js"></script>
+  <script src="encore-sample.js"></script>
   <script src="library-sample.js"></script>
   <script src="projector.js"></script>
   <script src="studio-sample.js"></script>
   <script src="tour.js"></script>
+  <script>
+    // Let the loopback demo survive a refresh within this tab. The production
+    // app saves to the authenticated server instead.
+    if(location.hash==='#encore'){
+      const key='review-encore-demo';
+      const stories=Object.values(sample.years).flatMap(year=>Object.values(year.stories));
+      try{
+        const saved=JSON.parse(sessionStorage.getItem(key));
+        if(Array.isArray(saved)) stories.forEach((s,i)=>{
+          if(saved[i]&&(!saved[i].resume||typeof saved[i].resume.chapter==='string')) s.playback=saved[i];
+        });
+      }catch{}
+      addEventListener('pagehide',()=>{
+        try{sessionStorage.setItem(key,JSON.stringify(stories.map(s=>s.playback)))}catch{}
+      });
+    }
+  </script>
   <script src="cinema.js"></script>
 </body>
 </html>

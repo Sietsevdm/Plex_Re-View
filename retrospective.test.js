@@ -237,6 +237,103 @@ test('movie night breaks frequency ties by watch time, then the earlier bin, and
   assert.deepEqual([n.weekday,n.minute,n.seconds,n.plays,n.genre,n.film.title],[0,1200,2400,3,null,'A']);
 });
 
+test('double feature prefers tonal contrast, then the shortest gap, including across local midnight', async () => {
+  const first=at(2,7,23);
+  const rows=[
+    film('Light',90,{started:first,genres:['Comedy'],play_duration:3600,year:2013}),
+    episode('Interruption',1,1,first+3650,{user_id:2}),
+    film('Dark',98,{started:first+3750,year:2012}),
+    film('Earlier',100,{started:at(1,1),genres:['Family']}),
+    film('Later',100,{started:at(1,1)+7200,genres:['Crime']}),
+    film('Western',100,{started:at(1,4),play_duration:3600,genres:['Western']}),
+    film('Documentary',100,{started:at(1,4)+3600,genres:['Documentary']}),
+    film('Silly',100,{started:at(1,9),play_duration:3600,genres:['Comedy']}),
+    film('Scary',100,{started:at(1,9)+3900,genres:['Horror']}),
+    film('Other viewer',100,{started:at(3,1),user_id:9,genres:['Fantasy']}),
+  ];
+  const data=await recap(rows.reverse(),{metadata:async item=>item.title==='Dark'?{genres:[{name:'Horror'}]}:null,
+    register:item=>'art-'+item.title});
+  const pair=data.doubleFeature;
+  assert.deepEqual([pair.day,pair.gapSeconds],['2025-02-07',150]);
+  assert.deepEqual([pair.first.title,pair.first.genre,pair.second.title,pair.second.genre],
+    ['Light','Comedy','Dark','Horror']);
+  assert.equal(pair.first.artRef,'art-Light');
+  assert.equal(pair.second.artRef,'art-Dark');
+  assert.equal((await recap(rows,{partial:true})).doubleFeature,null);
+});
+
+test('double feature excludes overlaps, short or unconfirmed plays, duplicates, genre overlap, and interruptions', async () => {
+  const first=film('First',100,{genres:['Comedy'],guid:'tmdb://39'});
+  const second=film('Second',99,{started:first.started+7200,genres:['Horror']});
+  assert.equal((await recap([first,second])).doubleFeature.gapSeconds,3600);
+  assert.equal((await recap([{...first,stopped:first.started+6900},second])).doubleFeature.gapSeconds,300);
+  for (const fields of [
+    {started:first.started+3599},{started:first.started+7201},{started:at(3,1,18,2024)},
+    {percent_complete:89},{percent_complete:null},{duration:599},
+    {genres:['Horror',' comedy ']},{genres:['Romance']},{genres:['Unknown']},{genres:[]},
+    {title:' FIRST '},{guids:[{id:'com.plexapp.agents.themoviedb://39?lang=fr'}]},
+  ]) assert.equal((await recap([first,{...second,...fields}])).doubleFeature,null);
+  for (const middle of [episode('TV',1,1,first.started+4000),film('',100,{started:first.started+4000}),
+    film('Short',95,{started:first.started+4000,duration:20})])
+    assert.equal((await recap([first,middle,second])).doubleFeature,null);
+});
+
+test('comeback uses the last recorded play before a return, across years, renamed series and local calendar months', async () => {
+  const prev={grandparent_guid:'tvdb://123',grandparent_rating_key:3};
+  const next={grandparent_guid:'com.plexapp.agents.thetvdb://123?lang=en',grandparent_rating_key:4};
+  const rows=[
+    episode('Old title',1,1,at(1,1,0,2022),prev),
+    episode('Old title',1,2,at(12,31,20,2024),prev),
+    episode('New title',2,1,at(1,29),{...next,user_id:2}),
+    episode('New title',2,2,at(2,28,11),{...next,percent_complete:20}),
+    episode('New title',2,3,at(3,8),next),
+    episode('New title',3,2,at(1,1,10,2026),next),
+  ];
+  const data=await recap(rows.reverse(),{register:item=>'art-'+item.title});
+  const c=data.comeback;
+  assert.deepEqual([c.title,c.artRef,c.start,c.end,c.days],['New title','art-New title','2024-12-31','2025-02-28',59]);
+  assert.doesNotMatch(JSON.stringify(c),/tvdb|user_id|guid|rating_key/);
+  assert.equal((await recap(rows,{partial:true})).comeback,null);
+  const other=[episode('Second show',1,1,at(2,2)),episode('Second show',1,2,at(9,4))];
+  assert.equal((await recap([...rows,...other])).comeback.title,'Second show');
+});
+
+test('comeback skips ambiguous editions, missing history and intervening plays that break the gap', async () => {
+  const a=episode('Series',1,1,at(1,31)),b=episode('Series',1,2,at(3,31));
+  assert.equal((await recap([a,b])).comeback.days,59);
+  for (const rows of [[a],[a,{...b,started:at(3,30)}],[a,b,{...b,started:at(2,22)}],
+    [a,b,{...a,started:null}],[{...a,grandparent_year:1980},{...b,grandparent_year:2020}],
+    [{...a,grandparent_guid:'tmdb://1'},{...b,grandparent_guid:'tmdb://2'}]])
+    assert.equal((await recap(rows)).comeback,null);
+});
+
+test('ambient genre cues are bounded, include both lists, and never require new lookups or artwork', async () => {
+  const rows=Array.from({length:25},(_,i)=>episode('Show '+i,1,1,at(1,2),{
+    grandparent_year:2000,grandparent_genres:['Drama','drama',{tag:'Mystery'},'Unknown'],
+    duration:6000-i,grandparent_guid:'tmdb://'+(i+1),
+  }));
+  rows.push(film('Film',100,{year:1990,genres:['Adventure']}),
+    film('Other year',95,{started:at(12,31,20,2024)}),film('Foreign',100,{user_id:2}));
+  const calls=[],registered=[];
+  const data=await recap(rows,{metadata:async item=>calls.push(item),register:item=>String(registered.push(item.title))});
+  assert.equal(calls.length,0);
+  assert.equal(data.titleGenres.length,20);
+  assert.deepEqual(data.titleGenres.find(c=>c.type==='movie'),{title:'Film',year:1990,type:'movie',genres:['Adventure']});
+  assert.deepEqual(data.titleGenres.find(c=>c.type==='tv'),{title:'Show 0',year:2000,type:'tv',genres:['Drama','Mystery']});
+  assert.doesNotMatch(JSON.stringify(data.titleGenres),/Foreign|Other year|user_id|tmdb|guid|artRef/);
+  assert.equal(registered.length,2);
+  assert.deepEqual((await recap([])).titleGenres,[]);
+
+  const unknown=Array.from({length:65},(_,i)=>episode('Series '+i,1,1,at(1,2),{duration:5000-i}));
+  const requests=[];
+  const mixed=await recap([...unknown,film('Film',100)],{metadata:async item=>{
+    requests.push(item.title);
+    return {genres:['Comedy']};
+  }});
+  assert.equal(requests.length,60);
+  assert.ok(mixed.titleGenres.some(c=>c.title==='Film') && mixed.titleGenres.some(c=>c.title==='Series 0'));
+});
+
 test('all retrospective chapters share the existing sixty-title metadata budget', async () => {
   const rows = Array.from({length:70},(_,i)=>[1,2].map(n=>episode('Show '+i,1,n,at(4,n)))).flat();
   const requested = [];

@@ -1,5 +1,5 @@
 // The server supplies labels for the viewer's own verified identities only.
-window.ReViewSettings = (account, { icon, esc, button, accountAction }) => {
+window.ReViewSettings = (account, { icon, esc, button, accountAction, spoilerControl }) => {
   const { displayName = '', anonymous = false, tasteTwin = true } = account.settings || {};
   const provider = account.provider === 'silo' ? 'silo' : 'plex';
   const names = account.identities || { [provider]: account.name };
@@ -67,6 +67,9 @@ window.ReViewSettings = (account, { icon, esc, button, accountAction }) => {
           </div>
         </form>
       </div>
+      ${spoilerControl?`<section class="settings-panel playback-settings">
+        <div><h2>Spoiler-free mode</h2><p>Keep stats, favourites and highlights hidden on the homepage until you reach the recap summary for that year and server selection.</p>
+        <span class="playback-note" role="status"></span></div>${spoilerControl(!!account.playback?.spoilers,'action minor')}</section>`:''}
       ${account.healthToken ? `<section class="settings-panel health-panel" id="connection-health" aria-labelledby="health-title">
         ${window.ReViewHealth({loading:true},{icon,esc})}
       </section>` : ''}

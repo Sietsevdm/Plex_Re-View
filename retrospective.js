@@ -1,4 +1,4 @@
-import { dayKey, dayNum, episodeNumbers, mediaLibrary, namedMedia, progress, secs, when } from './stats.js';
+import { dayKey, dayNum, episodeNumbers, mediaLibrary, namedMedia, progress, providerIds, secs, when } from './stats.js';
 
 const release = value => /^\d{4}$/.test(value) && Number(value) >= 1870 &&
   Number(value) <= new Date().getFullYear() + 1 ? Number(value) : null;
@@ -6,7 +6,8 @@ const canonical = text => text.normalize('NFKC').trim().toLowerCase();
 function genres(title, values) {
   for (const genre of Array.isArray(values) ? values : []) {
     const name = genre?.name ?? genre?.tag ?? genre;
-    if (typeof name === 'string' && name.trim() && name.length <= 64 && !title.genres.has(canonical(name)))
+    if (typeof name === 'string' && name.trim() && name.length <= 64 && !/^(?:unknown|n\/a|none)$/i.test(name.trim()) &&
+        !title.genres.has(canonical(name)))
       title.genres.set(canonical(name), name.trim());
   }
 }
@@ -38,11 +39,7 @@ function completeSeries(info, finished) {
 }
 
 function providers(item, library) {
-  return [library.describe(item).guid].flat().filter(Boolean)
-    .map(g => g.split('?')[0].toLowerCase().replace(/^com\.plexapp\.agents\./,'')
-      .replace(/^themoviedb:/,'tmdb:').replace(/^thetvdb:/,'tvdb:'))
-    .filter(g => /^(?:tmdb|imdb|tvdb):\/\/(?:(?:movie|show|tv|series)\/)?(?:tt)?\d+$/.test(g))
-    .map(g => item.kind + '/' + g.replace(/\/\/(?:movie|show|tv|series)\//,'//'));
+  return providerIds(library.describe(item).guid).map(g => item.kind + '/' + g);
 }
 
 // Older Plex libraries can change rating keys when titles are re-added.
@@ -137,12 +134,89 @@ function movieProfile(plays, card) {
     seconds, plays:plays.length, film:card(film, watched)};
 }
 
+// Don't call two neighbouring genres (or two editions of one film) a
+// surprising contrast. Preserve the catalogue's original labels for display.
+const genreFamilies = [
+  ['animation','family','children','kids'], ['comedy','romance','romantic comedy','musical','music'],
+  ['horror','thriller','mystery','suspense','crime'], ['drama','history','war','biography'],
+  ['science fiction','sci-fi','sci fi','fantasy'], ['action','adventure','western'], ['documentary'],
+];
+function contrastingGenres(a, b) {
+  if (a === b || canonical(a.title) === canonical(b.title)) return;
+  const ids = providerIds(a.input.guid);
+  if (providerIds(b.input.guid).some(id => ids.includes(id))) return;
+  const family = key => genreFamilies.find(group => group.includes(key));
+  const left = [...a.genres.keys()], right = [...b.genres.keys()];
+  if (left.some(key => b.genres.has(key) || family(key)?.some(other => b.genres.has(other)))) return;
+  // Prefer a drastic change of tone over a merely short intermission.
+  // Within a tier, use catalogue order for the labels and time for ties.
+  const light = ['family','children','kids','comedy','romantic comedy','musical','romance'];
+  const dark = ['horror','thriller','suspense','crime','war'];
+  let best;
+  for (const first of left.filter(family)) for (const second of right.filter(family)) {
+    const change = (light.includes(first) && dark.includes(second)) ||
+      (light.includes(second) && dark.includes(first));
+    const score = change ? ([first,second].includes('horror') ? 3 : 2) : 1;
+    if (!best || score > best.score) best = {score, genres:[a.genres.get(first), b.genres.get(second)]};
+  }
+  return best;
+}
+
+function twoMonthsLater(date) {
+  const y = date.getFullYear(), m = date.getMonth();
+  return new Date(y, m+2, Math.min(date.getDate(), new Date(y,m+3,0).getDate()));
+}
+
+// Keep intervening episodes, short plays and unknown films in the timeline.
+// Filtering first would make unrelated films look like a double feature.
+function playPairs(events, card) {
+  let pair, pause, previous;
+  const completed = e => e?.t?.kind === 'movies' && e.seconds >= 600 && e.percent >= 90;
+  for (const event of events.sort((a,b) => a.at-b.at)) {
+    const {t,date,at} = event, run = t?.run;
+    if (run && !run.uncertain) {
+      const last = run.lastPlay;
+      run.lastPlay = date;
+      if (last && date >= twoMonthsLater(last)) {
+        const start = dayKey(last), end = dayKey(date), days = dayNum(end)-dayNum(start);
+        if (!pause || days > pause.days) pause = {t,start,end,days};
+      }
+    }
+    const before = previous;
+    previous = event;
+    if (!completed(before) || !completed(event)) continue;
+    const gapSeconds = at - before.end;
+    if (gapSeconds < 0 || gapSeconds > 3600) continue;
+    const contrast = contrastingGenres(before.t,t);
+    if (contrast && (!pair || contrast.score > pair.score ||
+        (contrast.score === pair.score && gapSeconds < pair.gapSeconds)))
+      pair = {before,event,...contrast,gapSeconds};
+  }
+  const film = (e,genre) => ({...card(e.t,e.seconds),genre});
+  return {
+    doubleFeature:pair ? {first:film(pair.before,pair.genres[0]),second:film(pair.event,pair.genres[1]),
+      day:dayKey(pair.before.date),gapSeconds:pair.gapSeconds} : null,
+    comeback:pause ? {...card(pause.t),start:pause.start,end:pause.end,days:pause.days} : null,
+  };
+}
+
+// Reserve spots for both lists even if a viewer's top twenty are all shows.
+// Reuse existing enrichment, without registering extra artwork references.
+function genreCues(titles) {
+  const known = titles.filter(t => t.seconds && t.genres.size);
+  const top = kind => known.filter(t => t.kind === kind).slice(0,5);
+  return [...new Set([...top('movies'),...top('shows'),...known])].slice(0,20)
+    .map(t => ({title:t.title,type:t.input.type,year:t.year,genres:[...t.genres.values()].slice(0,8)}));
+}
+
 // Give likely complete series and frequently watched titles first use of
 // the finite metadata budget. Missing metadata never delays the main recap.
 async function enrich(titles, metadata, deadline, allowPlex) {
   if (!metadata || Date.now() >= deadline) return;
+  const featured = new Set(['movies','shows'].map(kind => titles.find(t => t.seconds && t.kind === kind)));
   const queue = titles.filter(t => t.candidate || !t.year || !t.genres.size)
-    .sort((a,b) => Number(b.candidate)-Number(a.candidate) || b.seconds-a.seconds).slice(0,60);
+    .sort((a,b) => Number(b.candidate)-Number(a.candidate) ||
+      Number(featured.has(b))-Number(featured.has(a)) || b.seconds-a.seconds).slice(0,60);
   let timer, closed = false;
   async function worker() {
     while (!closed && queue.length && Date.now() < deadline) {
@@ -168,10 +242,16 @@ async function enrich(titles, metadata, deadline, allowPlex) {
 // owner check. Years are local calendar years, just as in buildWrapped.
 export async function buildRetrospective({rows, userId, year, partial = false, register, metadata,
   deadline = Date.now()+6500}) {
-  const mine = rows.filter(r => String(r.user_id) === String(userId) && namedMedia(r));
+  const events = [], mine = [];
+  for (const row of rows) {
+    if (String(row.user_id) !== String(userId)) continue;
+    if (namedMedia(row)) mine.push(row);
+    else if (!partial && ['movie','episode'].includes(row.media_type) && secs(row) > 0 && when(row).getFullYear() === year)
+      events.push({at:when(row)/1000});
+  }
   const library = mediaLibrary(mine, register, [], true);
   const current = new Map(), exclude = exclusions(library), prior = exclusions(library);
-  const runFor = seriesRuns(library), films = [];
+  const runFor = seriesRuns(library);
   const from = new Date(year,0,1)/1000, until = new Date(year+1,0,1)/1000;
   for (const row of mine) {
     const item = namedMedia(row), date = when(row), watched = date.getFullYear();
@@ -180,7 +260,7 @@ export async function buildRetrospective({rows, userId, year, partial = false, r
     // Watch time excludes pauses. Use a recorded stop for completion dates,
     // leaving time watched and the recap's start-year attribution untouched.
     const at = date.getTime()/1000;
-    const end = tv && Number.isSafeInteger(row.stopped) && row.stopped > at && row.stopped <= Date.now()/1000
+    const end = Number.isSafeInteger(row.stopped) && row.stopped > at && row.stopped <= Date.now()/1000
       ? row.stopped : at + secs(row);
     // Even an unfinished earlier play disqualifies a first encounter.
     // An undated play cannot safely be assumed to have happened later.
@@ -190,6 +270,7 @@ export async function buildRetrospective({rows, userId, year, partial = false, r
     let run, crossing = false;
     if (!partial && tv && (!watched || at < until)) {
       run = runFor(item);
+      if (at > 0 && at < from && (!run.lastPlay || date > run.lastPlay)) run.lastPlay = date;
       if ((!watched || at <= 0) && numbers?.season !== 0) run.uncertain = true;
       if (production && run.year && production !== run.year) run.uncertain = true;
       if (numbers?.season > 0 && numbers.episode > 0 && at > 0) {
@@ -216,7 +297,7 @@ export async function buildRetrospective({rows, userId, year, partial = false, r
     t.seconds += secs(row);
     t.months.set(date.getMonth(), (t.months.get(date.getMonth()) || 0) + secs(row));
     genres(t, tv ? row.grandparent_genres ?? row.genres : row.genres);
-    if (!tv && secs(row) >= 600) films.push({t, date, seconds:secs(row)});
+    if (!partial) events.push({t,date,at,end,seconds:secs(row),percent});
     if (tv && numbers?.season !== 0) {
       t.first = Math.min(t.first, at);
       if (numbers?.episode > 0 && percent >= 90) finish(t.finished, numbers, end);
@@ -283,7 +364,7 @@ export async function buildRetrospective({rows, userId, year, partial = false, r
     return {...card(t), start, end, days:dayNum(end)-dayNum(start)+1, episodes, seasons, elapsedSeconds};
   }
   const lateBloomer = late ? {...card(late), day:dayKey(new Date(late.firstSeen*1000))} : null;
-  const movieNight = partial ? null : movieProfile(films, card);
+  const movieNight = movieProfile(events.filter(e => e.t?.kind === 'movies' && e.seconds >= 600),card);
 
   const evolution = Array.from({length:12}, (_, i) => {
     const month = {month:i+1, seconds:0, genre:null, movie:null, show:null};
@@ -305,5 +386,6 @@ export async function buildRetrospective({rows, userId, year, partial = false, r
     return month;
   });
   return {timeMachine, gotAway, discovery:runCard(fastest), longGoodbye:runCard(longest), lateBloomer, movieNight, evolution,
+    ...playPairs(events,card), titleGenres:genreCues(titles),
     partial:partial || titles.some(t => !t.year || !t.genres.size || (t.candidate && !t.series?.status))};
 }

@@ -46,6 +46,21 @@ function collectGuids(image, values, fromEpisode = false) {
   }
 }
 
+// Current and legacy library agents can describe the same work with
+// different GUID formats. Keep these lookup keys on the server.
+export function providerIds(values) {
+  const ids = [];
+  for (const raw of [values].flat(2)) {
+    const ref = raw?.id ?? raw;
+    if (typeof ref !== 'string') continue;
+    const id = ref.trim().split('?')[0].toLowerCase().replace(/^com\.plexapp\.agents\./,'')
+      .replace(/^themoviedb:/,'tmdb:').replace(/^thetvdb:/,'tvdb:')
+      .replace(/\/\/(?:movie|show|tv|series)\//,'//');
+    if (/^(?:tmdb|imdb|tvdb):\/\/(?:tt)?\d+$/.test(id)) ids.push(id);
+  }
+  return ids;
+}
+
 function episodeNumbers(row) {
   const season = row.parent_media_index, episode = row.media_index;
   if (!/^\d+$/.test(season) || !/^\d+$/.test(episode) ||
@@ -521,7 +536,47 @@ function highlights(sorted, poster, favourites) {
   };
 }
 
-export function buildWrapped(allRows, userId, year, users = [], register, twinAllowed = () => true) {
+// Compare completed films within the same year and server selection. Look
+// up only this viewer's candidates and never expose another profile or play.
+function hiddenGem(rows, movies, poster) {
+  const films = new Map(), index = new Map(), audience = new Set();
+  const aliases = (r,item) => [item.identity, 'name/'+item.title.normalize('NFKC').trim().toLowerCase(),
+    ...providerIds([r.guid,r.guids])];
+  for (const r of movies) {
+    const item = namedMedia(r);
+    if (!item || !(progress(r) >= 90)) continue;
+    const film = films.get(item.identity) || {item, seconds:0, viewers:new Set(), unknown:new Set()};
+    film.seconds += secs(r);
+    films.set(item.identity,film);
+    for (const alias of aliases(r,item)) {
+      if (!index.has(alias)) index.set(alias,new Set());
+      index.get(alias).add(film);
+    }
+  }
+  if (!films.size) return;
+  for (const r of rows) {
+    if (r.media_type !== 'movie' || !(typeof r.user_id === 'string' || Number.isSafeInteger(r.user_id))) continue;
+    const item = namedMedia(r), id = String(r.user_id), percent = progress(r);
+    if (!item || !id.trim() || percent < 90) continue;
+    if (percent >= 90) audience.add(id);
+    for (const alias of aliases(r,item)) {
+      for (const film of index.get(alias) || []) {
+        if (item.year && film.item.year && Number(item.year) !== Number(film.item.year)) continue;
+        (percent >= 90 ? film.viewers : film.unknown).add(id);
+      }
+    }
+  }
+  // Don't call anything rare in a small household, or when an unknown
+  // completion could change this film's audience.
+  if (audience.size < 10) return;
+  const [best] = [...films.values()].filter(f => f.viewers.size && f.viewers.size * 10 <= audience.size &&
+    [...f.unknown].every(id => f.viewers.has(id)))
+    .sort((a,b) => a.viewers.size - b.viewers.size || b.seconds - a.seconds || a.item.title.localeCompare(b.item.title));
+  if (best) return {title:best.item.title, type:'movie', year:Number(best.item.year)||null, seconds:best.seconds,
+    ...poster(best.item), viewers:best.viewers.size, audience:audience.size};
+}
+
+export function buildWrapped(allRows, userId, year, users = [], register, twinAllowed = () => true, {partial = false} = {}) {
   const rows = inYear(allRows, year);
   const mine = rows.filter(r => String(r.user_id) === String(userId));
 
@@ -563,6 +618,9 @@ export function buildWrapped(allRows, userId, year, users = [], register, twinAl
   const label = r => r && { title: r.full_title || r.title, at: r.started || r.date, ...poster(media(r)) };
   // Rank only the selected day's plays, combining episodes under their series.
   const bingeTop = top(bingeRows, namedMedia, 3);
+  const insights = highlights(sorted, poster, favourites);
+  const gem = !partial && perUser.size >= 10 && hiddenGem(rows, movies, poster);
+  if (gem) insights.hiddenGem = gem;
 
   return {
     year,
@@ -581,7 +639,7 @@ export function buildWrapped(allRows, userId, year, users = [], register, twinAl
       titles: bingeTop.map(item => ({ title: item.title, seconds: item.seconds, ...poster(item) })),
     },
     platforms: top(mine, r => ({ key: r.platform, title: r.platform }), 3),
-    highlights: highlights(sorted, poster, favourites),
+    highlights: insights,
     abandoned: movies.filter(r => progress(r) < 50).length,
     transcodes: mine.filter(isTranscode).length,
     twin: twinAllowed(String(userId)) ? tasteTwin(rows.filter(r=>twinAllowed(String(r.user_id))), userId,
