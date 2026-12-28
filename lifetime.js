@@ -23,13 +23,11 @@ function playback(row, source, id) {
     'parent_media_index', 'media_index', 'percent_complete', 'started', 'date']) {
     if (typeof row[key] === 'string' || Number.isFinite(row[key])) item[key] = row[key];
   }
-  // Tautulli can return Unix seconds as strings. Only keep numeric episode
-  // stops in the personal history cache, never raw provider fields.
-  if (row.media_type === 'episode') {
-    const stop = typeof row.stopped === 'string' && /^\d+$/.test(row.stopped) ? Number(row.stopped) : row.stopped;
-    if (Number.isSafeInteger(stop) && stop > Number(item.started || item.date) && stop <= Date.now()/1000)
-      item.stopped = stop;
-  }
+  // An overnight completion can fall in the next year. Keep validated Unix
+  // seconds in personal history only, never raw provider fields.
+  const stop = typeof row.stopped === 'string' && /^\d+$/.test(row.stopped) ? Number(row.stopped) : row.stopped;
+  if (Number.isSafeInteger(stop) && stop > Number(item.started || item.date) && stop <= Date.now()/1000)
+    item.stopped = stop;
   for (const key of ['genres', 'grandparent_genres']) {
     if (!Array.isArray(row[key])) continue;
     const names = row[key].map(v => v?.name ?? v?.tag ?? v)

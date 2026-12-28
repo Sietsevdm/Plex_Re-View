@@ -1,15 +1,15 @@
 import { createTmdb } from './tmdb.js';
+import { createArtworkCache, imageLimit, imageType, tmdbImage } from './artwork-cache.js';
 
 const libraryImage = /^\/library\/metadata\/(\d+)\/(thumb|art)(?:\/\d+)?$/;
-const tmdbImage = /^https:\/\/image\.tmdb\.org\/t\/p\/(w185|w500|original)\/[\w-]+\.(?:jpe?g|webp|png)$/i;
-const limit = 16 * 1024 * 1024;
 
 // A proxy miss can be an HTTP 200 containing JSON, HTML, or no bytes at all.
 // Check the actual format, since cached Plex JPEGs can be labelled image/png.
 async function image(url, { headers = {}, allowSvg = false, timeout = 4500 } = {}) {
   try {
     const r = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(timeout) });
-    if (!r.ok || !r.body || Number(r.headers.get('content-length')) > limit) {
+    const declared = r.headers.get('content-length');
+    if (r.status !== 200 || !r.body || Number(declared) > imageLimit) {
       await r.body?.cancel();
       return null;
     }
@@ -17,16 +17,14 @@ async function image(url, { headers = {}, allowSvg = false, timeout = 4500 } = {
     let length = 0;
     for await (const chunk of r.body) {
       length += chunk.length;
-      if (length > limit) return null;
+      if (length > imageLimit) return null;
       chunks.push(chunk);
     }
-    const data = Buffer.concat(chunks);
-    let type;
-    if (data.length > 32 && data[0] === 255 && data[1] === 216 && data[2] === 255 && data.includes(Buffer.from([255, 217]), -256)) type = 'image/jpeg';
-    else if (data.length > 32 && data.toString('hex', 0, 8) === '89504e470d0a1a0a' && data.includes('IEND', -32)) type = 'image/png';
-    else if (data.length > 24 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') type = 'image/webp';
+    if (declared != null && !r.headers.get('content-encoding') && Number(declared) !== length) return null;
+    const data = Buffer.concat(chunks, length);
+    let type = imageType(data);
     // The local Tautulli simulator renders SVG posters. Responses are sandboxed by the route.
-    else if (allowSvg && r.headers.get('content-type')?.startsWith('image/svg+xml') && data.toString('utf8', 0, 5) === '<svg ') type = 'image/svg+xml';
+    if (!type && allowSvg && r.headers.get('content-type')?.startsWith('image/svg+xml') && data.toString('utf8', 0, 5) === '<svg ') type = 'image/svg+xml';
     return type ? { data, type } : null;
   } catch {
     return null;
@@ -35,21 +33,29 @@ async function image(url, { headers = {}, allowSvg = false, timeout = 4500 } = {
 
 // Keep the chosen frame when an original is too large, slow or unavailable.
 // Small previews skip the full download. No client-supplied size enters a CDN URL.
-async function fetchTmdbImage(src, preview) {
+async function fetchTmdbImage(src, variant, load) {
   const size = tmdbImage.exec(src)?.[1];
   if (!size) return null;
-  if (size !== 'original') return image(src);
-  if (!preview) {
-    const original = await image(src, { timeout: 10000 });
+  // Keep the original URL for gallery matching. Only the download changes
+  // size, so small tiles can never replace a normal poster in the cache.
+  if (variant === 'tile') {
+    if (size !== 'w500') return null;
+    const tile = await load(src.replace('/w500/', '/w185/'));
+    return tile && { ...tile, size:'w185' };
+  }
+  if (size !== 'original') return load(src);
+  if (variant !== 'preview') {
+    const original = await load(src);
     if (original) return { ...original, size };
   }
-  const scaled = await image(src.replace('/original/', '/w1280/'));
+  const scaled = await load(src.replace('/original/', '/w1280/'));
   return scaled && { ...scaled, size: 'w1280' };
 }
 
-export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, sign }) {
+export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, sign, directory, cacheMB }) {
   const tmdb = createTmdb({ token, apiKey });
   const enabled = !!(token || apiKey);
+  const load = createArtworkCache({directory:enabled && directory, cacheMB, download:image});
   const items = new Map();
   const portraits = new Map();
   const identities = new Map();
@@ -77,10 +83,11 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     return entry && entry.viewer === viewer ? entry.item : null;
   }
 
-  async function plexImage(src) {
+  async function plexImage(src, tile = false) {
     const match = libraryImage.exec(src);
     if (!match) return null;
-    const size = match[2] === 'art' ? { width: 1920, height: 1080 } : { width: 400, height: 600 };
+    const size = match[2] === 'art' ? { width: 1920, height: 1080 } :
+      tile ? { width:185, height:278 } : { width: 400, height: 600 };
     const result = await image(tautulliUrl('pms_image_proxy', { img: src, ...size, img_format: 'jpg' }), { allowSvg: true });
     if (result || !plexUrl || !plexToken) return result;
     const path = '/library/metadata/' + match[1] + '/' + match[2];
@@ -176,7 +183,7 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     return {...info, year:year || info?.year, genres:genres?.length ? genres : info?.genres};
   }
 
-  async function tmdbImageFor(item, kind, preview) {
+  async function tmdbImageFor(item, kind, variant) {
     let choice = await tmdb.select(item, kind);
     if (choice.reason === 'ambiguous-title' || choice.reason === 'no-match') {
       const resolved = await identify(item);
@@ -186,35 +193,35 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
       }
     }
     if (!choice.src) return choice;
-    const result = await fetchTmdbImage(choice.src, preview);
+    const result = await fetchTmdbImage(choice.src, variant, load);
     if (result) return { ...result, source: 'tmdb' };
     const alternative = await tmdb.select(item, kind, choice.src);
-    const retry = await fetchTmdbImage(alternative.src, preview);
+    const retry = await fetchTmdbImage(alternative.src, variant, load);
     if (retry) return { ...retry, source: 'tmdb' };
     return { reason: alternative.reason || 'image-unavailable' };
   }
 
-  async function get(viewer, ref, kind) {
-    if (kind === 'person') {
+  async function get(viewer, ref, variant) {
+    if (variant === 'person') {
       const photo = portraits.get(ref);
       if (!photo || photo.viewer !== viewer) return null;
-      const data = await image(photo.url);
+      const data = await load(photo.url);
       return data && { ...data, source:'tmdb' };
     }
-    const preview = kind === 'preview';
-    if (preview) kind = 'art';
+    const tile = variant === 'tile';
+    const kind = tile ? 'thumb' : variant === 'preview' ? 'art' : variant;
     const entry = items.get(ref);
     if (!entry || entry.viewer !== viewer || !['art', 'thumb', 'logo'].includes(kind)) return null;
     const { item } = entry;
-    const primary = enabled ? await tmdbImageFor(item, kind, preview) : { reason: 'not-configured' };
+    const primary = enabled ? await tmdbImageFor(item, kind, variant) : { reason: 'not-configured' };
     if (primary.source === 'tmdb') return primary;
     // The spotlight renders the title as text when TMDB has no usable logo.
     if (kind === 'logo') return null;
-    let result = await plexImage(item[kind]);
+    let result = await plexImage(item[kind], tile);
     if (!result) {
       const id = await currentKey(item);
       if (id != null && String(id) !== libraryImage.exec(item[kind])?.[1]) {
-        result = await plexImage('/library/metadata/' + id + '/' + kind);
+        result = await plexImage('/library/metadata/' + id + '/' + kind, tile);
       }
     }
     return result && { ...result, source: 'plex', fallback: primary.reason };

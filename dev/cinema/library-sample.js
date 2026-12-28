@@ -3,6 +3,7 @@
 window.ReViewLibrarySample = (demo,viewer) => {
   const years=demo.me.years.map(year=>demo.years[year].stories[viewer]).filter(d=>d?.plays);
   const works=d=>[...d.shows.top,...d.movies.top,...(d.binge?.titles||[]),
+    ...(d.retrospective?.pilotGraveyard||[]),...(d.retrospective?.yearInPosters||[]),
     d.retrospective?.discovery,d.retrospective?.gotAway,...(d.retrospective?.evolution||[]).flatMap(r=>[r.movie,r.show])].filter(Boolean);
   function archive(){
     return {years:years.map(d=>({year:d.year,seconds:d.totalSeconds,plays:d.plays,

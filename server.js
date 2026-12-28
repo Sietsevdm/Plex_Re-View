@@ -1,13 +1,17 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { gzipSync, gzip } from 'node:zlib';
+import { promisify } from 'node:util';
+import { historyCache } from './history-cache.js';
+import { buildOtherSide, buildSpotlight } from './spotlight.js';
 import { buildWrapped, buildLeaderboard, buildOnThisDay, buildArchive, bandwidthByYear, emptySplit } from './stats.js';
 import { createSilo } from './silo.js';
 import { createSiloLogin } from './silo-login.js';
 import { combine, defaultSettings, profileStore, settingsStore } from './sources.js';
 import { createArtwork } from './artwork.js';
 import { createWatchpath } from './watchpath.js';
-import { createWatchpathStore } from './watchpath-store.js';
+import { createWatchpathStore, preloadWatchpath } from './watchpath-store.js';
 import { lifetimeHistory, titleHistory } from './lifetime.js';
 import { buildRetrospective } from './retrospective.js';
 import { recommend } from './recommendations.js';
@@ -50,6 +54,10 @@ const libraries = librarySessions({
 const files = new Map([
   ['/', 'text/html; charset=utf-8'],
   ['/cinema.css', 'text/css; charset=utf-8'],
+  ['/reel.css', 'text/css; charset=utf-8'],
+  ['/reel.js', 'text/javascript; charset=utf-8'],
+  ['/finale.js', 'text/javascript; charset=utf-8'],
+  ['/assets/pilot-graveyard.jpg', 'image/jpeg'],
   ['/profiles.css', 'text/css; charset=utf-8'],
   ['/traffic.css', 'text/css; charset=utf-8'],
   ['/collection.css', 'text/css; charset=utf-8'],
@@ -127,7 +135,9 @@ const files = new Map([
   const name = path === '/' ? '/index.html' : path;
   const data = readFileSync(new URL('./public' + name, import.meta.url));
   const cache = /\.(woff2|svg|png|jpg)$/.test(path) ? 'public, max-age=86400' : 'no-cache';
-  return [path, { data, type, cache }];
+  const etag='W/"'+crypto.createHash('sha256').update(data).digest('base64url')+'"';
+  const compressed=data.length>1024 && type.startsWith('text/') ? gzipSync(data) : null;
+  return [path, { data, type, cache, etag, compressed }];
 }));
 
 const httpErr = (status, message) => Object.assign(new Error(message), { status });
@@ -190,7 +200,10 @@ function ownPair(viewer, pairs) {
 const linkVersions = new Map();
 let pairingRevision = 0;
 async function identity(req) {
-  const viewer = auth(req), pairs = links?.read(), pair = ownPair(viewer, pairs);
+  return identify(auth(req));
+}
+async function identify(viewer) {
+  const pairs = links?.read(), pair = ownPair(viewer, pairs);
   const revision = linkVersions.get(viewer.id);
   // Keep the link available for self-unlink even if the Plex account was removed.
   const self = viewer.provider === 'silo' && pair && await findUser(pair[0]) ? pair[0] : viewer.id;
@@ -203,6 +216,7 @@ const tautulliUrl = (cmd, params = {}) =>
   `${TAUTULLI_URL.replace(/\/+$/, '')}/api/v2?${new URLSearchParams({ apikey: TAUTULLI_API_KEY, cmd, ...params })}`;
 
 const artwork = createArtwork({
+  directory:dataDirectory, cacheMB:process.env.TMDB_CACHE_MB,
   token: process.env.TMDB_READ_TOKEN?.trim(), apiKey: process.env.TMDB_API_KEY?.trim(),
   plexUrl: PLEX_URL, plexToken: PLEX_TOKEN, tautulliUrl, sign,
 });
@@ -253,8 +267,9 @@ function parseYear(url) {
 }
 
 // shortcut: loads the whole server's year into memory in one call; fine for home servers, page it if you have 100k+ plays/year.
-const history = year => cached('h' + year, 10 * 60e3, async () =>
-  (await tautulli('get_history', { after: `${year - 1}-12-31`, before: `${year + 1}-01-01`, length: 1e6, grouping: 1 })).data);
+const annual = historyCache();
+const history = year => annual.get('plex',year,async () =>
+  (await tautulli('get_history', { after: `${year - 1}-12-31`, before: `${year + 1}-01-01`, length: 1e6, grouping: 1 },AbortSignal.timeout(60000))).data);
 
 // Data streamed comes from Plex's own bandwidth statistics (needs Plex Pass + the owner's token); Tautulli doesn't record it.
 // timespan=1 = monthly buckets, no date filter = everything Plex still has.
@@ -418,7 +433,7 @@ function scopeOf(url) {
 }
 
 const siloPeople = () => cached('silo:people', 5 * 60e3, silo.users);
-const siloHistory = year => cached('silo:history:' + year, 10 * 60e3, () => silo.history(year));
+const siloHistory = year => annual.get('silo',year,() => silo.history(year));
 const siloTraffic = year => cached('silo:traffic:' + year, 10 * 60e3, () => silo.bandwidth(year));
 function yearRows(rows, year) {
   const from = yearStart(year), to = yearStart(year + 1);
@@ -773,11 +788,12 @@ function progressIds({ viewer, self, pair }) {
   const ids = [plexId, siloId].filter(Boolean);
   return { plexId, siloId, ids };
 }
-async function progressFor(req, owner, refresh, health = false) {
+async function progressFor(req, owner, refresh, health = false, cookie = getCookie(req,'rv',true)) {
   const { viewer, revision } = owner;
   const { plexId, siloId, ids } = progressIds(owner);
   if (plexId && !await findUser(plexId)) throw httpErr(401, 'Please sign in again.');
-  const cookie = getCookie(req, 'rv', true);
+  if (revision !== linkVersions.get(viewer.id) || sessions.viewer(cookie)?.id !== viewer.id)
+    throw httpErr(409, 'Your account link changed. Refresh your recap.');
   // A health reset clears all years. Refreshing a single guide replaces
   // that year on success, so a temporary outage cannot erase its last good copy.
   if (health && refresh) guideSnapshots.delete(sessions.key(cookie));
@@ -786,7 +802,7 @@ async function progressFor(req, owner, refresh, health = false) {
     catalogRequest, catalogRequest.then(data => libraries.read(cookie, ids, data, refresh)),
     lifetimeHistory({tautulli, silo, plexId, siloId, cached, details:true, refresh}),
   ]);
-  if (!access.current() || revision !== linkVersions.get(viewer.id) || auth(req).id !== viewer.id)
+  if (!access.current() || revision !== linkVersions.get(viewer.id) || sessions.viewer(cookie)?.id !== viewer.id)
     throw httpErr(409, 'Your account link changed. Refresh your recap.');
   const sources = {};
   for (const id of ids) {
@@ -802,6 +818,15 @@ async function progressFor(req, owner, refresh, health = false) {
   }
   const refreshAt = Math.min(access.refreshAt, ...Object.values(history.sources).map(h=>(h.historyAt ?? 0) + 5 * 60000));
   return { catalog, ids, history, libraries:access.libraries, sources, refreshAt };
+}
+
+function finishGuide(cookie,owner,year,{catalog,ids,history,libraries:library,sources,refreshAt}) {
+  const guide=watchpath.summary(catalog,history.rows,ids,year,artwork.register(owner.artworkOwner),library,history.partial);
+  const complete=library.filter(l=>!l.partial);
+  const result={ ...(guide || {url:watchpath.url,year,unfinished:[],suggestions:[],completed:[]}), sources,
+    provider:owner.viewer.provider, checkedAt:complete.length ? Math.min(...complete.map(l=>l.checkedAt)) : undefined };
+  guideSnapshots.save(cookie,owner,result,refreshAt);
+  return result;
 }
 
 // Accept only opaque references already issued by this server and recheck
@@ -927,14 +952,23 @@ const routes = {
     const cutoff = new Date(year - 1, now.getMonth(), lastDay + 1) / 1000;
     const until = samePeriod ? new Date(year - 1, now.getMonth(), lastDay).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
     const lastRows = !prior || prior.warning || view.warning ? [] :
-      prior.rows.filter(r => !samePeriod || (r.started || r.date) < cutoff);
+      prior.rows.filter(r => String(r.user_id)===String(target) && (!samePeriod || (r.started || r.date) < cutoff));
     const last = buildWrapped(lastRows, target, year - 1);
     const twins = twinView(view.users, sharedSettings(pairs, snapshot));
     const recap = buildWrapped(view.rows, target, year, twins.users, artwork.register(artworkOwner), twins.allowed,
       {partial:!!view.warning});
     if (recap.twin) recap.twin.name = sharedName(recap.twin.name);
+    if (!comparing && recap.highlights && !view.warning) {
+      recap.highlights.otherSide = await buildOtherSide(view.rows,target,year,artwork.register(artworkOwner));
+      checkHistoryOwner(req,owner);
+    }
     const guideToken = watchpath.url && guideProof(req,viewer,pair,self,year);
     return {
+      updated: {
+        plex: scope!=='silo' && !self.startsWith('silo:') ? annual.updated('plex',year) : undefined,
+        silo: scope!=='plex' && (viewer.provider==='silo'||pair) ? annual.updated('silo',year) : undefined,
+        watchpath: watchpath.health().checkedAt,
+      },
       ...(silo && { split: emptySplit(), profiles }),
       ...recap,
       playback:playback.read(pair || [viewer.id], year, scope),
@@ -977,10 +1011,13 @@ const routes = {
     const owner = await identity(req);
     const scope = historyScope(url, true), year = parseYear(url);
     const { rows, partial } = await viewerHistory(req, owner, scope);
+    let enrichedGenres;
     const result = await buildRetrospective({ rows, userId:owner.self, year, partial,
+      onGenres:cues=>{enrichedGenres=cues},
       register:artwork.register(owner.artworkOwner), metadata:artwork.metadata });
     checkHistoryOwner(req, owner);
-    return result;
+    return { ...result,...buildSpotlight({rows,userId:owner.self,year,partial,
+      register:artwork.register(owner.artworkOwner),titleGenres:enrichedGenres||result.titleGenres}) };
   },
 
   'POST /api/health': async (req, res, url) => {
@@ -1005,18 +1042,13 @@ const routes = {
   'POST /api/watchpath': async (req, res, url) => {
     if (!watchpath.url) throw httpErr(404, 'Watchpath is disabled.');
     const owner = await identity(req);
-    const { viewer, pair, artworkOwner } = owner;
+    const { viewer, pair } = owner;
     const {year,guideToken,refresh = false} = await accountAction(req, url, ['year','guideToken','refresh']);
     if (typeof refresh !== 'boolean') throw httpErr(400, 'Invalid refresh option.');
     if (!Number.isInteger(year) || guideToken !== guideProof(req,viewer,pair,owner.self,year))
       throw httpErr(409, 'Your recap changed. Please refresh.');
-    const { catalog, ids, history, libraries:library, sources, refreshAt } = await progressFor(req, owner, refresh);
-    const guide = watchpath.summary(catalog, history.rows, ids, year, artwork.register(artworkOwner), library, history.partial);
-    const complete = library.filter(l => !l.partial);
-    const result = { ...(guide || { url:watchpath.url, year, unfinished:[], suggestions:[] }), sources,
-      provider:viewer.provider, checkedAt:complete.length ? Math.min(...complete.map(l => l.checkedAt)) : undefined };
-    guideSnapshots.save(getCookie(req,'rv',true),owner,result,refreshAt);
-    return result;
+    const progress = await progressFor(req,owner,refresh);
+    return finishGuide(getCookie(req,'rv',true),owner,year,progress);
   },
 
   'GET /api/leaderboard': async (req, res, url) => {
@@ -1062,6 +1094,7 @@ const routes = {
   'POST /api/admin/refresh': async req => {
     await requireAdmin(req);
     cache.clear();
+    annual.clear();
     guideSnapshots.clear();
     artwork.clear();
     artworkWarnings.clear();
@@ -1101,7 +1134,7 @@ const routes = {
   'GET /api/img': async (req, res, url) => {
     const { artworkOwner } = await identity(req);
     const { ref, kind, src } = Object.fromEntries(url.searchParams);
-    if (!ref && (kind === 'logo' || kind === 'person' || !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src))) throw httpErr(400, 'Bad image');
+    if (!ref && (kind === 'tile' || kind === 'logo' || kind === 'person' || !/^\/library\/metadata\/\d+\/(?:thumb|art)(?:\/\d+)?$/.test(src))) throw httpErr(400, 'Bad image');
     const result = ref ? await artwork.get(artworkOwner, ref, kind) : await artwork.plexImage(src);
     if (!result) throw httpErr(404, 'No image');
     const fallback = artwork.enabled && result.fallback;
@@ -1122,9 +1155,15 @@ const routes = {
   },
 };
 
-const send = (res, status, body) => {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
-  res.end(JSON.stringify(body));
+const zip = promisify(gzip);
+const gzipOK = req => /(?:^|,)\s*gzip\s*(?:;\s*q=(?:1(?:\.0+)?|0?\.\d*[1-9]\d*))?\s*(?:,|$)/i.test(req?.headers?.['accept-encoding']||'');
+const send = async (res, status, body) => {
+  const json=JSON.stringify(body);
+  const compress=json.length>=4096 && gzipOK(res.req);
+  const data=compress ? await zip(json,{level:4}) : json;
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store',
+    ...(compress && {'Content-Encoding':'gzip'}) });
+  res.end(data);
 };
 
 http.createServer(async (req, res) => {
@@ -1132,17 +1171,29 @@ http.createServer(async (req, res) => {
   try {
     const file = req.method === 'GET' && files.get(url.pathname);
     if (file) {
-      res.writeHead(200, { 'Content-Type': file.type, 'Cache-Control': file.cache, 'X-Content-Type-Options': 'nosniff' });
-      return res.end(file.data);
+      const compressed=file.compressed && gzipOK(req);
+      const headers={ 'Content-Type': file.type, 'Cache-Control': file.cache, 'X-Content-Type-Options': 'nosniff',
+        ETag:file.etag,Vary:'Accept-Encoding',...(compressed && {'Content-Encoding':'gzip'}) };
+      if(req.headers['if-none-match']===file.etag) {
+        res.writeHead(304,headers);
+        return res.end();
+      }
+      res.writeHead(200,headers);
+      return res.end(compressed ? file.compressed : file.data);
     }
     const route = routes[`${req.method} ${url.pathname}`];
     if (!route) throw httpErr(404, 'Not found');
     const out = await route(req, res, url);
-    if (out !== undefined) send(res, 200, out);
+    if (out !== undefined) await send(res, 200, out);
   } catch (e) {
     if (!e.status) console.error(e);
     const signIn = url.pathname === '/api/me' && e.status === 401;
     if (!res.headersSent) send(res, e.status || 500, { error: e.status ? e.message : 'Something broke. Check the server logs.',
       ...(signIn && { siloLoginEnabled: !!siloLogin }) });
   }
-}).listen(PORT, process.env.LISTEN_HOST, () => console.log(`Re-View listening on :${PORT}`));
+}).listen(PORT, process.env.LISTEN_HOST, () => {
+  console.log(`Re-View listening on :${PORT}`);
+  setInterval(()=>void annual.tick(new Date().getFullYear()),60000).unref();
+  if(watchpath.url) preloadWatchpath({watchpath,sessions,guideSnapshots,libraries,identify,
+    progress:(handle,owner)=>progressFor(null,owner,false,false,handle),finish:finishGuide});
+});

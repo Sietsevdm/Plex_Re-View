@@ -5,7 +5,11 @@ window.ReViewTour=({start,root,defaults,scenes,startQuiz,getQuiz,show})=>{
   const cues=['The late bloomer',chapters[1],chapters[0]];
   const night='Your perfect movie night',quiz='Quiz',awards='Achievements',persona='Your viewing personality';
   const weather='Living backdrops',machine='Projector';
-  const stops=encore?[home,quiz,...chapters,prices,spoilers,resume,lighting]:
+  const reel=start==='reel'||start==='finale',intro='Opening sequence',updates='History updates';
+  const wall='Poster wall',finale='Your year in posters',roll='Closing credits';
+  const stops=reel?[finale,wall,roll,intro,'The pilot graveyard','The obsession','The plot twist',
+    'The franchise collector','The other side','Your breakdown','Daily rhythm','Longest streak',updates,home]:
+    encore?[home,quiz,...chapters,prices,spoilers,resume,lighting]:
     [night,'The rabbit hole','The late bloomer','The long goodbye',quiz,persona,awards,weather,machine];
   const profiles=[
     ['binge','The Binge Machine','You like settling in for a long watch.','68% of your time came on days with at least three hours of viewing.'],
@@ -41,6 +45,20 @@ window.ReViewTour=({start,root,defaults,scenes,startQuiz,getQuiz,show})=>{
     variant.hidden=!variations[name];
     options(variant,variations[name]||[]);
     variant.selectedIndex=index;
+    if(reel&&!restore){
+      if(name===roll) return show({panel:'credits',reel:0,autoplay:true});
+      if(name===finale||name===wall){
+        const scene=scenes(original).findIndex(s=>s.label===finale);
+        return show({panel:'story',scene,explorePosters:name===wall,autoplay:name===finale});
+      }
+      if(name===intro) return show({panel:'story',opening:true});
+      if(name===home) return show({});
+      if(name===updates){
+        show({});
+        root.querySelector('.reel-updates')?.scrollIntoView({block:'center'});
+        return;
+      }
+    }
     if(encore&&!restore){
       if(name===home) return show({});
       if(name===prices) return show({page:'admin'});
@@ -105,7 +123,9 @@ window.ReViewTour=({start,root,defaults,scenes,startQuiz,getQuiz,show})=>{
   new MutationObserver(()=>{
     const title=root.querySelector('.segments .active')?.getAttribute('aria-label');
     if(feature.value===lighting&&title===cues[variant.selectedIndex]) return;
-    const active=encore?
+    const active=reel?root.querySelector('.opening-screen')?intro:
+      root.querySelector('.credit-roll')?roll:root.querySelector('.finale-screen.exploring')?wall:
+      root.querySelector('.hero')?(feature.value===updates?updates:home):title:encore?
       root.querySelector('.quiz-scene')?quiz:root.querySelector('.box-prices')?prices:
       root.querySelector('.hero')?(feature.value===resume&&root.querySelector('.resume-line')?resume:
         root.querySelector('.premiere-lock')?spoilers:home):title:

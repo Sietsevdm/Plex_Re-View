@@ -12,7 +12,7 @@ let boot = 0;
 
 // Each import starts a fresh HTTP handler with the same data volume and
 // configuration. Only the fictional providers and browser cookies live on.
-async function setup(t, { watchpath = true, protectedProfile = false } = {}) {
+async function setup(t, { watchpath = true, protectedProfile = false, history = [] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 're-view-restart-'));
   const original = process.env;
   t.after(() => { process.env = original; rmSync(dir, {recursive:true, force:true}); });
@@ -22,7 +22,7 @@ async function setup(t, { watchpath = true, protectedProfile = false } = {}) {
     PLEX_URL:'https://plex.test', SILO_URL:'https://silo.test', SILO_API_KEY:'fake-monitor',
     SILO_LOGIN:'true', ...(watchpath && { WATCHPATH_URL:'https://guide.test' }),
   };
-  let handler, now = Date.now(), generation = 0, verifications = 0;
+  let handler, start, now = Date.now(), generation = 0, verifications = 0;
   const access = new Set(), refresh = new Set(), rotations = [];
   function issue() {
     const n = ++generation;
@@ -33,14 +33,15 @@ async function setup(t, { watchpath = true, protectedProfile = false } = {}) {
   }
   const denied = () => new Response(null, {status:401});
   t.mock.method(Date, 'now', () => now);
-  t.mock.method(http, 'createServer', fn => {handler = fn; return {listen(){}};});
+  t.mock.method(http, 'createServer', fn => {handler = fn; return {listen(port,host,ready){start=ready;}};});
   t.mock.method(globalThis, 'fetch', async (input, options = {}) => {
     const {hostname, pathname, searchParams} = new URL(input);
     const headers = new Headers(options.headers);
     if (hostname === 'history.test') {
+      const rows = searchParams.get('user_id')==='7' ? history : [];
       const data = {
         get_users:[{user_id:7, username:'Plex owner', is_admin:1}],
-        get_server_friendly_name:'Cinema', get_history:{data:[], recordsFiltered:0},
+        get_server_friendly_name:'Cinema', get_history:{data:rows, recordsFiltered:rows.length},
       }[searchParams.get('cmd')];
       return Response.json({response:{result:'success',data}});
     }
@@ -141,9 +142,35 @@ async function setup(t, { watchpath = true, protectedProfile = false } = {}) {
     return request;
   }
   await restart();
-  return {restart,browser,rotations,advance:ms=>{ now += ms; },expireAccess:()=>access.clear(),
+  return {restart,start:()=>start(),browser,rotations,advance:ms=>{ now += ms; },expireAccess:()=>access.clear(),
     get pinChecks() { return verifications; }};
 }
+
+test('startup warms the current collection trophy for the verified browser before its first recap',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']});
+  t.mock.method(console,'log',()=>{});
+  const year=new Date().getFullYear(), jan=new Date(year,0,1).getTime()/1000;
+  const history=['Film','Sequel'].map((title,i)=>({
+    title,user_id:7,media_type:'movie',started:jan+i*3600,play_duration:3600,percent_complete:95,
+  }));
+  const f=await setup(t,{history,protectedProfile:true}), owner=f.browser(), other=f.browser();
+  await owner.silo((await owner.plex()).linkToken);
+  await other.plex();
+  f.expireAccess();
+  f.advance(3*hour);
+  await f.restart();
+  f.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  t.mock.timers.tick(5000);
+  await new Promise(resolve=>setImmediate(resolve));
+  const url='/api/wrapped?year='+year;
+  const {watchpath}=await owner(url);
+  assert.deepEqual(watchpath.sources,{plex:'library',silo:'library'});
+  assert.deepEqual(watchpath.completed.map(p=>[p.id,p.day]),[['guide',year+'-01-01']]);
+  assert.equal(f.rotations.length,1);
+  assert.equal(f.pinChecks,1);
+  assert.equal((await other(url)).watchpath.loading,true);
+});
 
 async function check(client, plex, silo) {
   const result = await client.health();

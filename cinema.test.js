@@ -5,7 +5,7 @@ import {setImmediate} from 'node:timers/promises';
 import {runInNewContext} from 'node:vm';
 import {buildWrapped} from './stats.js';
 
-const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','eras','quiz','warmup','rabbit','encore','playback','library','cinema']
+const script = ['profiles','traffic','settings','collection','watchpath','card','compare','credits','countries','studio','eras','quiz','warmup','rabbit','encore','finale','reel','playback','library','cinema']
   .map(name => readFileSync(new URL('./public/'+name+'.js', import.meta.url), 'utf8')).join('\n');
 
 // Exercise the real page router and renderer without an account or an external server.
@@ -26,6 +26,7 @@ async function page(hash, response, profile={}, sample, onChart, capture) {
   };
   const location={hash};
   const window = {addEventListener(name,fn){events[name]=fn}, scrollTo() {}};
+  if(capture?.interval) window.setInterval=capture.interval;
   window.parent = window;
   const user = {id:'1', name:'Viewer', server:'Cinema', years:[2026,2025], ...profile};
   runInNewContext(script, {
@@ -1146,6 +1147,94 @@ test('late retrospective chapters preserve the current story and title history u
   assert.match(view.html(),/data-ref="opaque" data-title="Unfinished"/);
   assert.match(view.html(),/87%/);
 });
+test('the poster wall retains monthly picks, bounds the initial grid, and uses private references',async()=>{
+  const d=recap(4);
+  const items=Array.from({length:72},(_,i)=>({title:'Film <'+i+'>',artRef:'mine-'+i,seconds:i?100:5400,type:'movie'}));
+  d.retrospective={yearInPosters:items};
+  d.updated={plex:1660500000000,watchpath:1660500000000};
+  const view=await page('',d);
+  assert.match(view.html(),/Last updated[^]*?Plex <time[^]*?Watchpath catalog <time/);
+  assert.doesNotMatch(view.html(),/mosaic-tile/);
+  await view.click('play');
+  const entries=buttons(view.html(),'goto').filter(b=>b.includes('Your year in posters'));
+  assert.equal(entries.length,1);
+  await view.click('goto',buttonValue(entries[0]));
+  assert.equal(buttons(view.html(),'history').filter(b=>b.includes('mosaic-tile')).length,60);
+  assert.match(view.html(),/mosaic-tile size-3[^>]+data-ref="mine-0"/);
+  assert.match(view.html(),/mosaic-tile size-1/);
+  assert.match(view.html(),/Monthly picks/);
+  assert.match(view.html(),/data-cmd="more-posters"/);
+  assert.doesNotMatch(view.html(),/Film <0>|mine-60|undefined|NaN/);
+});
+
+test('the full recap ends with the poster finale, with access to the wall and a return from credits',async()=>{
+  const d=recap(4);
+  d.retrospective={yearInPosters:[{title:'One',artRef:'mine',seconds:5400,type:'movie'}]};
+  const {click,html}=await page('',d);
+  await click('play');
+  const steps=buttons(html(),'goto');
+  assert.match(steps.at(-1),/Your year in posters/);
+  await click('goto',buttonValue(steps.at(-2)));
+  assert.equal(buttons(html(),'play-finale').length,1);
+  await click('explore-posters');
+  assert.match(html(),/mosaic-tile size-3/);
+  await click('play-finale');
+  assert.match(html(),/poster-finale[^]*?1 title/);
+  assert.doesNotMatch(html(),/mosaic-tile/);
+  assert.match(buttons(html(),'goto').at(-1),/aria-current="step"/);
+  await click('credits');
+  assert.match(html(),/The closing credits/);
+  await click('back');
+  assert.match(html(),/poster-finale/);
+  assert.match(buttons(html(),'pause')[0],/aria-label="Play"/);
+  await click('prev');
+  assert.match(html(),/Play finale/);
+});
+
+test('late Watchpath trophies preserve the current chapter and carry only franchise links',async()=>{
+  const d=recap(4),url='https://guide.test/';
+  d.watchpath={url,loading:true};
+  d.guideToken='proof';
+  let finish;
+  const live={
+    connect:async()=>({name:'Sam',id:'1',server:'My server',years:[2026],healthToken:'viewer-proof'}),
+    load:async()=>d,
+    watchpath:async()=>new Promise(resolve=>{finish=resolve}),
+  };
+  const view=await page('',null,{},null,null,{browser:{live},render(){},lookup(){}});
+  await view.click('play');
+  const go=name=>view.click('goto',buttonValue(buttons(view.html(),'goto').find(b=>b.includes(name))));
+  await go('Server leaderboard');
+  finish({url,year:2026,completed:[{id:'sample',name:'Film & Co',day:'2026-03-01',total:3,poster:{title:'Film',artRef:'p'}}]});
+  await setImmediate();
+  await view.click('chapters');
+  assert.match(buttons(view.html(),'goto').find(b=>b.includes('Server leaderboard')),/aria-current="step"/);
+  await go('The franchise collector');
+  assert.match(view.html(),/href="https:\/\/guide.test\/#watch\/sample" target="_blank" rel="noopener noreferrer"/);
+  assert.match(view.html(),/Film &#38; Co/);
+  assert.doesNotMatch(view.html(),/viewer-proof|undefined|NaN/);
+});
+
+test('service updates replace an idle dashboard but never interrupt a screening',async()=>{
+  let poll,now=1700000000000,loads=0;
+  const live={connect:async()=>({name:'Sam',id:'1',server:'My server',years:[2026],healthToken:'proof'}),
+    load:async(page,year,scope,compare,token)=>{
+      assert.equal(token,'proof');
+      return {...recap(++loads+1),updated:{plex:now}};
+    }};
+  const view=await page('',null,{},null,null,{browser:{live,Date:class extends Date{static now(){return now}}},
+    interval(fn){poll=fn},render(){},lookup(){}});
+  await poll();
+  assert.equal(loads,1);
+  await view.click('play');
+  now+=600001;
+  await poll();
+  assert.equal(loads,1);
+  await view.click('back');
+  await poll();
+  assert.equal(loads,2);
+  assert.ok(view.html().includes(new Date(now).toISOString()));
+});
 const photoSource=html=>scenePhoto(html)?.match(/src="([^"]+)"/)?.[1];
 
 test('Then vs now selects any two years on the same account and keeps the original recap year',async()=>{
@@ -1421,7 +1510,8 @@ test('home and final recap open a private full card, preserving design and optio
   assert.doesNotMatch(titled.text,/TwinSecret|DeviceSecret/);
   await click('back');
   await click('play');
-  await click('goto',buttonValue(buttons(html(),'goto').at(-1)));
+  assert.match(buttons(html(),'goto').at(-1),/Your year in posters/);
+  await click('goto',buttonValue(buttons(html(),'goto').at(-2)));
   const [share]=buttons(html(),'card');
   assert.match(share,/Share card/);
   assert.doesNotMatch(share,/data-value=/);
@@ -1442,7 +1532,10 @@ test('each chapter can be selected in the card editor without leaking names, ava
     assert.ok(html().includes('value="'+index+'" selected>'+name));
     assert.match(html(),/value="poster" selected>Film poster/);
     const card=await exported();
-    assert.ok(card.text.includes('CHAPTER '+String(Number(index)+1).padStart(2,'0')));
+    // The viewer's private summary has no shareable chapter, but it does
+    // occupy a slot in the player immediately before the poster finale.
+    const number=Number(index)+(name==='Your year in posters'?2:1);
+    assert.ok(card.text.includes('CHAPTER '+String(number).padStart(2,'0')));
     assert.ok(card.text.includes(name.toUpperCase()),name);
     assert.doesNotMatch(html()+JSON.stringify(card),privateInfo);
     assert.doesNotMatch(card.text,/undefined|NaN|<span|Hours watched/);
@@ -1497,7 +1590,7 @@ test('story and scroll share the selected chapter and return to the original vie
   assert.match(buttons(html(),'goto')[movie],/aria-current="step"/);
   await click('scroll');
   const chapterButtons=buttons(html(),'card').filter(b=>b.includes('Share chapter'));
-  assert.deepEqual(chapterButtons.map(buttonValue),scenes.slice(0,-1).map(buttonValue));
+  assert.deepEqual(chapterButtons.map(buttonValue),scenes.filter((_,i)=>i!==scenes.length-2).map(buttonValue));
   await click('card',buttonValue(chapterButtons[movie]));
   assert.deepEqual(await exported(),card);
   await click('back');
@@ -1678,6 +1771,38 @@ function studioSample() {
   return {sample,studio};
 }
 
+test('the full player, map, list and cut follow the same story and keep quiz answers under wraps',async()=>{
+  const {sample}=studioSample();
+  const window={};
+  for(const name of ['Eras','Encore','Reel']){
+    const file='./dev/cinema/'+name.toLowerCase()+'-sample.js';
+    runInNewContext(readFileSync(new URL(file,import.meta.url),'utf8'),{window});
+    window['ReView'+name+'Sample'](sample);
+  }
+  const {html,click}=await page('',null,{},sample);
+  await click('browse');
+  const labels=()=>buttons(html(),'goto').map(b=>b.match(/<strong>([^<]+)<\/strong>/)[1]);
+  const map=labels();
+  assert.equal(new Set(map).size,map.length);
+  assert.equal(html().match(/class="chapter-act"/g).length,8);
+  const order=['Total watch time','Your breakdown','Top show','Top movie','2025 vs 2026','Busiest month',
+    'Your viewing evolution','Biggest binge','The Midnight Marathon','The Director’s Chair','The rabbit hole',
+    'The obsession','The franchise collector','Transcode shame','The graveyard','Back from the Grave',
+    'The pilot graveyard','Server leaderboard','The other side','Your viewing fingerprint','Your viewing personality',
+    'Achievements','Sietse · 2026','Your year in posters'];
+  assert.deepEqual(map.filter(s=>order.includes(s)),order);
+  await click('layout','list');
+  assert.deepEqual(labels(),map);
+  await click('chapters');
+  const timeline=()=>buttons(html(),'goto').map(b=>b.match(/aria-label="([^"]+)"/)[1]);
+  assert.deepEqual(timeline(),map);
+  await click('back');
+  await click('cut');
+  const cut=timeline();
+  assert.deepEqual(cut.slice(0,-1),map.filter(s=>cut.slice(0,-1).includes(s)));
+  assert.equal(cut.at(-1),map.at(-2));
+});
+
 test('illustrated chapter highlights keep their personal captions and artwork in both pickers',async()=>{
   const {sample}=studioSample();
   const window={};
@@ -1719,7 +1844,8 @@ test('the 60s cut includes all four studio chapters and preserves the current ch
   assert.ok(chapters.length>steps.length);
   assert.match(chapters.find(b=>b.includes('aria-current="step"')),/Your viewing personality/);
   await click('goto',buttonValue(chapters.at(-1)));
-  assert.match(html(),/Finish/);
+  assert.match(html(),/Roll credits/);
+  assert.match(chapters.at(-1),/Your year in posters/);
   assert.doesNotMatch(html(),/60s cut/);
 });
 

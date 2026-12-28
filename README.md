@@ -42,6 +42,18 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 | **The Director’s Cut** | **On this day** |
 | [![The 60-second cut showing the top movie with 48 seconds remaining](docs/screenshots/directors-cut.jpg)](docs/screenshots/directors-cut.jpg) | [![The top five shows and three films watched on 18 December in previous years](docs/screenshots/on-this-day.jpg)](docs/screenshots/on-this-day.jpg) |
 
+### From the opening montage to the closing credits
+
+| Opening montage | The pilot graveyard |
+|:---:|:---:|
+| [![Dune Part Two in the opening montage](docs/screenshots/opening-montage.jpg)](docs/screenshots/opening-montage.jpg) | [![An abandoned TV showroom beside shows watched only once](docs/screenshots/pilot-graveyard.jpg)](docs/screenshots/pilot-graveyard.jpg) |
+| **The obsession** | **The plot twist** |
+| [![Severance accounts for 83% of viewing over 18 days](docs/screenshots/obsession.jpg)](docs/screenshots/obsession.jpg) | [![A jump from crime stories to Paddington 2](docs/screenshots/plot-twist.jpg)](docs/screenshots/plot-twist.jpg) |
+| **The franchise collector** | **The other side** |
+| [![Three completed franchises on the Watchpath trophy shelf](docs/screenshots/franchise-collector.jpg)](docs/screenshots/franchise-collector.jpg) | [![Personal favourites compared with the rest of the server](docs/screenshots/other-side.jpg)](docs/screenshots/other-side.jpg) |
+| **Explore posters** | **The poster finale** |
+| [![A searchable poster wall with larger tiles for the most watched titles](docs/screenshots/poster-wall.jpg)](docs/screenshots/poster-wall.jpg) | [![Hundreds of movie and series posters form the Re-View logo before the credits](docs/screenshots/poster-finale.jpg)](docs/screenshots/poster-finale.jpg) |
+
 ### First viewing and returning to a recap
 
 | Spoiler-free mode | Resume your recap |
@@ -134,7 +146,7 @@ The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally bef
 
 | Chapter map | Poster quick view |
 |:---:|:---:|
-| [![A map of 41 chapters with a shortcut to roll the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
+| [![The chapter map grouped by theme with a shortcut to the credits](docs/screenshots/chapter-map.jpg)](docs/screenshots/chapter-map.jpg) | [![Shogun viewing hours split between Plex and Silo](docs/screenshots/quick-view.jpg)](docs/screenshots/quick-view.jpg) |
 
 | Biggest binge | Taste twin |
 |:---:|:---:|
@@ -159,6 +171,8 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 | Home | Top show | First and last plays |
 |:---:|:---:|:---:|
 | [![Mobile homepage with Dune Part Two, yearly totals and chapter highlights](docs/screenshots/mobile-home.jpg)](docs/screenshots/mobile-home.jpg) | [![Severance as the viewer’s most watched show](docs/screenshots/mobile-top-show.jpg)](docs/screenshots/mobile-top-show.jpg) | [![Bookends with episode numbers, dates and series posters](docs/screenshots/mobile-bookends.jpg)](docs/screenshots/mobile-bookends.jpg) |
+| **Touch controls** | **The franchise collector** | **The poster finale** |
+| [![Tap the right side or swipe right to advance](docs/screenshots/mobile-touch.jpg)](docs/screenshots/mobile-touch.jpg) | [![A row of completed film collections on a phone](docs/screenshots/mobile-collector.jpg)](docs/screenshots/mobile-collector.jpg) | [![The completed Re-View poster mosaic on a phone](docs/screenshots/mobile-finale.jpg)](docs/screenshots/mobile-finale.jpg) |
 | **Top actresses** | **Countries of origin** | **Longest session** |
 | [![The Director’s Chair with the Actresses tab selected and Zendaya in first place](docs/screenshots/mobile-chair.jpg)](docs/screenshots/mobile-chair.jpg) | [![Mobile world map with a country selector and matching movies and shows](docs/screenshots/mobile-world.jpg)](docs/screenshots/mobile-world.jpg) | [![Three marathon posters with timestamps and the first movie selected](docs/screenshots/mobile-marathon.jpg)](docs/screenshots/mobile-marathon.jpg) |
 | **Monthly favourites** | **Title history** | **Watchpath picks** |
@@ -214,6 +228,8 @@ node dev/cinema/preview.js
 
 Open [the homepage](http://127.0.0.1:41827/) or jump to [Biggest binge, Transcode shame and The graveyard](http://127.0.0.1:41827/#chapter-preview). Switch between the movie and TV backdrops, then scroll down to see the glass navigation darken over the artwork. Change the year or choose another demo viewer to see how the recap changes. The sample history and posters stay outside the Docker image.
 
+[Play the 12-second poster finale](http://127.0.0.1:41827/#finale) or open the [poster wall and chapter tour](http://127.0.0.1:41827/#reel) to search your year, switch to monthly favourites and try the opening montage. Use the preview menu to jump straight to each scene. The sample trophies and update times are fictional.
+
 Open the [cinema preview](http://127.0.0.1:41827/#encore) to try the four new chapters, spoiler-free mode, an unfinished recap, genre lighting and cinema prices. The sample for **The hidden gem** illustrates a larger audience of 24 viewers.
 
 Open the [guided preview](http://127.0.0.1:41827/#premiere) to jump between the new chapters, play three quiz rounds, compare five portraits and five award illustrations, or replay the projector. Under **Living backdrops**, switch between Severance and Dune. The standalone preview uses sample cast, director and country data. The two-server demo skips TMDB lookups.
@@ -225,12 +241,18 @@ On [Data](http://127.0.0.1:41827/#data), select [2025](http://127.0.0.1:41827/#d
 ## ✨ Features
 
 ### Your Re-View
+The full recap opens with a short montage of your most-watched movies and series, followed by your name and the Re-View logo. You can pause or skip the opening. Resume, the quiz, the 60-second cut and reduced-motion playback go straight to their first chapter.
+
+**Last updated** at the bottom of My Re-View shows the most recent successful history fetch for each selected, connected service and the last Watchpath catalog fetch. Re-View refreshes active current-year history in the background about every ten minutes. The dashboard checks for changes when visible and leaves a running recap or open dialog alone. Idle history jobs stop after 30 minutes. Use **Account settings → Connection health** for your personal library checks.
+
 Choose **Play Re-View** for the full recap or **60s cut** for The Director’s Cut. The short version shares one minute across up to ten highlights, then stops at the summary. Use the arrow keys to change chapters and the space bar to pause. Choose **Chapters → Scroll through** to read at your own pace. The player works on phones and desktops and respects your device’s reduced motion setting.
 
-- **Spoiler-free mode** starts on for new viewers. You can change it below the sign-in buttons or in **Account settings**. Leave the switch untouched to use your saved choice. The homepage hides the featured title, stats and highlights until you reach the final summary for that year and server selection. You can also turn it off early.
+- **Touch controls** work during playback and the credits. Tap the right side or swipe from left to right to advance. Tap the left side or swipe from right to left to go back. Tap the centre to show the controls. You can still scroll, select a poster, explore a map and answer quiz questions without changing chapters.
+- **Chapters** groups the year into sections, from the big picture and viewing habits through discoveries, favourite stories and the closing act. The map and list share the same order and skip empty sections.
+- **Spoiler-free mode** starts on for new viewers. You can change it below the sign-in buttons or in **Account settings**. Leave the switch untouched to use your saved choice. The homepage hides the featured title, stats and highlights until you reach the last chapter for that year and server selection. You can also turn it off early.
 - **Resume** returns to the last chapter of the full recap, quiz or 60s cut. Progress follows your account across devices, separately for each year and server selection. If your viewing history changes the questions, **Start over** gives you a fresh quiz.
 - **How well do you know yourself?** Choose **Play with quiz** beside **Play Re-View** to guess your own viewing statistics. Each question pauses playback before the relevant chapter. Pick an answer or skip, then choose **Continue** to resume. After the last answer you can try again. Regular playback and the 60s cut run uninterrupted.
-- **Cinema mode** hides the player controls after three seconds of inactivity during a recap or the closing credits. Move the pointer, tap the screen or use the keyboard to bring them back. Pausing keeps the controls visible.
+- **Cinema mode** hides the player controls after three seconds of inactivity during a recap or the closing credits. Move the pointer, tap the centre or use the keyboard to bring them back. Pausing keeps the controls visible.
 - **Re-View archive** opens from the account menu or the shortcuts below your top five. Each year with recorded plays gets a cover based on the title you watched longest. Select a cover to open that year and compare it with another.
 - **Viewing history** opens from a movie or series poster. If the poster selects a month or a play, use **Viewing history** in the selection details. This list includes all available years across your linked accounts, even when your recap shows a single server. Exact mirrored plays appear once. Select **Show older plays** to continue through the list.
 - **After the credits** uses your top movie and show for the selected year to find similar titles on TMDB. Re-View skips titles in your playback history across all years and both linked servers, even with a server filter selected. With Watchpath configured, it also checks your connected Plex and Silo libraries for watched or started titles, including imports without a recorded play. If a library lacks a watched flag and the title has no recorded plays, it may still appear. Rewatches have their own **Worth another watch** label.
@@ -279,7 +301,16 @@ Chapters reflect the year and server you select. Some appear only when your hist
 
 The extra chapters load in the background. Re-View uses available playback metadata and can check up to 60 titles with TMDB, prioritising possible series completions and your most watched titles. The release-year count and timeline indicate gaps. If playback history is incomplete, Re-View skips the near-finish, first-watch, series completion and movie-night chapters.
 
-- **Your year in posters** shows the movie or series you spent the most time watching each month. Select a poster for its watch time. Months without viewing stay empty.
+- **Your year in posters** is the last chapter of the full recap. Hundreds of poster tiles come together to form the Re-View logo, then the closing credits roll. Pause, replay or select **Explore posters** to browse the year. The animation uses up to 256 distinct images, repeating them to fill the logo. With reduced motion, you can browse the wall and select **View logo** to see the finished mosaic.
+- **Explore posters** includes every identifiable movie and series in the selected year and server history. The largest tiles have the most watch time. Search the entire wall, select a poster to open its viewing history, or switch to **Monthly picks** for the most-watched title each month. The wall loads in groups of 60. The monthly reel stays available while all-year history loads.
+- **The pilot graveyard** lists series whose only recorded play is a first-season pilot watched to at least 90%. It checks all years of the selected history for a return visit.
+- **The obsession** finds a run of 7 to 31 days where one title took at least half your viewing time. It requires three hours across at least three days and favours sustained runs.
+- **The plot twist** spots a change from a familiar genre to a rare one. It compares each new title with what came before it that year, counting series once even when you watched a whole season.
+- **The franchise collector** displays the franchises you finished during the selected year across linked accounts. Choose a trophy to open its [Watchpath guide](#connect-watchpath).
+- **The other side** compares your favourites with server hits you skipped that year. At least five other viewers must have watched something. A server pick needs at least three other viewers. Only totals appear.
+
+Re-View skips the pilot, obsession and genre change chapters when personal history is incomplete. Missing titles can also affect the poster wall. A note appears when only part of the history loaded.
+
 - **The Night Owl** estimates how much viewing fell between midnight and 5 am in the server’s time zone. A play from 11:30 pm to 1 am contributes one hour. Re-View uses the start time and watched duration.
 - **Your comfort show** finds the series with the most repeat viewings of episodes you already finished. You can earn it by watching the same episode twice.
 - **The Rewatch King** ranks up to three movies or individual episodes by how often you finished them.
@@ -418,6 +449,7 @@ To update later, run `git pull && docker compose up -d --build`.
 | `PLEX_TOKEN` | | The server owner's Plex token. Used for server statistics and artwork. Viewer library reads use each viewer’s own Plex authorization. |
 | `TMDB_READ_TOKEN` | | One TMDB API Read Access Token for all viewers. Enables TMDB as the primary artwork source. |
 | `TMDB_API_KEY` | | Alternative TMDB v3 API key. The read token takes priority if both are set. |
+| `TMDB_CACHE_MB` | `512` | Maximum size in MiB for public TMDB images on the persistent data volume. Set to `0` to bypass the disk cache. |
 | `ADMIN_USERS` | | Extra admins: Plex usernames (not emails), comma-separated. The server owner is always admin. |
 | `SILO_URL` | | Silo’s server URL as reachable from the container, including any reverse proxy prefix. |
 | `SILO_API_KEY` | | Silo administrator account API key with `admin:monitor:read`. Required together with `SILO_URL`. |
@@ -480,6 +512,10 @@ To separate your recaps, open the account menu, choose **Manage link → Unlink 
 
 #### How progress works
 
+The Collector uses your verified Re-View accounts. You can earn trophies without logging in to Watchpath. Opening a guide uses Watchpath’s own sign-in. For a dated trophy, Re-View needs a recorded finish of at least 90% for each movie and required episode. It uses the last of those first recorded finishes. An undated import can confirm progress without establishing a trophy year. An incomplete history or a season with an unknown episode count cannot earn a trophy.
+
+When the server starts, it warms the public catalog, then checks current-year progress one browser session at a time. Re-View checks eligible sessions about every 30 minutes and skips fresh results. This requires an active sign-in and valid library permissions for the configured accounts. Other years load when requested. A sign-out or expired permission stops private preloading.
+
 - **Unfinished franchises** counts movies and seasons in release order across all years and both verified accounts. Your selected year sets the order of the franchises. A movie finished in 2024 counts in your 2026 recap.
 - **Watched status** includes imported or manually marked titles even without a recorded play. A watched copy on either server counts. Re-View combines distinct episodes across providers and checks the available episodes in each fully scanned season, even if an unrelated library request failed. Watched flags never add fictional plays or hours to your recap.
 - **Playback history** fills in titles or episodes missing from a library and sources you haven't authorized. A recorded play needs at least 90% progress. History alone must cover the catalog’s expected episode count. If all the gaps are missing records, the franchise appears under **Unconfirmed progress**. **Unfinished franchises** requires an available movie or episode that the libraries show as unwatched.
@@ -494,6 +530,9 @@ Re-View keeps up to five recap years per browser until the sign-in expires, for 
 Re-View checks the Plex server identity before reusing a saved server token. Silo reads use the approved profile. Access belongs to the browser session that verified each account. Signing out removes both services’ access for that session. Unlinking removes access to the second service across browsers. If access expires or you switch devices, Re-View still combines linked playback histories. Choose **Reconnect Plex** to renew Plex access in place. If you signed in with Silo, use **Manage link** for Plex and sign in again if the primary Silo session has expired.
 
 ### Artwork for everyone
+
+The server saves public TMDB image bytes under `/app/data/tmdb-artwork-v1`. Requests for the same image and size share a download. The cache keeps up to 4,096 files, expires images after 30 days and respects the configured size budget. It keeps original-resolution backdrops. Plex images and viewer credentials stay out of this directory. A missing or unwritable cache falls back to normal downloads.
+
 
 1. Copy your **API Read Access Token** from [TMDB API settings](https://www.themoviedb.org/settings/api).
 2. In Portainer, open the Re-View stack and add `TMDB_READ_TOKEN` under **Environment variables**. Paste the token without a `Bearer` prefix. With Docker Compose, put it in your local `.env` file.

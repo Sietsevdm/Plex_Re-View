@@ -8,13 +8,14 @@ const limit = 1024 * 1024;
 const filename = /^watchpath-guide-v1-([a-f0-9]{64})\.json$/;
 const endpoint = value => value?.trim().replace(/\/+$/, '') || '';
 const provider = id => id.startsWith('silo:') ? 'silo' : 'plex';
+const isFresh = entry => entry.refreshAt > Date.now() && Array.isArray(entry.guide.completed);
 
 // A poster reference belongs to the current in-memory artwork index. Save
 // only its minimal Watchpath lookup input and sign it again for this viewer
 // on read, including after index eviction or a change of artwork version.
 function posters(guide, transform) {
   const result = {...guide};
-  for (const field of ['unfinished','unconfirmed']) {
+  for (const field of ['unfinished','unconfirmed','completed']) {
     if (guide[field]) result[field] = guide[field].map(card => card.poster ? {...card, poster:transform(card.poster)} : card);
   }
   return result;
@@ -115,6 +116,12 @@ export function createWatchpathStore({directory, url, artwork, sessions, librari
     });
   }
   return {
+    fresh(cookie, owner, year) {
+      const record = records.get(sessions.key(cookie));
+      const entry = record?.years.get(year);
+      return !!entry && record.owner === owner.artworkOwner && entry.until > Date.now() && isFresh(entry)
+        && allowed(cookie,owner,entry.guide.sources);
+    },
     read(cookie, owner, year) {
       const cold = {url,loading:true};
       const hash = sessions.key(cookie), record = records.get(hash);
@@ -126,12 +133,14 @@ export function createWatchpathStore({directory, url, artwork, sessions, librari
       }
       const register = artwork.register(owner.artworkOwner);
       const guide = posters(entry.guide, ({item,...poster}) => item ? {...poster, artRef:register(item)} : poster);
-      return entry.refreshAt <= Date.now() ? {...guide,updating:true} : guide;
+      // Older encrypted shelves remain usable while collecting the new
+      // first-completion dates in the background.
+      return isFresh(entry) ? guide : {...guide,updating:true};
     },
     save(cookie, owner, guide, refreshAt) {
       if (!url || guide.unavailable || guide.partial || !allowed(cookie,owner,guide.sources)) return;
       const hash = sessions.key(cookie), now = Date.now();
-      const until = Math.min(Number(cookie.split('.')[1]), now + lifetime);
+      const until = Math.min(typeof cookie === 'string' ? Number(cookie.split('.')[1]) : cookie.until, now + lifetime);
       if (!(until > now)) return;
       let missing = false;
       const saved = posters(guide, ({artRef,...poster}) => {
@@ -160,4 +169,59 @@ export function createWatchpathStore({directory, url, artwork, sessions, librari
     },
     clear() { for (const hash of records.keys()) drop(hash); },
   };
+}
+
+// Warm the public catalog independently of private progress. Only verified
+// sessions can enter the queue. Resolve each account just before its turn
+// and reuse the exact same grant, history and summary paths as a live read.
+export function preloadWatchpath({watchpath, sessions, guideSnapshots, libraries, identify, progress, finish}) {
+  if (!watchpath.url) return () => {};
+  const due = new Map();
+  let batch, timer, stopped = false;
+  const schedule = ms => {
+    if (!stopped) timer = setTimeout(tick, ms).unref();
+  };
+  async function tick() {
+    let delay = minute;
+    try {
+      if (!batch) {
+        const catalog = await watchpath.catalog();
+        if (!catalog?.index || stopped) return;
+        for (const [hash, at] of due) if (at <= Date.now()) due.delete(hash);
+        batch = sessions.active();
+      }
+      while (!stopped) {
+        const next = batch.next();
+        if (next.done) { batch = null; return; }
+        const { handle, ids, grants } = next.value;
+        const hash = sessions.key(handle);
+        if (due.has(hash)) continue;
+        const viewer = sessions.viewer(handle);
+        if (!viewer) continue;
+        const current = () => !stopped && sessions.viewer(handle)?.id === viewer.id &&
+          grants.every(id => libraries.connected(handle,id));
+        if (!current()) continue;
+        // Never start a second background scan while one is in flight.
+        // Failed checks back off too. Foreground refreshes remain independent.
+        delay = 2000;
+        due.set(hash, Date.now() + 30 * minute);
+        const owner = await identify(viewer);
+        const active = owner.pair || [viewer.id];
+        if (!current() || active.length !== ids.length || !ids.every((id,i) => active[i] === id)) return;
+        const year = new Date().getFullYear();
+        if (guideSnapshots.fresh(handle,owner,year)) return;
+        const data = await progress(handle,owner);
+        // A foreground request may have finished the same scan first.
+        if (current() && !guideSnapshots.fresh(handle,owner,year)) await finish(handle,owner,year,data);
+        return;
+      }
+    } catch {
+      // An offline provider or changed account cannot stop subsequent jobs.
+      // Keep the last good encrypted shelf and never log private data.
+    } finally {
+      schedule(delay);
+    }
+  }
+  void Promise.resolve().then(() => watchpath.catalog()).catch(() => {}).finally(() => schedule(5000));
+  return () => { stopped = true; clearTimeout(timer); };
 }

@@ -98,7 +98,7 @@ window.ReViewHealth = ({plex, silo, watchpath, error, loading} = {}, {icon,esc})
     const primary = source.link === 'signed-in';
     const history = source.history === 'available' ? 'Playback history is available.'
       : source.history === 'partial' ? 'Some playback history is missing.' : 'Playback history is unavailable.';
-    const stamp = source.checkedAt ? time('Last successful library check',source.checkedAt) : time('History checked',source.historyAt);
+    const stamp = time('Last successful library check',source.checkedAt)+time('History checked',source.historyAt);
     if (source.status === 'library') {
       return source.history === 'available'
         ? card(name,primary?'Signed in':'Linked','good','Watched titles and playback history are available.',stamp)

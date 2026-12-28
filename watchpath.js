@@ -1,5 +1,7 @@
 // Only the public catalog is requested from Watchpath. All personal
 // progress is computed here, using verified accounts on the media servers.
+import { dayKey, progress as percentComplete } from './stats.js';
+
 const text = value => typeof value === 'string' ? value.trim() : '';
 const normalized = value => text(value).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const showTitle = title => title.replace(/\s*\((?:Seasons? [\d–-]+|Final specials|Pilot)\)$/i, '');
@@ -107,7 +109,7 @@ export function seasonsFor(catalog, row) {
   return [...new Set(entries.flatMap(e => e.item.seasons || []))];
 }
 
-function match(index, row, library = false) {
+function match(index, row, availability) {
   const found = [];
   for (const entry of candidatesFor(index, row)) {
     const { n, item } = entry;
@@ -116,10 +118,13 @@ function match(index, row, library = false) {
       const season = Number(row.parent_media_index), number = Number(row.media_index);
       if (row.parent_media_index == null || !Array.isArray(item.seasons) || !item.seasons.includes(season)
         || !Number.isInteger(number) || number < 1 || number > item.lastEpisode) continue;
-      if (!library && item.seasons.length === 1 && !n.excludeEpisodes && !n.episodeAliases && number > n.expected) continue;
       episode = (item === n ? season : n.seasons[0]) + '.' + number;
       episode = text(n.episodeAliases?.[episode]) || episode;
       if (Array.isArray(n.excludeEpisodes) && n.excludeEpisodes.includes(episode)) continue;
+      // History alone must not invent an extra episode. A library listing
+      // can verify one released since the catalog's count was published.
+      if (availability && item.seasons.length === 1 && !n.excludeEpisodes && !n.episodeAliases
+        && number > n.expected && !availability.get(n)?.has(episode)) continue;
     }
     if (found.some(other => other.n === n)) continue;
     if (found.some(other => other.pack === entry.pack || !sameWork(other.item, item))) return [];
@@ -166,6 +171,35 @@ function catalogPoster(node, register) {
   return { title, artRef:register?.({type:tv?'tv':'movie', title, year:tv?undefined:node.year, guid}) };
 }
 
+// Watched flags can confirm current progress, but cannot date an import or
+// distinguish a first finish from a rewatch. Require a dated finish for
+// every entry, including each episode of a season, even if a shorter local
+// season was sufficient to remove it from the unfinished shelf.
+function completionDate(pack, progress, firstFinishes) {
+  let latest = 0;
+  for (const n of pack.nodes) {
+    const done = progress.get(n), dates = firstFinishes.get(n);
+    if (!done?.size || !dates) return null;
+    if (n.type === 'tv') {
+      if (!Number.isSafeInteger(n.expected) || n.expected < 1 || done.size < n.expected) return null;
+      // An extra episode in the local library cannot stand in for a gap
+      // in a regularly numbered season. Specials and curated groupings
+      // may deliberately use nonconsecutive episode numbers.
+      if (n.seasons.length === 1 && n.seasons[0] > 0 && !n.excludeEpisodes && !n.episodeAliases) {
+        for (let i=1; i<=n.expected; i++) if (!done.has(n.seasons[0] + '.' + i)) return null;
+      }
+      const seasons = new Set([...done].map(id => Number(id.split('.')[0])));
+      if (!n.seasons.every(s => seasons.has(s))) return null;
+    }
+    for (const id of done) {
+      const end = dates.get(id);
+      if (!end) return null;
+      latest = Math.max(latest, end);
+    }
+  }
+  return new Date(latest * 1000);
+}
+
 function summarize({packs, index}, rows, owner, year, register, url, libraries, partial) {
   const ids = new Set((Array.isArray(owner) ? owner : [owner]).map(String));
   const history = new Map();
@@ -177,6 +211,10 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
     if (!map.has(n)) map.set(n, new Set());
     return map.get(n);
   }
+  function episodes(map, n) {
+    if (!map.has(n)) map.set(n, new Map());
+    return map.get(n);
+  }
 
   // A played copy wins across editions and providers. An explicit unplayed
   // flag supersedes history only for this provider and this exact episode.
@@ -186,8 +224,9 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
     const source = new Map();
     covered.set(library.id, source);
     for (const row of library.rows) {
-      for (const {pack, n, episode} of match(index, row, true)) {
-        entries(source, n).add(episode);
+      for (const {pack, n, episode} of match(index, row)) {
+        const flags = episodes(source, n);
+        flags.set(episode, !!row.played || !!flags.get(episode));
         entries(availability, n).add(episode);
         // A timeout on another series or an absent second account cannot
         // invalidate a season whose full episode listing was returned.
@@ -200,25 +239,36 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
       }
     }
   }
+  const firstFinishes = new Map(), now = Date.now() / 1000;
   let tvSeconds = 0, seconds = 0;
   for (const row of rows) {
     if (!ids.has(String(row.user_id)) || !['episode','movie'].includes(row.media_type)) continue;
     const duration = Number(row.play_duration ?? row.duration);
-    const date = new Date(Number(row.started || row.date) * 1000);
-    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(date.getTime())) continue;
+    const at = Number(row.started || row.date);
+    if (!Number.isFinite(duration) || duration <= 0) continue;
+    const dated = at > 0 && at <= now;
+    const date = new Date(at * 1000);
     const inYear = date.getFullYear() === year;
-    if (inYear) {
+    if (dated && inYear) {
       seconds += duration;
       if (row.media_type === 'episode') tvSeconds += duration;
     }
-    for (const {pack, n, episode} of match(index, row)) {
+    for (const {pack, n, episode} of match(index, row, availability)) {
+      const flag = covered.get(String(row.user_id))?.get(n)?.get(episode);
+      const finished = flag !== false && percentComplete(row) >= 90;
+      if (finished && !partial) {
+        const dates = episodes(firstFinishes, n);
+        const end = Number.isSafeInteger(row.stopped) && row.stopped > at && row.stopped <= now
+          ? row.stopped : at + duration;
+        // An undated finish may precede a later, dated rewatch.
+        dates.set(episode, dated && end <= now ? Math.min(dates.get(episode) ?? Infinity, end) : 0);
+      }
+      if (!dated) continue;
       const item = track(pack);
       if (!item.row || (inYear && !item.annual)) item.row = row;
       if (inYear) item.annual += duration;
       item.seconds += duration;
-      if (covered.get(String(row.user_id))?.get(n)?.has(episode)) continue;
-      const percent = Number(row.percent_complete);
-      if (percent >= 90 && percent <= 100) entries(item.progress, n).add(episode);
+      if (finished) entries(item.progress, n).add(episode);
     }
   }
 
@@ -226,7 +276,7 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
   const complete = covered.size === ids.size && libraries.every(l => !l.partial);
   const started = [...history.keys()].sort((a,b) =>
     history.get(b).annual - history.get(a).annual || history.get(b).seconds - history.get(a).seconds);
-  const unfinished = [], unconfirmed = [];
+  const unfinished = [], unconfirmed = [], completed = [];
   for (const pack of started) {
     const { row, progress } = history.get(pack);
     const remaining = [], unknown = [];
@@ -243,7 +293,14 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
     // Missing evidence is neither proof of an unfinished title nor a
     // reason to recommend a franchise again. Keep the estimates separate.
     const next = remaining[0] || unknown[0];
-    if (!next) continue;
+    if (!next) {
+      const date = !partial && completionDate(pack, progress, firstFinishes);
+      if (date && date.getFullYear() === year) {
+        completed.push({ id:pack.id, name:pack.name, total:pack.nodes.length,
+          day:dayKey(date), poster:catalogPoster(pack.nodes[0], register) });
+      }
+      continue;
+    }
     const verified = remaining.length > 0;
     if (partial && (!complete || !verified)) continue;
     const list = verified ? unfinished : unconfirmed;
@@ -262,7 +319,8 @@ function summarize({packs, index}, rows, owner, year, register, url, libraries, 
       : tvRatio > .5 ? 'A series to settle into' : 'For your next movie night';
     return { score, pick: { id: p.id, name: p.name, first: label(p, p.nodes[0]), reason } };
   }).sort((a,b) => b.score - a.score).slice(0, 3).map(item => item.pick);
-  return { url, year, unfinished, unconfirmed, suggestions, partial };
+  completed.sort((a,b) => b.day.localeCompare(a.day) || a.name.localeCompare(b.name));
+  return { url, year, unfinished, unconfirmed, completed, suggestions, partial };
 }
 
 export function createWatchpath(env = process.env) {

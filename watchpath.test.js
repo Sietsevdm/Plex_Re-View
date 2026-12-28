@@ -25,6 +25,7 @@ const episode = (s, n, extra = {}) => play('Pilot', {
 });
 
 async function setup(t, data = packs) {
+  t.mock.method(Date,'now',()=>new Date(year,11,31).getTime());
   const request = t.mock.method(globalThis, 'fetch', async () => Response.json(data));
   const service = createWatchpath(config);
   const catalog = await service.catalog();
@@ -113,6 +114,67 @@ test('TV progress counts distinct, completed episodes in the appropriate season 
   assert.equal(next.finished,1);
   assert.equal(next.gap,'The Show (Season 2)');
   assert.equal(recap([...rows,episode(2,2)]).unconfirmed.length,0);
+});
+
+test('a collection trophy dates the last missing entry across years and linked providers, never a later rewatch', async t=>{
+  const {catalog:load,summary}=await setup(t);
+  const catalog=await load(), partner='silo:17:a', ids=['7',partner];
+  const before = new Date(2024,11,31,20).getTime()/1000;
+  const end = new Date(2025,0,1,1).getTime()/1000;
+  const rows = [
+    play('Sequel',{user_id:partner}), // rewatched in 2026
+    play('Sequel',{started:before-86400}), // watched out of release order
+    play('Other',{started:before,stopped:end,user_id:partner,percent_complete:'90'}),
+    play('Other',{started:before-86400,user_id:'8'}),
+    play('Other',{started:before-86400,percent_complete:89}),
+  ];
+  const data = (y,users=ids) => summary(catalog,rows,users,y,()=>'opaque');
+  assert.deepEqual(data(2025).completed,[{id:'other',name:'Another adventure',total:2,
+    day:'2025-01-01',poster:{title:'Other',artRef:'opaque'}}]);
+  assert.deepEqual(data(2024).completed,[]);
+  assert.deepEqual(data(2026).completed,[]);
+  assert.deepEqual(data(2025,['7']).completed,[]);
+  assert.deepEqual(summary(catalog,rows,ids,2025,null,[],true).completed,[]);
+  rows.push(play('Other',{started:undefined}));
+  assert.deepEqual(data(2025).completed,[]);
+});
+
+test('played flags confirm progress but imported, unplayed and undated episodes cannot earn an annual trophy',async t=>{
+  const {catalog:load,summary}=await setup(t);
+  const catalog=await load();
+  const rows=[episode(1,1),episode(1,2),episode(2,1),episode(2,2)];
+  const flags=rows.map(r=>({...r,played:true,started:true}));
+  const guide=plays=>summary(catalog,plays,'7',year,null,[{id:'7',rows:flags}]);
+  assert.deepEqual(guide([]).completed,[]);
+  assert.deepEqual(guide([...rows.slice(0,3),rows[0]]).completed,[]);
+  assert.deepEqual(guide(rows).completed.map(p=>[p.id,p.day]),[['crime','2026-02-01']]);
+  flags.push({...episode(2,3),played:true});
+  assert.deepEqual(guide(rows).completed,[]);
+  assert.equal(guide([...rows,episode(2,3)]).completed[0].id,'crime');
+  flags.pop();
+  flags.at(-1).played=false;
+  assert.deepEqual(guide(rows).completed,[]);
+  assert.equal(guide(rows).unfinished[0].id,'crime');
+  flags.pop();
+  assert.deepEqual(guide(rows.slice(0,3)).unfinished,[]);
+  assert.deepEqual(guide(rows.slice(0,3)).completed,[]);
+});
+
+test('a shorter local listing or an extra episode cannot prove a complete season for a trophy',async t=>{
+  const {catalog:load,summary}=await setup(t,[
+    {id:'unknown',name:'Unknown length',nodes:[season(1,{expected:undefined}),season(2)]},
+    {id:'gap',name:'Missing middle',nodes:[season(3),season(4)]},
+  ]);
+  const catalog=await load();
+  const plays=[episode(1,1),episode(2,1),episode(2,2),episode(3,1),episode(3,3),episode(4,1),episode(4,2)];
+  const guide=()=>summary(catalog,plays,'7',year,null,[{id:'7',rows:plays.map(r=>({...r,played:true}))}]);
+  const result=guide();
+  assert.deepEqual(result.completed,[]);
+  assert.deepEqual(result.unfinished,[]);
+  assert.deepEqual(result.unconfirmed,[]);
+  assert.deepEqual(result.suggestions,[]);
+  plays.push(episode(3,2));
+  assert.deepEqual(guide().completed.map(p=>p.id),['gap']);
 });
 
 test('catalog failures do not break a recap, retry on every request or expose internal addresses', async t=>{

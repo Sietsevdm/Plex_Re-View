@@ -41,10 +41,11 @@
   const imageURL = path => path?.startsWith('/library/') ? '/api/img?src='+encodeURIComponent(path) : '';
   const mediaURL = (item,kind) => item?.artRef ? '/api/img?ref='+encodeURIComponent(item.artRef)+'&kind='+kind : imageURL(item?.[kind]);
   const posterURL = item => demo ? demo.assets[item?.title] : mediaURL(item,'thumb');
+  const tileURL = item => demo ? posterURL(item) : mediaURL(item,'tile')||posterURL(item);
   const wideURL = item => demo ? demo.backdrops[item?.title] : mediaURL(item,'art');
   const previewURL = item => !demo && account?.tmdbEnabled && item?.artRef ? mediaURL(item,'preview') : wideURL(item);
   const backdropURL = d => wideURL(d?.backdrops?.[0] || (demo ? mostWatched(d) : d?.backdrop));
-  const fmt = n => Number(n).toLocaleString('en-GB',{maximumFractionDigits:1});
+  const fmt = new Intl.NumberFormat('en-GB',{maximumFractionDigits:1}).format;
   const hours = s => fmt(s < 36000 ? Math.round(s/360)/10 : Math.round(s/3600));
   const percentage = (n,t) => Math.round(100*n/(t||1));
   const pct = (n,t) => percentage(n,t)+'%';
@@ -371,7 +372,7 @@
         shortcut('after','After the credits','Find your next watch based on this year’s favourites.','star'):''}</div>`;
     const memories=`<div data-anniversary>${studio.anniversary(d.memories)}</div>`;
     if(!d.plays) return `<section class="hero pad login">${photo(photos)}${heading}</section>
-      <div class="pad">${memories}${links}${guide}</div>`;
+      <div class="pad">${memories}${links}${guide}${reel.updates(d.updated)}</div>`;
     const strip = stats([['clock',hours(d.totalSeconds),'Hours watched'],['movies',fmt(d.movies.plays),'Movies'],['shows',fmt(d.shows.plays),'Episodes'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]]);
     const choices = Object.fromEntries([['shows','TV shows'],['movies','Movies']].filter(([k])=>d[k].top.length));
     if(!d[state.media].top.length) state.media = d.shows.top.length?'shows':'movies';
@@ -395,7 +396,7 @@
         ${chapter('twin','Your server',twin?esc(twin.name)+' · '+twin.match+'% match':serverName(),`<div class="grid2">${metric('Rank on '+serverName(),'#'+d.server.rank+' of '+d.server.users,share(d)+' of total watch time')}${twin?`<div class="box shared-preview"><div><small>Taste twin</small><strong>${esc(twin.name)} · ${twin.match}%</strong><p>${esc(twin.shared.join(' · '))}</p></div>${sharedPosters(twin)}</div>`:''}</div><div class="space">${button('leaderboard','See leaderboard','trophy')}</div>`)}
         ${chapter('star','Viewer personality',traits[0][1],`<div class="grid2">${traits.map(([,name,line])=>metric(d.year,name,line,'persona')).join('')}</div>`)}
         ${chapter('list','Your summary',many(d.plays,'play'),summary(d)+'<div class="space">'+introActions()+'</div>')}
-      </div></section></div>`;
+      </div></section>${reel.updates(d.updated)}</div>`;
   }
   const share = d => (100*d.totalSeconds/(d.server.seconds||1)).toFixed(1)+'%';
   const change = d => {
@@ -842,6 +843,7 @@
   const rabbit=window.ReViewRabbit({esc,cover,icon,kicker});
   const quiz=window.ReViewQuiz({esc,button,icon,kicker,hours,months});
   const encore=window.ReViewEncore({esc,button,icon,kicker,cover,fmt,many});
+  const reel=window.ReViewReel({esc,button,icon,kicker,cover,historyButton,posterURL,wideURL,hours,many,fmt});
   const playback=window.ReViewPlayback({demo,account:()=>account,state:()=>state,button,esc,kicker,quiz,
     onError(error,d){
       if(sessionError(error)||d&&d!==wrapped()) return;
@@ -856,6 +858,7 @@
   if(demo) window.ReViewStudioSample?.(demo,studio);
   if(demo) window.ReViewErasSample?.(demo);
   if(demo) window.ReViewEncoreSample?.(demo);
+  if(demo) window.ReViewReelSample?.(demo);
   const credits=window.ReViewCredits({esc,icon,cover,hours,many,button,round,brand,kicker,backdropImage,earned:collection.earned});
   const compareYears=window.ReViewCompare({esc,icon,cover,fmt,button,
     backdrop:d=>backdropImage(d.backdrops?.[0]||d.backdrop||mostWatched(d))});
@@ -925,7 +928,7 @@
     const layer=container?.querySelector?.('.genre-light');
     if(layer) layer.dataset.tone=playback.tone(d,item);
   }
-  function scenes(d){
+  function scenes(d,short=false){
     const entries = [];
     function add(label,title,body,aside='',extra='',cover=null,illustration=''){
       const html=`<div>${kicker(label)}${title}${body?`<p>${body}</p>`:''}${extra}${aside?`<span class="aside">${aside}</span>`:''}</div>`;
@@ -941,7 +944,7 @@
       const was = prev.topShow, now = d.shows.top[0]?.title;
       add(prev.year+' vs '+d.year,number(change(d)),'Watch time compared with '+prev.year+(prev.samePeriod?' · 1 Jan – '+esc(prev.until)+' both years.':'.'),
         was&&now?(was===now?esc(was)+' was your top show two years running.':esc(now)+' took the top spot from '+esc(was)+'.'):'',
-        `<div class="grid2">${metric(prev.year,hours(prev.totalSeconds)+' h',many(prev.plays,'play'))}${metric(d.year,hours(d.totalSeconds)+' h',many(d.plays,'play'))}</div>`);
+        `<div class="grid2">${metric(prev.year,hours(prev.totalSeconds)+' h',many(prev.plays,'play'))}${metric(d.year,hours(d.totalSeconds)+' h',many(d.plays,'play'))}</div>`).comparison=true;
     }
     for(const kind of ['shows','movies']){
       const top = d[kind].top;
@@ -970,11 +973,10 @@
     if(device) add('Trusty sidekick',big(esc(device.title)),pct(device.seconds,d.totalSeconds)+' of your watch time was on this device.',d.platforms.length>1?'Also on rotation · '+esc(d.platforms.slice(1).map(p=>p.title).join(' and ')):'');
     entries.push(transcodeScene(d));
     if(d.movies.plays) entries.push(graveyardScene(d.abandoned));
-    const extra=collection.chapters(d,state);
-    // Let the comeback follow the graveyard, even on a year with every chapter.
-    entries.push(...extra.filter(x=>x.label==='Back from the Grave'),...extra.filter(x=>x.label!=='Back from the Grave'));
+    entries.push(...collection.chapters(d,state));
     entries.push(...eras.chapters(d,state));
     entries.push(...encore.chapters(d,state));
+    reel.add(entries,d);
     const connection=rabbit.chapter(d.rabbitHole||d.retrospective?.rabbitHole);
     if(connection) entries.push(connection);
     add('Server leaderboard',number('#'+d.server.rank),`Out of ${many(d.server.users,'viewer')}. You made up <b>${share(d)}</b> of all watch time on ${serverName()}.`,d.server.rank===1?'The electricity bill salutes you.':'');
@@ -984,16 +986,25 @@
       const [main,...more] = personality(d);
       add('Viewer personality',big(main[1]),main[2],more.length?'Also a bit of '+more.map(t=>t[1]).join(' · '):'');
     }
-    add(esc(d.user.name)+' · '+d.year,big('Your Re-View'),'','',
+    playback.arrange(entries);
+    const oldPoster=entries.findIndex(s=>s.label==='Your year in posters');
+    const finale=short?null:reel.finale(d,entries[oldPoster]);
+    if(finale&&oldPoster>=0) entries.splice(oldPoster,1);
+    const end=add(esc(d.user.name)+' · '+d.year,big('Your Re-View'),'','',
       stats([['clock',hours(d.totalSeconds),'Hours'],['play',fmt(d.plays),'Plays'],['flame',d.streak,'Day streak'],['trophy','#'+d.server.rank,rankLabel()]])+summary(d)+
-      `<div class="cluster">${button('credits','Roll credits','movies','action primary')}${button('card','Share card','share')}${button('leaderboard','Leaderboard','trophy')}</div>`);
+      `<div class="cluster">${finale?button('play-finale','Play finale','movies','action primary'):button('credits','Roll credits','movies','action primary')}${button('card','Share card','share')}${button('leaderboard','Leaderboard','trophy')}</div>`);
+    end.summary=true;
+    end.act='The closing act';
+    if(finale) entries.push({...finale,act:end.act});
     chapterBackdrops(d,entries);
     return entries;
   }
   function sceneFrame(s,live=false){
     const art=s.illustration;
     const illustration=art?`<div class="chapter-art" data-motion="${art.motion}" data-tier="${art.tier}"><img alt="${esc(art.alt)}" src="${demo?'':'/'}${esc(art.src)}" loading="lazy"></div>`:'';
-    const layout=illustration?' illustrated':s.poster?' withposter':'';
+    const layout=illustration?' illustrated':s.poster?' withposter':
+      s.label==='Daily rhythm'?' rhythm-split':s.label==='Your breakdown'?' breakdown-split':
+      s.label==='Longest streak'?' streak-centre':'';
     const background=art?'':s.backdrop?
       photo(backdropImage(s.backdrop,live?'fetchpriority="high"':'loading="lazy"')):wash(s.cover);
     const light=art?'':mood(wrapped(),s.cover||s.backdrop);
@@ -1028,7 +1039,7 @@
       <div class="workloads" role="group" aria-label="${label}">${choices.join('')}</div></section>`;
   }
   function playerScenes(d){
-    const all=scenes(d);
+    const all=scenes(d,state.cut);
     if(state.cut) return studio.cut(all);
     return demo&&state.highlights?all.filter(s=>Object.hasOwn(previewLabels,s.label)):all;
   }
@@ -1050,7 +1061,7 @@
       'Taste twin':['twin',d.twin?.name+' · '+d.twin?.match+'%'],
       'Viewer personality':['star',personality(d)[0][1]]
     };
-    const [glyph,detail]=details[s.label]||(i===n-1?['share','Your summary']:['chart',d.previous?change(d)+' watch time':'Comparison']);
+    const [glyph,detail]=details[s.label]||(s.summary?['share','Your summary']:['chart',d.previous?change(d)+' watch time':'Comparison']);
     const image=['Top show','Top movie','Biggest binge','Bookends'].includes(s.label);
     return {glyph,detail,src:s.illustration?.src||(image&&(posterURL(s.cover)||previewURL(s.cover)))};
   }
@@ -1062,7 +1073,8 @@
     const all=scenes(d);
     const choices=[d.shows.top.length?'Top show':'Top movie','Biggest binge','Transcode shame','The graveyard',
       'Achievements','The Night Owl','Your comfort show','The Rewatch King'];
-    const featured=['The unexpected double feature','The comeback tour','The hidden gem','The box office',
+    const featured=['The pilot graveyard','The obsession','The franchise collector','Your year in posters',
+      'The plot twist','The other side','The unexpected double feature','The comeback tour','The hidden gem','The box office',
       'The rabbit hole','The late bloomer','Your perfect movie night','The long goodbye',
       'The Director’s Chair','Around the World','The Midnight Marathon','Your viewing personality',
       'Time machine','The one that got away','Your biggest discovery','Your viewing evolution'];
@@ -1098,28 +1110,36 @@
   }
   function chapterPicker(d,all){
     const visited=seenChapters(),n=all.length;
+    const groups=[];
+    all.forEach((s,i)=>{
+      if(groups.at(-1)?.name!==s.act) groups.push({name:s.act,start:i,scenes:[]});
+      groups.at(-1).scenes.push(s);
+    });
     return `<section class="screen path-view">
       <div class="between">${brand()}<div class="row">${button('chapters',visited.size?'Resume':'Start','play','action minor') + round('back','Close Re-View','close')}</div></div>
       <div class="between path-title"><div>${kicker(esc(d.user.name)+'’s '+d.year+' Re-View')}<h2>Chapters</h2></div>
       <div class="cluster">${button('credits','Roll credits','movies','textlink')}${tabs('layout',{map:'Map',list:'List'},pickerMode,'Chapter view',true)}
       ${button('scroll','Scroll through','down','textlink')}</div></div>
       <div class="path-marker"><span>${visited.size} of ${n} visited</span><div>${all.map((s,i)=>`<i class="${visited.has(i)?'done':''} ${i===state.scene?'now':''}"></i>`).join('')}</div></div>
-      <div class="path-steps ${pickerMode}">${all.map((s,i)=>{
+      ${groups.map(({name,start,scenes})=>`<section class="chapter-act">
+        <h3>${esc(name)}<span>${pad(start+1)}${scenes.length>1?' – '+pad(start+scenes.length):''}</span></h3>
+        <div class="path-steps ${pickerMode}">${scenes.map((s,slot)=>{
+        const i=start+slot;
         const {glyph,detail,src}=chapterInfo(d,s,i,n);
-        const col=i%4, row=Math.floor(i/4);
-        const art=tileImage(src,glyph);
+        const col=slot%4, row=Math.floor(slot/4);
+        const art=tileImage(src,glyph).replace('<img ','<img loading="lazy" ');
         return `<button type="button" data-cmd="goto" data-value="${i}" class="step ${visited.has(i)?'seen':''} ${row%2?'reverse':''}"
           style="--col:${row%2?4-col:col+1};--row:${row+1}" ${i===state.scene?'aria-current="step"':''}>
           <span class="step-art">${art}</span><span class="step-copy"><b>${pad(i+1)}</b><strong>${s.label}</strong><small>${esc(detail)}</small></span>
           ${i===state.scene?icon('play'):visited.has(i)?icon('check'):''}</button>`;
-      }).join('')}</div>
+      }).join('')}</div></section>`).join('')}
     </section>`;
   }
   async function resumeRecap(restart=false){
     const d=wrapped(), saved=d.playback?.resume;
     if(!saved) return;
     if(restart&&saved.quiz) return startQuiz(saved.quiz.seed+1);
-    const list=()=>saved.cut?studio.cut(scenes(d)):scenes(d);
+    const list=()=>saved.cut?studio.cut(scenes(d,true)):scenes(d);
     let index=restart?0:playback.position(list(),saved);
     if(index<0){
       const el=$('.playback-note');
@@ -1132,6 +1152,7 @@
       if(index<0) return;
     }
     state.cut=saved.cut;state.highlights=false;
+    state.opening=!!restart&&!saved.cut&&!reduced.matches&&motion&&theme.animated;
     quizRun=playback.attempt(d,saved);
     if(saved.quiz&&!quizRun){
       const el=$('.playback-note');
@@ -1167,10 +1188,17 @@
     }
   }
   function player(d){
+    if(state.opening) return `<section class="screen playback opening-screen">
+      <div class="between">${brand()}${round('back','Close Re-View','close')}</div>
+      ${reel.opening(d)}
+      <div><div class="segments"><i class="active"></i></div><div class="transport">
+        ${round('pause',paused?'Play':'Pause',paused?'play':'pause','round primary')}
+        ${button('next','Skip intro','next','action minor')}</div></div></section>`;
     const all=playerScenes(d);
     state.scene=Math.max(0,Math.min(all.length-1,state.scene));
     const s=all[state.scene], last=state.scene===all.length-1;
-    if(last||state.panel==='chapters') paused=true;
+    const exploring=s.finale&&(state.explorePosters??reduced.matches);
+    if(last&&!s.finale||exploring||state.panel==='chapters') paused=true;
     const top=`<div class="between">${brand()}${state.cut?kicker('The Director’s Cut'):''}<div class="row">${button('chapters',state.highlights||state.cut?'All chapters':'Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>`;
     if(state.panel==='chapters') return chapterPicker(d,all);
     if(quizRun&&!state.cut){
@@ -1195,25 +1223,40 @@
       const attrs=`data-value="${i}"${active?' aria-current="step"':''}`;
       return state.highlights?button('goto',previewLabels[x.label],'',style,attrs):round('goto',x.label,'',style,attrs);
     }).join('');
+    if(s.finale){
+      const animation=!exploring;
+      const switcher=animation?button('explore-posters','Explore posters','movies','action minor'):
+        button('play-finale',reduced.matches?'View logo':'Play finale','play','action minor');
+      const controls=animation?round('pause',paused?'Play':'Pause',paused?'play':'pause','round primary')+
+        round('restart-finale','Replay finale','refresh'):'';
+      return `<section class="screen playback finale-screen${exploring?' exploring':''}">${top}
+        ${animation?reel.screening(d,s):sceneFrame(s,true)}
+        <div><div class="segments">${timeline}</div><div class="transport">
+          ${switcher}<div class="row">${round('prev','Previous chapter','prev')}${controls}
+          ${round('next','Next chapter · Closing credits','next')}</div>
+          ${button('credits','Roll credits','movies','action minor')}</div></div></section>`;
+    }
     return `<section class="screen playback">${top}${sceneFrame(s,true)}
-      <div><div class="segments${state.highlights?' highlights':''}">${timeline}</div><div class="transport">
+      <div>${state.scene===0&&!state.highlights?`<span class="touch-tip">Tap right or swipe ${icon('arrow')} for the next chapter</span>`:''}
+        <div class="segments${state.highlights?' highlights':''}">${timeline}</div><div class="transport">
         <span class="badge">${state.cut?'60s cut · <time data-left></time>':pad(state.scene+1)+' / '+pad(all.length)}</span>
         <div class="row">${round('prev','Previous chapter','prev','round',state.scene===0?'disabled':'')}
         ${last?round('play','Replay','refresh','round primary'):round('pause',paused?'Play':'Pause',paused?'play':'pause','round primary')}
         ${round('next','Next chapter','next','round',last?'disabled':'')}</div>
-        ${button(last?'back':'card',last?'Finish':'Share chapter',last?'check':'share','action minor',last?'':'data-value="'+state.scene+'"')}</div></div></section>`;
+        ${s.summary&&!last?button('explore-posters','Explore posters','movies','action minor'):button(last?'back':'card',last?'Finish':'Share chapter',last?'check':'share','action minor',last?'':'data-value="'+state.scene+'"')}</div></div></section>`;
   }
   let scrollScenes;
   function continuous(d){
     const sections=scrollScenes=scenes(d);
     return `<div class="continuous"><div class="between pad story-head">${brand()}<div class="row">${motionButton()}${button('chapters','Chapters','list','action minor')}${round('back','Close Re-View','close')}</div></div>
       ${sections.map((s,i)=>`<section class="screen" data-scene="${i}">${sceneFrame(s)}
-        <div class="between"><small>${pad(i+1)} / ${sections.length}</small>${i<sections.length-1?button('card','Share chapter','share','action minor',`data-value="${i}"`)+round('advance','Next chapter','down','round',`data-value="${i+1}"`):button('back','Finish','check','action minor')}</div>
+        <div class="between"><small>${pad(i+1)} / ${sections.length}</small>${s.summary?'':button('card','Share chapter','share','action minor',`data-value="${i}"`)}
+        ${s.finale?button('play-finale','Play finale','play','action minor'):i<sections.length-1?round('advance','Next chapter','down','round',`data-value="${i+1}"`):button('back','Finish','check','action minor')}</div>
       </section>`).join('')}</div>`;
   }
   // Use curated text fields for exports. Never scrape chapter markup, which
   // can include account names, device names, and the name of a Taste Twin.
-  const shareChapters=d=>scenes(d).slice(0,-1);
+  const shareChapters=d=>scenes(d).filter(scene=>!scene.summary);
   function cardChapter(d,index){
     if(index<0) return null;
     const all=shareChapters(d), scene=all[index];
@@ -1240,7 +1283,7 @@
     };
     const [value,description]=pick?[pick.title,hours(pick.seconds)+' h · '+many(pick.plays,'play')]:
       details[label]||(scene.glyph?[scene.detail,scene.description]:[change(d),'Change in watch time']);
-    return {number:index+1,label,value,description,backdrop:scene.backdrop,
+    return {number:index+1+Number(!!scene.finale),label,value,description,backdrop:scene.backdrop,
       src:scene.illustration?.src||posterURL(scene.cover||pick)};
   }
   function cardPage(d){
@@ -1315,6 +1358,12 @@
     wakeTap=controlsHidden&&e.pointerType!=='mouse';
     showControls();
   },{passive:true});
+  playback.bindTouch(root,target=>{
+    // Swallow the trailing browser click after the new chapter mounts.
+    wakeTap=true;
+    showControls();
+    target.click();
+  });
   function idleControls(now){
     if(paused||document.hidden) return showControls();
     idleSince ||= now;
@@ -1339,6 +1388,8 @@
     const old=scenes(d);
     const labels=old.map(s=>s.label);
     if(d.moreChapters) d.retrospective=d.moreChapters;
+    if(d.nextCollector) d.collector=d.nextCollector;
+    delete d.nextCollector;
     if(d.nextRabbit) d.rabbitHole=d.nextRabbit;
     delete d.nextRabbit;
     delete d.moreChapters;
@@ -1355,7 +1406,7 @@
     const selected=(state.panel||shelf?.contains(active))?active?.dataset:null;
     const cmd=state.panel?'goto':'moment';
     const label=selected?.cmd===cmd?scenes(d)[Number(selected.value)]?.label:null;
-    if(d.moreChapters||d.nextRabbit) installChapters(d);
+    if(d.moreChapters||d.nextRabbit||d.nextCollector) installChapters(d);
     const focus=label?`[data-cmd=${cmd}][data-value="${scenes(d).findIndex(s=>s.label===label)}"]`:
       state.panel?'[data-cmd=chapters]':selected?.cmd?.startsWith('highlights-')?`[data-cmd=${selected.cmd}]`:'[data-cmd=browse]';
     if(state.panel) return render({animate:false,focus});
@@ -1441,20 +1492,32 @@
     if(el) el.innerHTML=credits.genreList(d);
   }
 
+  let posterFilm;
+  const stillFinale=()=>reduced.matches||!motion||!theme.animated;
+  function startCredits(opener){
+    elapsed=0;paused=reduced.matches||!theme.animated;
+    state.reel=0;
+    void loadGenres(wrapped());
+    openPanel('credits',opener);
+  }
   function timeline(){
     cancelAnimationFrame(raf);
     const segment=$('.segments .active');
     if(!segment) return;
     const roll=state.panel==='credits'&&motion&&theme.animated&&!reduced.matches?$('.credit-roll'):null;
     const countdown=state.panel==='story'&&state.cut?$('.playback [data-left]'):null;
-    const span=countdown?60000/(playerScenes(wrapped()).length-1):duration;
+    const finale=state.panel==='story'&&$('.poster-finale');
+    const span=state.opening?7500:finale?window.ReViewFinale.duration:countdown?60000/(playerScenes(wrapped()).length-1):duration;
+    let progress='';
     let last = performance.now();
     const update = now => {
       if(!root.isConnected) return;
       idleControls(now);
       if(!document.hidden&&!paused) elapsed += Math.max(0,Math.min(countdown?1000:100,now-last));
       last=now;
-      segment.style.setProperty('--progress',pct(Math.min(elapsed,span),span));
+      const current=pct(Math.min(elapsed,span),span);
+      if(current!==progress) segment.style.setProperty('--progress',progress=current);
+      if(finale) posterFilm?.draw(elapsed);
       if(countdown){
         const remaining=Math.max(0,Math.ceil((60000-state.scene*span-elapsed)/1000));
         const time=Math.floor(remaining/60)+':'+pad(remaining%60);
@@ -1465,6 +1528,7 @@
       if(!paused){
         if(elapsed>=span){
           if(state.panel==='credits') rollStep(state.reel+1);
+          else if(finale) startCredits($('[data-cmd=credits]'));
           else jump(state.scene+1,countdown?elapsed-span:0);
         }
         else raf=requestAnimationFrame(update);
@@ -1678,9 +1742,12 @@
   function render({reset=false,animate=true,focus='',save=true}={}){
     openPeek=-1;
     cancelAnimationFrame(raf);
+    posterFilm?.stop();
+    posterFilm=null;
     reveal.disconnect();
     const d=wrapped(), year=demo?.years[state.year];
-    if((d?.moreChapters||d?.nextRabbit)&&['','chapters','story'].includes(state.panel)) installChapters(d);
+    if(state.panel!=='story') state.opening=false;
+    if((d?.moreChapters||d?.nextRabbit||d?.nextCollector)&&['','chapters','story'].includes(state.panel)) installChapters(d);
     if(!state.panel) quizRun=null;
     let body;
     if(demo&&state.panel==='warmup') body=warmup('Loading your '+state.year+' Re-View…');
@@ -1700,6 +1767,20 @@
       body=header()+'<main>'+warning+content+'</main>'+footer();
     }
     root.innerHTML=body;
+    const stage=state.panel==='story'&&$('.poster-finale');
+    if(stage){
+      const urls=reel.posterItems(d).map(tileURL).filter(Boolean);
+      posterFilm=window.ReViewFinale.mount(stage,urls,stillFinale());
+      if(!posterFilm) stage.classList.add('logo-only');
+    }else if(state.panel==='story'&&!paused&&$('.playback [data-cmd=play-finale]')){
+      // Warm just the first batch during the summary so a cold library
+      // can fill the opening frame without delaying the chapter change.
+      for(const src of reel.posterItems(d).slice(0,5).map(tileURL).filter(Boolean)){
+        const img=new Image();
+        img.fetchPriority='low';
+        img.src=src;
+      }
+    }
     if(paused||quizRun?.index>=0||!['story','credits'].includes(state.panel)) showControls();
     if(quizRun?.index>=0) focus=quizRun.answers[quizRun.index]==null?'[data-cmd=quiz-answer]':'[data-cmd=quiz-next]';
     if(embedded) root.querySelectorAll('button,select,summary').forEach(el=>el.classList.add('cursor-interaction'));
@@ -1717,7 +1798,9 @@
     if(state.panel==='story'||state.panel==='credits') timeline();
     if(save) remember();
   }
-  function jump(index,carry=0){
+  function jump(index,carry=0,explore){
+    state.explorePosters=explore;
+    if(state.opening){state.opening=false;index=0}
     const blend=state.panel==='story'&&index!==state.scene&&motion&&theme.animated&&!reduced.matches;
     const previous=blend?$('.playback > :is(.photo,.wash),.playback .chapter-art'):null;
     // Illustrations are positioned inside the text layout. Keep their screen
@@ -1730,7 +1813,7 @@
         left:(box.left-screen.left)+'px',maskImage,maskComposite};
     }
     state.scene=index;state.panel='story';elapsed=carry;
-    render({focus:':is([data-cmd=pause],[data-cmd=next],[data-cmd=credits]):not(:disabled)'});
+    render({reset:!embedded&&window.scrollY>0,focus:':is([data-cmd=pause],[data-cmd=next],[data-cmd=credits]):not(:disabled)'});
     const screen=blend&&$('.playback');
     if(!screen) return;
     screen.classList.add('projecting');
@@ -1750,6 +1833,8 @@
   }
   // One response belongs to one route. Discard slower requests after switching years or users.
   function clearSession(){
+    posterFilm?.stop();
+    posterFilm=null;
     quizRun=null;
     scrollScenes=null;
     chapterLoads=[];
@@ -1822,7 +1907,14 @@
     // starting up after a redeploy. Never hide a request to reconnect.
     if(result.unavailable&&canReuse)
       result={...saved,updating:false,cached:true};
+    showGuide(data,result,refresh);
+  }
+  function showGuide(data,result,refresh){
     data.watchpath=result;
+    if(result.completed?.length||data.collector?.completed?.length){
+      data.nextCollector=result;
+      refreshChapters(data);
+    }
     const guides=$('[data-guides]');
     if(guides) guides.innerHTML=library.guides(result);
     const el=$('.watchpath');
@@ -1879,6 +1971,50 @@
     if(!demo) [payload.left,payload.right]=[payload.right,payload.left];
     render({focus,animate:false});
   }
+  function enrichHome(data){
+    if(live.onThisDay) void loadMemories(data);
+    if(data.plays&&live.retrospective) chapterLoads.push(loadChapters(data));
+    if(data.spotlight) chapterLoads.push(loadSpotlight(data));
+    if(data.guideToken&&(data.watchpath?.loading||data.watchpath?.updating)) chapterLoads.push(loadGuide());
+  }
+  // Only swap a dashboard when it is safe to do so. Never interrupt a
+  // screening, account prompt, open title, or unsaved account changes.
+  let nextUpdate=0, polling=false;
+  const idleHome=()=>account?.healthToken && state.page==='home' && !state.panel && !document.hidden &&
+    payload?.updated && !playback.settle() && !payload.watchpath?.updating && !payload.watchpath?.loading &&
+    openPeek<0 && !$('dialog[open],details[open],.popover:not([hidden]),input:focus,select:focus');
+  async function updateHistory(){
+    if(polling||Date.now()<nextUpdate||!idleHome()) return;
+    const id=requestId,old=payload;
+    polling=true;
+    try{
+      const fresh=await live.load('home',state.year,state.scope,undefined,account.healthToken);
+      if(id!==requestId||old!==payload||!idleHome()) return;
+      nextUpdate=Date.now()+600000;
+      const changed=['plays','totalSeconds','warning','elapsedDays'].some(key=>old[key]!==fresh[key]) ||
+        old.server?.rank!==fresh.server?.rank || old.server?.seconds!==fresh.server?.seconds ||
+        JSON.stringify(old.playback)!==JSON.stringify(fresh.playback);
+      if(!changed){
+        old.updated=fresh.updated;
+        const status=$('.reel-updates');
+        if(status) status.outerHTML=reel.updates(old.updated);
+        if(old.guideToken && (fresh.watchpath?.loading||fresh.watchpath?.updating)) await loadGuide();
+        else if(fresh.watchpath) showGuide(old,fresh.watchpath,false);
+        return;
+      }
+      if(fresh.warning&&!old.warning) return; // A transient outage shouldn't replace a complete recap.
+      ++requestId;
+      payload=fresh;
+      fresh.collector=fresh.watchpath;
+      chapterLoads=[];
+      if(account.tmdbEnabled&&fresh.highlights?.titles?.some(t=>t.artRef)&&live.spotlight) fresh.spotlight={};
+      const focused=document.activeElement?.dataset?.cmd;
+      render({animate:false,focus:focused?'[data-cmd="'+focused+'"]':''});
+      enrichHome(fresh);
+    }catch(error){
+      if(id===requestId&&!sessionError(error)) nextUpdate=Date.now()+120000;
+    }finally{polling=false}
+  }
   async function loadPage(focus='',offerLink=false){
     stopRotation();
     state.highlightPage=0;
@@ -1904,15 +2040,17 @@
         account.years=[...new Set([...account.years,...data.years.map(y=>y.year)])].sort((a,b)=>b-a);
       }
       if(state.page==='home'){
+        data.collector=data.watchpath;
         if(account.tmdbEnabled&&data.highlights?.titles?.some(t=>t.artRef)&&live.spotlight) data.spotlight={};
-        if(live.onThisDay) void loadMemories(data);
-        if(data.plays&&live.retrospective) chapterLoads.push(loadChapters(data));
-        if(data.spotlight) chapterLoads.push(loadSpotlight(data));
         state.role=state.country=state.person=state.playIndex=state.eraMonth=undefined;
       }
       render({reset:true,focus});
       if(state.page==='home'&&location.hash==='#extras'&&!focus) $('.feature-links')?.scrollIntoView({block:'start'});
-      if(data.guideToken&&(data.watchpath?.loading||data.watchpath?.updating)) void loadGuide();
+      // Start hero image requests before optional metadata work.
+      if(state.page==='home'){
+        nextUpdate=Date.now()+600000;
+        enrichHome(data);
+      }
     }catch(error){
       if(id!==requestId) return;
       // On retry, re-read the session before requesting any more personal data.
@@ -2018,7 +2156,7 @@
     paused=true;
     const from = state.panel;
     state.panel=['card','credits'].includes(from)&&['story','scroll','chapters'].includes(beforePanel)?beforePanel:'';
-    if(from==='credits') elapsed=0;
+    if(from==='credits') elapsed=state.panel==='story'&&playerScenes(wrapped())[state.scene]?.finale?9600:0;
     if(!state.panel){
       if(from==='scroll'){
         const sections=[...root.querySelectorAll('[data-scene]')];
@@ -2027,7 +2165,7 @@
         if(end||current>=0) playback.mark(wrapped(),scrollScenes,end?sections.length-1:current,false,null);
         scrollScenes=null;
       }
-      quizRun=null;state.highlights=state.cut=false;state.bingeIndex=0;
+      quizRun=null;state.highlights=state.cut=false;state.bingeIndex=0;state.explorePosters=undefined;
     }
     const target=from==='poster'&&returnTo!=='feature'?`[data-cmd=poster][data-value="${state.index}"]`:
       (['story','chapters','scroll'].includes(from)?homeFocus:returnTo?`[data-cmd="${returnTo}"]`:'');
@@ -2048,6 +2186,7 @@
   }
   document.addEventListener('visibilitychange',()=>{
     scheduleRotation();
+    $('.opening-screen')?.classList.toggle('suspended',document.hidden);
     if(state.panel==='story'||state.panel==='credits'){
       if(document.hidden) cancelAnimationFrame(raf);
       else timeline();
@@ -2076,7 +2215,7 @@
   root.addEventListener('error',e=>{
     const img=e.target;
     if(img.matches?.('.portrait img')){img.remove();return}
-    if(!img.matches?.('.photo img,.roll-backdrop img,.avatar img,.wash img,.cover img,.chapter-art img,.title-logo,.still-art img,.step-art img,.archive-cover img,.library-dialog header img')) return;
+    if(!img.matches?.('.photo img,.roll-backdrop img,.avatar img,.wash img,.cover img,.chapter-art img,.title-logo,.still-art img,.step-art img,.archive-cover img,.library-dialog header img,.reel-footage img')) return;
     if(img.matches('.title-logo')) missingLogos.add(img.getAttribute('src'));
     const illustration=img.closest('.chapter-art');
     if(illustration){
@@ -2223,6 +2362,16 @@
       return;
     }
     const {cmd,value}=t.dataset;
+    if(cmd==='poster-mode'||cmd==='more-posters'){
+      if(state.panel==='story'&&!paused) togglePlay();
+      if(cmd==='poster-mode') return reel.changeView(t,value);
+      const group=t.closest('.poster-overview');
+      const query=group.querySelector('.reel-search').value;
+      const previous=t.previousElementSibling;
+      t.outerHTML=reel.tiles(reel.posterItems(wrapped()),query,Number(value));
+      previous?.nextElementSibling?.focus({preventScroll:true});
+      return;
+    }
     if(cmd==='box-extra'){
       if(state.panel==='story'&&!paused) togglePlay();
       encore.toggle(wrapped(),state,t);
@@ -2302,11 +2451,16 @@
     if(cmd==='refresh-guide') return loadGuide(true);
     if(cmd==='refresh-health') return checkHealth(true);
     if(cmd==='compare-swap') return changeComparison();
-    if(cmd==='credits'&&state.page==='home'&&wrapped()?.plays){
-      elapsed=0;paused=reduced.matches||!theme.animated;
-      state.reel=0;
-      void loadGenres(wrapped());
-      return openPanel('credits',t);
+    if(cmd==='credits'&&state.page==='home'&&wrapped()?.plays) return startCredits(t);
+    if(cmd==='play-finale'||cmd==='restart-finale'||cmd==='explore-posters'){
+      const explore=cmd==='explore-posters';
+      paused=explore||stillFinale();
+      const index=playerScenes(wrapped()).findIndex(scene=>scene.finale);
+      if(index<0) return;
+      if(state.panel==='scroll'){scrollScenes=null;top()}
+      jump(index,0,explore);
+      if(explore) $('[data-cmd=play-finale]')?.focus({preventScroll:true});
+      return;
     }
     if(state.panel==='credits'){
       if(cmd==='roll-step') return rollStep(Number(value),'.segments .active');
@@ -2337,6 +2491,7 @@
     if(cmd==='moment'||cmd==='browse'){
       paused=true;elapsed=0;state.highlights=state.cut=false;state.bingeIndex=0;
       state.scene=cmd==='moment'?Number(value):([...seenChapters()].at(-1)??0);
+      if(cmd==='moment'&&scenes(wrapped())[state.scene]?.finale) paused=stillFinale();
       return openPanel(cmd==='moment'?'story':'chapters',t);
     }
     if(cmd==='layout'){
@@ -2487,6 +2642,7 @@
       if(state.panel!=='story') state.cut=cmd==='cut';
       paused=reduced.matches||!theme.animated;elapsed=0;state.scene=0;state.bingeIndex=0;
       if(state.panel==='story') return jump(0);
+      state.opening=!state.cut&&!paused&&motion;
       return openPanel('story');
     }
     if(cmd==='pause') return togglePlay();
@@ -2539,13 +2695,17 @@
       return render({reset:true,focus:'[data-cmd=chapters]'});
     }
     if(cmd==='next'||cmd==='prev'||cmd==='goto'){
-      if(state.panel==='chapters') top();
+      if(state.panel==='chapters'){
+        top();
+        if(cmd==='goto'&&playerScenes(wrapped())[Number(value)]?.finale) paused=stillFinale();
+      }
+      if(cmd==='next'&&state.panel==='story'&&$('.finale-screen')) return startCredits(t);
       return jump(cmd==='goto'?Number(value):state.scene+(cmd==='next'?1:-1));
     }
     if(cmd==='card'){
       paused=true;
       let chapterIndex=value==null?-1:Number(value);
-      if((state.highlights||state.cut)&&chapterIndex>=0){
+      if(chapterIndex>=0){
         const d=wrapped(), label=playerScenes(d)[chapterIndex]?.label;
         chapterIndex=shareChapters(d).findIndex(s=>s.label===label);
       }
@@ -2564,6 +2724,15 @@
       catch(err){if(err.name!=='AbortError'&&$('.status')) $('.status').textContent='Use Save image to share this card.'}
     }
   });
+  root.addEventListener('input',e=>{
+    if(!e.target.matches?.('.reel-search')) return;
+    const grid=e.target.closest('.poster-overview').querySelector('.mosaic');
+    grid.innerHTML=reel.tiles(reel.posterItems(wrapped()),e.target.value);
+    grid.scrollTop=0;
+  });
+  for(const name of ['focusin','pointerdown','wheel']) root.addEventListener(name,e=>{
+    if(state.panel==='story'&&!paused&&e.target.closest?.('.poster-switch,.pilot-list,.reel-cabinet')) togglePlay();
+  },{passive:true});
   document.addEventListener('keydown',e=>{
     showControls();
     if($('.link-prompt[open]')||$('.library-dialog[open]')) return;
@@ -2626,6 +2795,8 @@
     paused=true;
   }
   if(!demo){
+    window.setInterval?.(updateHistory,60000);
+    document.addEventListener('visibilitychange',updateHistory);
     // A back/forward cache snapshot can outlive a session or contain a pending
     // profile PIN. Drop it before freezing and recheck the cookie on restore.
     window.addEventListener('pagehide',e=>{
@@ -2637,15 +2808,20 @@
     return;
   }
   const start=embedded?root.dataset.start:location.hash.slice(1);
-  if(['premiere','encore'].includes(start)&&window.ReViewTour){
+  if(['premiere','encore','reel','finale'].includes(start)&&window.ReViewTour){
     tour=window.ReViewTour({start,root,defaults,scenes,startQuiz,getQuiz:()=>quizRun,
       show(next){
         quizRun=null;
         state={...defaults,...next};
-        paused=true;elapsed=0;
+        paused=(!next.opening&&!next.autoplay)||reduced.matches;elapsed=0;
         render({reset:true});
       }});
     if(start==='premiere') startPreview('your-perfect-movie-night');
+    if(start==='reel'||start==='finale'){
+      startPreview('your-year-in-posters');
+      state.explorePosters=start==='reel';
+      paused=start==='reel'||stillFinale();
+    }
   }else startPreview(start);
   if(embedded) restore(window.openai?.widgetState);
   if(!embedded) window.addEventListener('hashchange',()=>{
