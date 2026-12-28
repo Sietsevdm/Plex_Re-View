@@ -129,9 +129,9 @@
   & .photo,& .shade{position:absolute;inset:0;z-index:-1;overflow:hidden}
   /* Keep the content in flow. Only the artwork extends behind the header. */
   & main>.hero:first-child>.photo,& .signin+.hero>.photo{top:calc(-1 * var(--mast-height))}
-  & main>.hero:first-child>.shade,& .signin+.hero>.shade{
+  & main>.hero.login:first-child>.shade,& .signin+.hero>.shade{
     top:calc(-1 * var(--mast-height));
-    mask-image:linear-gradient(#0005,#0009 var(--mast-height),#000 calc(var(--mast-height) + var(--shade-ramp,60px)))
+    mask-image:linear-gradient(#0005,#0009 var(--mast-height),#000 calc(var(--mast-height) + 60px))
   }
   & .photo{background:radial-gradient(ellipse at 80% 45%,#634224,transparent 68%)}
   & .photo img{object-position:72% 45%}
@@ -702,7 +702,7 @@
 /* Watchpath-inspired screening room */
 #rv-cinema{
   & .mast .brand{gap:7px}
-  & .hero:not(.login){display:block;min-height:0;padding-block:0;--shade-ramp:32px}
+  & .hero:not(.login){display:block;min-height:0;padding-block:0}
   & .hero-heading{
     display:flex;gap:20px;align-items:center;
     min-height:clamp(340px,min(46cqw,max(532px,60svh)),760px);
@@ -711,10 +711,12 @@
   /* Keep the upper part of wide backdrops visible below the glass masthead. */
   & .hero:not(.login) .photo img{object-position:72% 10%}
   & .hero:not(.login) .photo .focus-right{object-position:84% 10%}
-  & .hero:not(.login) .shade{
+  /* The photo extends under the glass. The overlay starts at the lower
+     edge of the bar and gains opacity over the full height of the banner. */
+  & .hero:not(.login) > .shade{
+    mask-image:linear-gradient(to bottom,transparent 0%,#000 100%);
     background:linear-gradient(90deg,#08090dd9,#08090dc7 calc(var(--gutter) + clamp(300px,22cqw,340px)),
-      #08090d16 max(61%,580px),transparent max(74%,680px)),
-      linear-gradient(180deg,#05091438,transparent 28%)
+      #08090d16 max(61%,580px),transparent max(74%,680px))
   }
   /* The fade follows the actual height of the totals and linked profiles,
      including a wrapped or expanded breakdown. Keep Plex and Silo colours fixed. */
@@ -729,6 +731,8 @@
       color-mix(in srgb,var(--ink) 84%,transparent) calc(100% - 46px),var(--ink) calc(100% - 6px))
   }
   & .hero:not(.login) .intro{max-width:65%;min-width:0}
+  /* Keep the small heading readable against bright skies without shading the entire frame. */
+  & .hero-heading .intro-credits :is(.kicker,.spoiler-switch){text-shadow:0 1px 3px #000,0 0 9px #000c}
   & .hero:not(.login) .kicker{max-width:100%;font-size:clamp(10px,1.2cqw,13px);letter-spacing:.17em}
   & .hero .kicker::before{width:26px}
   &:not(.classic-title) .intro:has(.title-art) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
@@ -906,7 +910,7 @@
     /* A short screen can place the caption anywhere over a bright frame.
        Shade the copy itself so the artwork above it stays clear. */
     & .hero:not(.login) .intro::before{
-      content:"";position:absolute;inset:-85px calc(-1 * var(--gutter)) -56px;z-index:-1;pointer-events:none;
+      content:"";position:absolute;inset:-65px calc(-1 * var(--gutter)) -56px;z-index:-1;pointer-events:none;
       background:linear-gradient(transparent,#08090dc7 24%,#08090daa 65%,transparent)
     }
     & .hero:not(.login) .photo img{object-position:73% 45%}
