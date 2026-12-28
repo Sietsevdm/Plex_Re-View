@@ -33,6 +33,21 @@ html:has(#rv-cinema > :is(.playback,.credit-roll)){overscroll-behavior-x:contain
   & .silo-mark{object-fit:contain;display:inline-block;width:10px;height:26px;flex:none}
   & .login .providers .silo-provider{padding-block:8px;align-self:stretch}
   & .link-art .silo-mark{height:34px;width:13px}
+  & .login .silo-choice .kicker{max-width:100%}
+  & .login .silo-choice h1:focus{outline:none}
+  & .login .silo-choice .primary{background:var(--silo,#61e5ce);border-color:transparent;padding-block:8px}
+  & .silo-choice .primary .silo-mark{filter:brightness(.08)}
+  & .login .silo-choice small{max-width:48ch;font-size:13px;line-height:1.55;text-wrap:pretty}
+  @container cinema (max-width:570px){
+    & .hero.film-opening:has(.silo-choice){padding-block:min(calc(68cqw - 24px),max(64px,100svh - 475px)) 20px}
+    & .hero.film-opening:has(.silo-choice) .shade{background:linear-gradient(0deg,#08090df7 30%,transparent 93%)}
+    & .login .silo-choice .cluster{display:grid;grid-template-columns:1fr;max-width:335px}
+    & .login .silo-choice .action{min-height:48px;font-size:14px}
+    @media (max-height:680px){
+      & .hero.film-opening:has(.silo-choice) .shade{background:linear-gradient(0deg,#08090d 43%,#08090dbd 80%,transparent)}
+      & .hero.film-opening .silo-choice h1{font-size:clamp(34px,10.5cqw,48px)}
+    }
+  }
   & .home-silo{
     margin-top:14px;display:flex;align-items:center;gap:2px 12px;flex-wrap:wrap;
     color:var(--soft);font-size:13px;text-shadow:0 1px 5px #000b
