@@ -7,9 +7,16 @@
 **Your year in movies and TV.**<br>
 One personal recap across Plex and Silo.
 
-[Screenshots](#screenshots) · [Interactive preview](#try-the-design) · [Portainer](#-deploy-with-portainer) · [Docker Compose](#or-with-plain-docker-compose)
+<details>
+<summary><img src="docs/screenshots/trailer.jpg" width="900" alt="Just one more. Watch the 52-second Re-View trailer"></summary>
 
-<a href="docs/screenshots/review-intro.jpg"><img src="docs/screenshots/review-intro.jpg" alt="Dune Part Two in the amber homepage spotlight with the full recap, 60s cut and four chapter highlights" width="900"></a>
+<img src="docs/screenshots/trailer.webp" width="768" alt="Re-View trailer showing the quiz, combined Plex and Silo history, illustrated chapters, year comparisons, share cards and the poster finale">
+
+</details>
+
+**Download the trailer** · [Widescreen](https://raw.githubusercontent.com/Sietsevdm/Re-View/main/public/trailers/re-view.mp4) · [Portrait](https://raw.githubusercontent.com/Sietsevdm/Re-View/main/public/trailers/re-view-mobile.mp4) · 1080p MP4
+
+[Screenshots](#screenshots) · [Interactive preview](#try-the-design) · [Portainer](#-deploy-with-portainer) · [Docker Compose](#or-with-plain-docker-compose)
 
 </div>
 
@@ -22,6 +29,8 @@ You can [enable TMDB for everyone](#artwork-for-everyone) with one server creden
 These screenshots use fictional history from the [two-server demo](#try-the-design) and [Plex preview](dev/cinema/README.md). Select any image to open it at full size.
 
 The homepage alternates between your top movie and series. Each backdrop sets the accent colour and fades out below your yearly totals and linked profiles, just above the chapter highlights.
+
+[![Dune Part Two in the amber homepage spotlight with the full recap, 60s cut and four chapter highlights](docs/screenshots/review-intro.jpg)](docs/screenshots/review-intro.jpg)
 
 [![Severance in the TV spotlight with mint accents picked from the backdrop](docs/screenshots/tv-spotlight.jpg)](docs/screenshots/tv-spotlight.jpg)
 
@@ -126,7 +135,9 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 |:---:|:---:|
 | [![Plex and Silo sign-in with spoiler-free mode enabled beneath both buttons](docs/screenshots/sign-in.jpg)](docs/screenshots/sign-in.jpg) | [![Silo household with Alex and Sam’s PIN-protected profile](docs/screenshots/silo-profiles.jpg)](docs/screenshots/silo-profiles.jpg) |
 
-The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally before you sign in. Use the top-right button to pause its light and dust effects. They start paused if your device requests reduced motion. [On mobile](docs/screenshots/mobile-sign-in.jpg), the spoiler switch sits just below both buttons. Your most watched movie and TV show appear when the recap is revealed.
+Choose **Watch trailer** before signing in to see a 52-second preview with sample profiles. Re-View streams the English, silent trailer from your own server only when you open it. Hold your phone upright for the portrait cut or turn it sideways before opening for widescreen. Rotating during playback keeps your place.
+
+The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally before you sign in. Use the round button beside **Watch trailer** to pause its light and dust effects. They start paused if your device requests reduced motion. [On mobile](docs/screenshots/mobile-sign-in.jpg), the spoiler switch sits just below both sign-in buttons. Your most watched movie and TV show appear when the recap is revealed.
 
 | After Plex sign-in | Add Silo later from My Re-View |
 |:---:|:---:|
