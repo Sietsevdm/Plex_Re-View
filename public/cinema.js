@@ -559,9 +559,9 @@
     return title+scope+(records.length?`<div class="grid2">${records.map(record).join('')}</div>`:
       `<p class="note">Server records unavailable${year?' for '+year:''}.</p>`);
   }
-  const loginShell = (content,extra='') => `<div class="mast signin">
+  const loginShell = (content,extra='',actions='') => `<div class="mast signin">
       <div class="brand">${mark}Re-View</div>
-      ${round('motion','Artwork motion',motion?'pause':'play','round',`aria-pressed="${motion}"`)}
+      <div class="row">${actions}${round('motion','Artwork motion',motion?'pause':'play','round',`aria-pressed="${motion}"`)}</div>
     </div>
     <section class="hero pad login film-opening">
       <div class="photo"><div class="film-strip" data-motion="film">
@@ -581,6 +581,7 @@
     loginSpoilers?'Spoiler-free mode will be saved to your account.':'Your results will appear as soon as you sign in.';
   function signedOut(error=''){
     const silo=!demo&&live.siloEnabled;
+    const trailer=button('trailer','Watch trailer','play','action watch-trailer','aria-haspopup="dialog"');
     return loginShell(`${kicker('Your year in streaming')}${big('Your<br><span class="gold">Re-View</span>')}
       <p>Relive your favourite shows, movie nights and “just one more” episodes.</p>
       <div class="cluster providers">${button(demo?'profiles':'login','Sign in with Plex','play','action primary')}
@@ -593,7 +594,40 @@
         <small id="spoiler-help">Hide stats and highlights until the final chapter.
           <span aria-live="polite">${loginHint()}</span></small>
       </div>
-      ${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}`);
+      ${demo?'<small>Demo only · Choose a sample viewer</small>':''}${error?`<small role="alert">${esc(error)}</small>`:''}`,'',trailer);
+  }
+  function watchTrailer(trigger){
+    // Choose once on opening so rotating the device never restarts the film.
+    const portrait=matchMedia('(orientation: portrait)').matches;
+    const src=portrait?'/trailers/re-view-mobile.mp4':'/trailers/re-view.mp4';
+    if(!window.HTMLDialogElement) return location.assign(src);
+    const dialog=document.createElement('dialog');
+    dialog.className=portrait?'trailer vertical':'trailer';
+    dialog.setAttribute('aria-labelledby','trailer-title');
+    dialog.innerHTML=`<div class="row"><b id="trailer-title">Re-View trailer</b>
+        ${round('dismiss-trailer','Close trailer','close','round','autofocus')}</div>
+      <video aria-label="Re-View trailer" controls playsinline muted></video>
+      <p role="alert" hidden>Couldn’t play the trailer. <a href="${src}" download>Download the MP4</a></p>`;
+    const video=dialog.querySelector('video');
+    video.onerror=()=>{
+      video.hidden=true;
+      dialog.querySelector('p').hidden=false;
+    };
+    dialog.onclick=e=>{if(e.target===dialog) dialog.close()};
+    dialog.onclose=()=>{
+      video.onerror=null;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      dialog.remove();
+      trigger.focus({preventScroll:true});
+      syncMotion();
+    };
+    root.append(dialog);
+    dialog.showModal();
+    if(typeof chapterMotion==='function') chapterMotion(root,false);
+    video.src=src;
+    video.play().catch(()=>{}); // Native controls stay available if autoplay is blocked.
   }
 
   const offerSilo=()=>canManage()&&account.provider==='plex'&&account.siloLoginEnabled&&account.linkToken&&
@@ -2532,6 +2566,8 @@
       setMotion(!motion);
       return remember();
     }
+    if(cmd==='dismiss-trailer') return t.closest('dialog').close();
+    if(cmd==='trailer') return watchTrailer(t);
     if(state.page==='logout'&&cmd==='login-spoilers'){
       loginSpoilers=loginSpoilers===false;
       t.setAttribute('aria-checked',String(loginSpoilers));
@@ -2555,7 +2591,7 @@
       return;
     }
     if(!demo&&cmd==='login'){
-      root.querySelectorAll('.providers button,.signin-switch').forEach(el=>{el.disabled=true});
+      root.querySelectorAll('.providers button,.signin-switch,.watch-trailer').forEach(el=>{el.disabled=true});
       try{await live.signIn(loginSpoilers)}catch(error){showLogin(error.message)}
       return;
     }
@@ -2770,7 +2806,7 @@
   },{passive:true});
   document.addEventListener('keydown',e=>{
     showControls();
-    if($('.link-prompt[open]')||$('.library-dialog[open]')) return;
+    if($('dialog[open]')) return;
     if(device&&e.key==='Escape'){e.preventDefault();return cancelDevice()}
     if(state.page==='silo-choice'&&e.key==='Escape'){e.preventDefault();return skipSilo()}
     if(state.page==='accounts'&&e.key==='Escape'){

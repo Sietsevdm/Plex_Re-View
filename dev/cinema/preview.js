@@ -1,6 +1,7 @@
 // Static loopback preview only. No production environment, credentials, or network APIs.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { serveTrailer } from '../../trailers.js';
 
 const types = { html:'text/html; charset=utf-8', js:'text/javascript; charset=utf-8', css:'text/css', jpg:'image/jpeg', woff2:'font/woff2', png:'image/png', svg:'image/svg+xml' };
 const allowed = /^\/(index\.html|tour\.css|(cinema|collection|compare|credits|projector|studio|eras|quiz|warmup|rabbit|encore|reel|finale|playback|library|sharing)\.css|(cinema|card|atmosphere|sample|tour|studio-sample|eras-sample|encore-sample|reel-sample|library-sample|collection|compare|credits|projector|studio|eras|quiz|warmup|rabbit|encore|reel|finale|playback|library|countries)\.js|favicon\.png|logo\.svg|assets\/[\w-]+\.(woff2|jpg))$/;
@@ -25,6 +26,7 @@ const chapterArt = new Set([
 ]);
 const server = createServer(async (req,res) => {
   const path = req.url === '/' ? '/index.html' : req.url.split('?')[0];
+  if (path.startsWith('/trailers/')) return serveTrailer(req, res, path);
   if (req.method !== 'GET' || !allowed.test(path)) return res.writeHead(404).end();
   try {
     const shared = chapterArt.has(path) || /^\/((cinema|collection|compare|credits|projector|studio|eras|quiz|warmup|rabbit|encore|reel|finale|playback|library|sharing)\.css|(cinema|card|atmosphere|collection|compare|credits|projector|studio|eras|quiz|warmup|rabbit|encore|reel|finale|playback|library|countries)\.js|favicon\.png|logo\.svg|assets\/(dunes\.jpg|[\w-]+\.woff2))$/.test(path);
