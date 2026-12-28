@@ -18,6 +18,7 @@ import { recommend } from './recommendations.js';
 import { librarySessions, plexAccess, restorePlexAccess, siloAccess } from './library-access.js';
 import { createSessionStore } from './session-store.js';
 import { playbackStore } from './playback-store.js';
+import { serveTrailer } from './trailers.js';
 
 const { TAUTULLI_URL, TAUTULLI_API_KEY, PORT = 8080, ADMIN_USERS = '', PLEX_URL, PLEX_TOKEN } = process.env;
 if (!TAUTULLI_URL || !TAUTULLI_API_KEY) {
@@ -1169,6 +1170,7 @@ const send = async (res, status, body) => {
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
   try {
+    if (url.pathname.startsWith('/trailers/')) return await serveTrailer(req, res, url.pathname);
     const file = req.method === 'GET' && files.get(url.pathname);
     if (file) {
       const compressed=file.compressed && gzipOK(req);

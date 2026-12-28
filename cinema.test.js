@@ -61,13 +61,14 @@ function buttonValue(button) {
 }
 
 // Device approval uses a controllable clock and only the server's public fields.
-async function loginPage(client={}) {
+async function loginPage(client={}, {dialog,portrait=false}={}) {
   const events={}, timers=new Map(), selections=[];
   const location={hash:'#admin',pathname:'/'};
   let signedIn=false;
   const user={id:'silo:99:profile',provider:'silo',name:'Mila',years:[2026],siloEnabled:true};
   let prompt;
   const root={
+    append(element){assert.equal(element,dialog)},
     querySelector:sel=>sel==='.link-prompt'?prompt:null,querySelectorAll:()=>[],
     insertAdjacentHTML(where,html){
       assert.equal(where,'beforeend');
@@ -91,11 +92,12 @@ async function loginPage(client={}) {
   runInNewContext(script,{
     live, location, URL, AbortController,
     history:{replaceState(_,__,url){location.hash=url.slice(location.pathname.length)}},
-    document:{getElementById:()=>root,addEventListener(name,fn){events[name]=fn}},
+    document:{getElementById:()=>root,addEventListener(name,fn){events[name]=fn},
+      createElement(tag){assert.equal(tag,'dialog');return dialog}},
     window:{HTMLDialogElement:class {},addEventListener(name,fn){events[name]=fn},scrollTo(){}},
     setTimeout(fn,delay){timers.set(fn,delay);return fn},
     clearTimeout(id){timers.delete(id)},
-    cancelAnimationFrame(){},matchMedia:()=>({matches:true}),
+    cancelAnimationFrame(){},matchMedia:query=>({matches:query==='(orientation: portrait)'?portrait:true}),
     IntersectionObserver:class {disconnect(){} observe(){}},
   });
   await setImmediate();
@@ -105,7 +107,7 @@ async function loginPage(client={}) {
     closePrompt(value){assert.ok(prompt?.open);prompt.returnValue=value;return prompt.onclose()},
     escape:()=>events.keydown({key:'Escape',preventDefault(){}}),
     navigate:hash=>{location.hash=hash;return events.hashchange()},
-    click:(cmd,value)=>events.click({target:{closest:()=>({dataset:{cmd,value},setAttribute(){}})}}),
+    click:(cmd,value,element={})=>events.click({target:{closest:()=>({dataset:{cmd,value},setAttribute(){},...element})}}),
     timerCount:()=>timers.size,
     freeze:()=>events.pagehide({persisted:true}),
     restore:()=>events.pageshow({persisted:true}),
@@ -123,6 +125,32 @@ async function loginPage(client={}) {
     },
   };
 }
+
+test('the sign-in trailer loads one local cut on demand and releases playback on close',async()=>{
+  for(const portrait of [false,true]){
+    const calls=[],fallback={hidden:true};
+    const video={
+      async play(){calls.push('play')},pause(){calls.push('pause')},
+      removeAttribute(name){delete this[name]},load(){calls.push('load')},
+    };
+    const dialog={
+      setAttribute(){},querySelector:selector=>selector==='video'?video:fallback,
+      showModal(){calls.push('show')},close(){this.onclose()},remove(){calls.push('remove')},
+    };
+    const {html,click}=await loginPage({siloEnabled:portrait},{dialog,portrait});
+    assert.match(buttons(html(),'trailer')[0],/aria-haspopup="dialog".*Watch trailer/);
+    assert.doesNotMatch(html(),/<video|\.mp4/);
+    await click('trailer',null,{focus(){calls.push('focus')}});
+    assert.equal(video.src,portrait?'/trailers/re-view-mobile.mp4':'/trailers/re-view.mp4');
+    assert.match(dialog.innerHTML,/controls playsinline muted/);
+    assert.ok(dialog.innerHTML.includes(`href="${video.src}" download`));
+    if(portrait) {video.onerror();assert.equal(fallback.hidden,false)}
+    dialog.onclick({target:dialog});
+    assert.equal(video.src,undefined);
+    assert.deepEqual(calls,['show','play','pause','load','remove','focus']);
+    if(portrait) {await click('silo-start');assert.equal(buttons(html(),'trailer').length,0)}
+  }
+});
 
 test('sign-in defaults to a protected recap and sends only a deliberate change to either provider',async()=>{
   const choices=[];

@@ -74,8 +74,24 @@
     padding-inline:var(--gutter);height:var(--mast-height);color:white;text-shadow:0 1px 5px #0006
   }
   & .mast.signin{position:relative;--nav-progress:0;justify-content:space-between}
-  & .mast.signin .round{background:#090b108c;border-color:#fff4;width:44px;height:44px}
-  & .mast.signin .round:hover{background:#090b10cc;border-color:var(--gold)}
+  & .mast.signin .round{width:44px;height:44px}
+  & .mast.signin .watch-trailer{border-radius:24px;padding:10px 17px;gap:8px;white-space:nowrap}
+  & .watch-trailer svg{color:var(--gold);width:16px}
+  & .mast.signin :is(.round,.watch-trailer){background:#090b108c;border-color:#fff4}
+  & .mast.signin :is(.round,.watch-trailer):hover{background:#090b10cc;border-color:var(--gold)}
+  & .trailer{
+    --film-ratio:16/9;
+    width:min(94vw,1440px,calc((100dvh - 80px) * var(--film-ratio)));min-width:min(94vw,190px);
+    max-width:none;max-height:96dvh;margin:auto;padding:0;overscroll-behavior:contain;
+    border:0;background:transparent;color:var(--paper)
+  }
+  & .trailer.vertical{--film-ratio:9/16}
+  & .trailer::backdrop{background:#020409ed;backdrop-filter:blur(8px)}
+  & .trailer .row{justify-content:space-between;height:56px;padding-inline:6px}
+  & .trailer video{display:block;width:100%;aspect-ratio:var(--film-ratio);max-height:calc(100dvh - 80px);background:black;border-radius:var(--round)}
+  & .trailer video:focus-visible{outline-offset:-2px}
+  & .trailer p{padding:24px 12px;text-align:center;background:var(--tile);border-radius:var(--round)}
+  & .trailer a{color:var(--gold);text-decoration:underline}
   & .mast::before,& .story-head::before{
     content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
     background:#090b10;border-bottom:1px solid #ffffff16
@@ -445,6 +461,15 @@
 /* As the picture narrows, bright highlights move under the last links. */
 @container cinema (min-width: 510px) {
   #rv-cinema .data-page .month-rest{display:inline}
+}
+body:has(.trailer[open]){overflow:hidden}
+@container cinema (max-width: 380px) {
+  #rv-cinema .mast.signin .row{gap:6px}
+  #rv-cinema .mast.signin .watch-trailer{font-size:12px;padding-inline:10px;gap:5px}
+}
+@container cinema (max-width: 310px) {
+  #rv-cinema .mast.signin .brand{font-size:0}
+  #rv-cinema .mast.signin .brand img{width:28px;height:28px}
 }
 @container cinema (max-width: 1140px) {
   #rv-cinema .mast{--glass-edge:#05070c8a}
