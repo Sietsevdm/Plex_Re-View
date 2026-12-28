@@ -1129,6 +1129,7 @@ const routes = {
     const result = ref ? await artwork.get(artworkOwner, ref, kind) : await artwork.plexImage(src);
     if (!result) throw httpErr(404, 'No image');
     const fallback = artwork.enabled && result.fallback;
+    const reduced = kind === 'art' && result.size === 'w1280';
     if (fallback && !artworkWarnings.has(fallback)) {
       artworkWarnings.add(fallback);
       console.warn('TMDB artwork fallback to Plex (' + fallback + ')');
@@ -1136,9 +1137,10 @@ const routes = {
     res.writeHead(200, {
       'Content-Type': result.type, 'X-Content-Type-Options': 'nosniff',
       'X-Artwork-Source': result.source || 'plex',
+      ...(result.size && { 'X-Artwork-Size': result.size }),
       ...(result.fallback && { 'X-Artwork-Fallback': result.fallback }),
       'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
-      'Cache-Control': fallback ? 'private, no-store' : 'private, max-age=86400',
+      'Cache-Control': fallback ? 'private, no-store' : reduced ? 'private, max-age=300' : 'private, max-age=86400',
     });
     res.end(result.data);
   },

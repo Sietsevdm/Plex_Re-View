@@ -1,7 +1,7 @@
 // Private, on-demand views. No history or recommendations in local storage.
-window.ReViewLibrary = ({root,esc,icon,button,round,kicker,hours,many,cover,wideURL,posterURL,localTime}) => {
+window.ReViewLibrary = ({root,esc,icon,button,round,kicker,hours,many,cover,previewURL,posterURL,localTime}) => {
   const img = (item) => {
-    const src=wideURL(item), poster=posterURL(item);
+    const src=previewURL(item), poster=posterURL(item);
     if(!src&&!poster) return '';
     return `<img alt="" loading="lazy" src="${esc(src||poster)}" ${src&&poster?'data-poster="'+esc(poster)+'"':''}>`;
   };

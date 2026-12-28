@@ -499,7 +499,9 @@ Re-View checks the Plex server identity before reusing a saved server token. Sil
 
 Re-View requests posters and backdrops separately. It prefers a TMDB ID and can also match by IMDb, TVDB or an unambiguous title. When history alone cannot identify a title, Re-View checks the movie or series metadata in Tautulli for an external ID or release year. If the default image is missing or fails to load, it checks that title’s TMDB image gallery before trying Plex through Tautulli. It can also retry Plex directly when `PLEX_URL` and `PLEX_TOKEN` are set. Leave both TMDB settings blank to use Plex alone.
 
-The TMDB credit shows that a credential is configured. To check a specific poster, open the browser’s Network panel, reload the page and inspect the `/api/img` response. `X-Artwork-Source` shows which service supplied the image. When Plex supplies a fallback, `X-Artwork-Fallback` explains why. With TMDB enabled, the container also logs each fallback reason once until **Admin → Refresh data** or a restart.
+The homepage banner and full-screen recap request each TMDB backdrop at its original resolution. The result depends on the source image. Large originals use more bandwidth, so small preview cards use the 1280-pixel version. If an original fails to load or exceeds the 16 MiB image limit, Re-View tries the same frame at 1280 pixels before changing artwork. A reduced fallback is cached for five minutes.
+
+The TMDB credit shows that a credential is configured. To check a specific image, open the browser’s Network panel, reload the page and inspect the `/api/img` response. `X-Artwork-Source` shows which service supplied the image. For TMDB backdrops, `X-Artwork-Size` shows `original` or `w1280`. When Plex supplies a fallback, `X-Artwork-Fallback` explains why. With TMDB enabled, the container also logs each fallback reason once until **Admin → Refresh data** or a restart.
 
 | Fallback reason | What to check |
 |---|---|

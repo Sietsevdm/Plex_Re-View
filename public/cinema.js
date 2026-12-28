@@ -42,6 +42,7 @@
   const mediaURL = (item,kind) => item?.artRef ? '/api/img?ref='+encodeURIComponent(item.artRef)+'&kind='+kind : imageURL(item?.[kind]);
   const posterURL = item => demo ? demo.assets[item?.title] : mediaURL(item,'thumb');
   const wideURL = item => demo ? demo.backdrops[item?.title] : mediaURL(item,'art');
+  const previewURL = item => !demo && account?.tmdbEnabled && item?.artRef ? mediaURL(item,'preview') : wideURL(item);
   const backdropURL = d => wideURL(d?.backdrops?.[0] || (demo ? mostWatched(d) : d?.backdrop));
   const fmt = n => Number(n).toLocaleString('en-GB',{maximumFractionDigits:1});
   const hours = s => fmt(s < 36000 ? Math.round(s/360)/10 : Math.round(s/3600));
@@ -850,7 +851,7 @@
   let chapterLoads=[];
   let quizRun=null,tour=null;
   const eras=window.ReViewEras({esc,button,cover,kicker,icon,fmt,hours,months});
-  const library=window.ReViewLibrary({root,esc,icon,button,round,kicker,hours,many,cover,wideURL,posterURL,localTime});
+  const library=window.ReViewLibrary({root,esc,icon,button,round,kicker,hours,many,cover,previewURL,posterURL,localTime});
   const sampleLibrary=()=>window.ReViewLibrarySample(demo,state.viewer);
   if(demo) window.ReViewStudioSample?.(demo,studio);
   if(demo) window.ReViewErasSample?.(demo);
@@ -1051,7 +1052,7 @@
     };
     const [glyph,detail]=details[s.label]||(i===n-1?['share','Your summary']:['chart',d.previous?change(d)+' watch time':'Comparison']);
     const image=['Top show','Top movie','Biggest binge','Bookends'].includes(s.label);
-    return {glyph,detail,src:s.illustration?.src||(image&&(posterURL(s.cover)||wideURL(s.cover)))};
+    return {glyph,detail,src:s.illustration?.src||(image&&(posterURL(s.cover)||previewURL(s.cover)))};
   }
   function tileImage(src,glyph,poster){
     const fallback=poster && poster!==src?` data-poster="${esc(poster)}"`:'';
@@ -1085,7 +1086,7 @@
         const montage=posters.length>1;
         const artwork=s.preview?s.preview():montage?posters.map(url=>`<span>${tileImage(url,glyph)}</span>`).join(''):
           s.illustration?tileImage(src,glyph):
-          tileImage(wideURL(s.cover)||src||posters[0],glyph,posterURL(s.cover));
+          tileImage(previewURL(s.cover)||src||posters[0],glyph,posterURL(s.cover));
         const hue=s.label==='Transcode shame'?'#74b9ff':s.label==='The graveyard'?'#b9a2ff':s.label==='Biggest binge'?'#ffb654':'#6fd5c9';
         const hidden=Math.floor(slot/4)!==page;
         return `<button type="button" class="still" data-cmd="moment" data-value="${i}" style="--jacket:${hue}"${hidden?' hidden':''}>

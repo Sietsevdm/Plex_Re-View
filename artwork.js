@@ -1,14 +1,14 @@
 import { createTmdb } from './tmdb.js';
 
 const libraryImage = /^\/library\/metadata\/(\d+)\/(thumb|art)(?:\/\d+)?$/;
-const tmdbImage = /^https:\/\/image\.tmdb\.org\/t\/p\/(?:w185|w500|w1280)\/[\w-]+\.(?:jpe?g|webp|png)$/i;
+const tmdbImage = /^https:\/\/image\.tmdb\.org\/t\/p\/(w185|w500|original)\/[\w-]+\.(?:jpe?g|webp|png)$/i;
 const limit = 16 * 1024 * 1024;
 
 // A proxy miss can be an HTTP 200 containing JSON, HTML, or no bytes at all.
 // Check the actual format, since cached Plex JPEGs can be labelled image/png.
-async function image(url, headers = {}, allowSvg = false) {
+async function image(url, { headers = {}, allowSvg = false, timeout = 4500 } = {}) {
   try {
-    const r = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(4500) });
+    const r = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(timeout) });
     if (!r.ok || !r.body || Number(r.headers.get('content-length')) > limit) {
       await r.body?.cancel();
       return null;
@@ -33,6 +33,20 @@ async function image(url, headers = {}, allowSvg = false) {
   }
 }
 
+// Keep the chosen frame when an original is too large, slow or unavailable.
+// Small previews skip the full download. No client-supplied size enters a CDN URL.
+async function fetchTmdbImage(src, preview) {
+  const size = tmdbImage.exec(src)?.[1];
+  if (!size) return null;
+  if (size !== 'original') return image(src);
+  if (!preview) {
+    const original = await image(src, { timeout: 10000 });
+    if (original) return { ...original, size };
+  }
+  const scaled = await image(src.replace('/original/', '/w1280/'));
+  return scaled && { ...scaled, size: 'w1280' };
+}
+
 export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, sign }) {
   const tmdb = createTmdb({ token, apiKey });
   const enabled = !!(token || apiKey);
@@ -48,7 +62,8 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     if (!enabled) timing = undefined;
     const identity = [viewer, enabled, item];
     if (timing) identity.push(timing);
-    const ref = sign('art:v2:' + JSON.stringify(identity));
+    // Refresh private image URLs previously cached with 1280px backdrops.
+    const ref = sign('art:v3:' + JSON.stringify(identity));
     const entry = items.get(ref) || { viewer, item, timing };
     items.delete(ref);
     items.set(ref, entry);
@@ -66,10 +81,10 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     const match = libraryImage.exec(src);
     if (!match) return null;
     const size = match[2] === 'art' ? { width: 1920, height: 1080 } : { width: 400, height: 600 };
-    const result = await image(tautulliUrl('pms_image_proxy', { img: src, ...size, img_format: 'jpg' }), {}, true);
+    const result = await image(tautulliUrl('pms_image_proxy', { img: src, ...size, img_format: 'jpg' }), { allowSvg: true });
     if (result || !plexUrl || !plexToken) return result;
     const path = '/library/metadata/' + match[1] + '/' + match[2];
-    return image(plexUrl.replace(/\/+$/, '') + path, { 'X-Plex-Token': plexToken });
+    return image(plexUrl.replace(/\/+$/, '') + path, { headers: { 'X-Plex-Token': plexToken } });
   }
 
   // Share only catalog matches, never a viewer's playback or timing. Reuse an
@@ -161,7 +176,7 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
     return {...info, year:year || info?.year, genres:genres?.length ? genres : info?.genres};
   }
 
-  async function tmdbImageFor(item, kind) {
+  async function tmdbImageFor(item, kind, preview) {
     let choice = await tmdb.select(item, kind);
     if (choice.reason === 'ambiguous-title' || choice.reason === 'no-match') {
       const resolved = await identify(item);
@@ -170,14 +185,12 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
         choice = await tmdb.select(item, kind);
       }
     }
-    if (!tmdbImage.test(choice.src)) return choice;
-    const result = await image(choice.src);
+    if (!choice.src) return choice;
+    const result = await fetchTmdbImage(choice.src, preview);
     if (result) return { ...result, source: 'tmdb' };
     const alternative = await tmdb.select(item, kind, choice.src);
-    if (tmdbImage.test(alternative.src)) {
-      const retry = await image(alternative.src);
-      if (retry) return { ...retry, source: 'tmdb' };
-    }
+    const retry = await fetchTmdbImage(alternative.src, preview);
+    if (retry) return { ...retry, source: 'tmdb' };
     return { reason: alternative.reason || 'image-unavailable' };
   }
 
@@ -188,10 +201,12 @@ export function createArtwork({ token, apiKey, plexUrl, plexToken, tautulliUrl, 
       const data = await image(photo.url);
       return data && { ...data, source:'tmdb' };
     }
+    const preview = kind === 'preview';
+    if (preview) kind = 'art';
     const entry = items.get(ref);
     if (!entry || entry.viewer !== viewer || !['art', 'thumb', 'logo'].includes(kind)) return null;
     const { item } = entry;
-    const primary = enabled ? await tmdbImageFor(item, kind) : { reason: 'not-configured' };
+    const primary = enabled ? await tmdbImageFor(item, kind, preview) : { reason: 'not-configured' };
     if (primary.source === 'tmdb') return primary;
     // The spotlight renders the title as text when TMDB has no usable logo.
     if (kind === 'logo') return null;
