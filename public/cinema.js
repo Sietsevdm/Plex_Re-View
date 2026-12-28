@@ -96,7 +96,7 @@
     const fill = ['play','pause'].includes(id);
     return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${fill?'currentColor':'none'}" stroke="${fill?'none':'currentColor'}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85"><path d="${iconPaths[id]}"/></svg>`;
   }
-  const mark = '<img src="/logo.svg?v=3" alt="">';
+  const mark = '<img src="/logo.svg?v=4" alt="">';
   const warmup=message=>window.ReViewWarmup('<div class="brand">'+mark+'Re-View</div>',message);
   const button = (cmd,label,symbol='',style='action',extra='') => `<button type="button" class="${style}" data-cmd="${cmd}" ${extra}>${symbol?icon(symbol):''}${label}</button>`;
   const round = (cmd,label,symbol,style='round',extra='') => button(cmd,'',symbol,style,`aria-label="${esc(label)}" ${extra}`);
@@ -1341,7 +1341,7 @@
       const chapter=cardChapter(d,chapterIndex);
       const [hero,poster,logo,art] = await Promise.all([
         load(chapter?.backdrop?wideURL(chapter.backdrop):backdropURL(d)),
-        load(posterURL(chapter?.backdrop||fav)),load('/logo.svg?v=3'),load(chapter?.src)
+        load(posterURL(chapter?.backdrop||fav)),load('/logo.svg?v=4'),load(chapter?.src)
       ]);
       if(!canvas.isConnected) return;
       if(chapter) chapter.art=art;

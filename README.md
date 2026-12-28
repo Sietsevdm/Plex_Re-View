@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="public/Re-View.png"><img src="public/Re-View.png" width="128" height="128" alt="Re-View logo"></a>
+<a href="public/Re-View.png"><img src="public/Re-View.png" width="128" height="128" alt="Re-View logo, an amber R with a play cutout and a mint leg"></a>
 
 # Re-View
 
@@ -52,7 +52,7 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 | **The franchise collector** | **The other side** |
 | [![Three completed franchises on the Watchpath trophy shelf](docs/screenshots/franchise-collector.jpg)](docs/screenshots/franchise-collector.jpg) | [![Personal favourites compared with the rest of the server](docs/screenshots/other-side.jpg)](docs/screenshots/other-side.jpg) |
 | **Explore posters** | **The poster finale** |
-| [![A searchable poster wall with larger tiles for the most watched titles](docs/screenshots/poster-wall.jpg)](docs/screenshots/poster-wall.jpg) | [![Hundreds of movie and series posters form the Re-View logo before the credits](docs/screenshots/poster-finale.jpg)](docs/screenshots/poster-finale.jpg) |
+| [![A searchable poster wall with larger tiles for the most watched titles](docs/screenshots/poster-wall.jpg)](docs/screenshots/poster-wall.jpg) | [![Hundreds of movie and series posters form the amber and mint Re-View R before the credits](docs/screenshots/poster-finale.jpg)](docs/screenshots/poster-finale.jpg) |
 
 ### First viewing and returning to a recap
 
