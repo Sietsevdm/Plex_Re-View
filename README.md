@@ -8,7 +8,7 @@
 One personal recap across Plex and Silo.
 
 <details>
-<summary><img src="docs/screenshots/trailer.jpg" width="900" alt="Just one more. Watch the 52-second Re-View trailer"></summary>
+<summary><picture><img src="docs/screenshots/trailer.jpg" width="768" alt="Just one more. Watch the 52-second Re-View trailer"></picture></summary>
 
 <img src="docs/screenshots/trailer.webp" width="768" alt="Re-View trailer showing the quiz, combined Plex and Silo history, illustrated chapters, year comparisons, share cards and the poster finale">
 
