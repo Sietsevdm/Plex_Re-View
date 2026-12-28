@@ -80,7 +80,9 @@ const live = (() => {
     }
     try {
       const viewer = await api('me');
-      return approvalResult?.offerLink === true ? { ...viewer, offerLink: true } : viewer;
+      // Only a completed primary Plex login gets the extra sign-in step.
+      // A restored cookie, link callback or library renewal must skip it.
+      return approvalResult?.ok && viewer.provider === 'plex' ? { ...viewer, offerLink: true } : viewer;
     } catch (error) {
       if (error.status === 401) return null;
       throw error;

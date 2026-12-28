@@ -128,9 +128,11 @@ The homepage alternates between your top movie and series. Each backdrop sets th
 
 The [Year in Film](dev/cinema/README.md#the-year-in-film) reel loads locally before you sign in. Use the top-right button to pause its light and dust effects. They start paused if your device requests reduced motion. [On mobile](docs/screenshots/mobile-sign-in.jpg), the spoiler switch sits just below both buttons. Your most watched movie and TV show appear when the recap is revealed.
 
-| Link after sign-in | Add Silo from My Re-View |
+| After Plex sign-in | Add Silo later from My Re-View |
 |:---:|:---:|
-| [![First sign-in offers to link Plex and Silo now or later](docs/screenshots/link-prompt.jpg)](docs/screenshots/link-prompt.jpg) | [![Sign in with Silo from a protected Plex homepage](docs/screenshots/home-silo.jpg)](docs/screenshots/home-silo.jpg) |
+| [![Choose Sign in with Silo or Continue with Plex before the homepage loads](docs/screenshots/link-prompt.jpg)](docs/screenshots/link-prompt.jpg) | [![Sign in with Silo from a protected Plex homepage](docs/screenshots/home-silo.jpg)](docs/screenshots/home-silo.jpg) |
+
+[On a phone](docs/screenshots/mobile-link-prompt.jpg), the two choices stack so you can tap either one before opening your recap.
 
 | Link from the account menu | Manage your link |
 |:---:|:---:|
@@ -210,7 +212,7 @@ The recap picks a scene from your viewing history. In the [local preview](#try-t
 
 Run `npm run demo:dual` from the repository root with Node.js 22 or later. The real app runs against local sample servers on ports 42817 and 42818. Both approval pages use fictional accounts. The demo discards changes on restart.
 
-1. Open [Re-View](http://127.0.0.1:42818/) and choose **Sign in with Plex → Approve**. When asked to link accounts, choose **Sign in with Silo → Open Silo → Approve**. If you chose **Not now**, open **Link Silo account** from the account menu to continue.
+1. Open [Re-View](http://127.0.0.1:42818/) and choose **Sign in with Plex → Approve**. When asked to add Silo, choose **Sign in with Silo → Open Silo → Approve**. If you chose **Continue with Plex**, open **Link Silo account** from the account menu to continue.
 2. Return to Re-View and select **Alex**. The recap now includes 149 hours on Plex and 97 on Silo. Check the combined leaderboard, then choose **Manage link → Unlink accounts** from the account menu and confirm.
 3. To try the reverse, sign out and choose **Sign in with Silo**. Approve and choose **Alex**, then use **Link Plex account → Sign in with Plex → Approve**.
 
@@ -489,10 +491,12 @@ Your account password stays in Silo. Re-View verifies the household profile and 
 
 ### Link your accounts
 
-1. Sign in to Re-View with your own Plex or Silo account. With [Silo sign-in](#silo-sign-in) enabled, Re-View asks **Link Plex and Silo?** once per unlinked Plex account or Silo profile. Existing viewers see it the next time they sign in after updating. Refreshing a signed-in session won’t trigger it.
-2. Choose **Sign in with Silo** or **Sign in with Plex** to continue. Choose **Not now** to keep your recap separate. Plex viewers can also choose **Sign in with Silo** directly on **My Re-View**, even with spoilers hidden. The shortcut returns if a linked Silo library needs approval in a new Plex session. You can always open the **account menu** at the top right and choose **Link Silo account** or **Link Plex account** later.
+1. Sign in with your own Plex or Silo account. With [Silo sign-in](#silo-sign-in) enabled, each fresh Plex sign-in asks **Add Silo too?** before the homepage loads if your accounts are separate. Refreshing an existing session skips this step.
+2. Choose **Sign in with Silo** to link your accounts or **Continue with Plex** to skip. If you start with Silo, the first sign-in with an unlinked profile offers **Sign in with Plex** or **Not now**.
 3. Sign in to the other service. If Silo asks who’s watching, choose your own household profile and enter its PIN if required. Re-View links the two accounts automatically when verification succeeds.
 4. Choose **All servers** and open **Linked profiles** on the homepage to see the breakdown. Use **Plex** or **Silo** beside the year to see each server separately.
+
+You can link later from the **account menu** or choose **Sign in with Silo** on **My Re-View**, even with spoilers hidden. If an existing link needs renewed access to check Watchpath progress, the next Plex sign-in offers **Reconnect Silo** or **Continue to Re-View**. Either choice keeps your history combined.
 
 After linking, a welcome message confirms the change. Open **Linked profiles** on the homepage to see each server’s contribution. Either sign-in now opens the same combined recap across all years. Each Plex account and Silo profile can belong to only one pair. Re-View never pairs people by name or email.
 

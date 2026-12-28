@@ -598,6 +598,30 @@
 
   const offerSilo=()=>canManage()&&account.provider==='plex'&&account.siloLoginEnabled&&account.linkToken&&
     (account.linked===false||account.needsSiloSignIn);
+  function siloChoice(error=''){
+    state.page='silo-choice';
+    const linked=account.linked;
+    const title=linked?'Reconnect <span>Silo</span>?':'Add <span>Silo</span> too?';
+    const detail=linked
+      ? 'Refresh your Watchpath progress with the same Silo profile. Your history stays combined either way.'
+      : 'Link your Silo profile for one recap and one leaderboard spot across both services.';
+    showOpening(loginShell(`${kicker('Signed in as '+esc(account.name)+' on Plex')}
+      ${big(title)}
+      <p>${detail}</p>
+      ${error?`<small role="alert">${esc(error)}</small>`:''}
+      <div class="cluster">
+        ${button('add-silo',linked?'Reconnect Silo':'Sign in with Silo','silo','action primary')}
+        ${button('skip-silo',linked?'Continue to Re-View':'Continue with Plex','arrow')}
+      </div>
+      <small>${linked?'You can reconnect later from your account menu.':'Either account can open your full recap. You can also link later from your account menu.'}</small>`,'device-login silo-choice'));
+    const heading=$('.silo-choice h1');
+    heading?.setAttribute('tabindex','-1');
+    heading?.focus({preventScroll:true});
+  }
+  function skipSilo(){
+    state.page='home';
+    return route();
+  }
   function startHomeLink(){
     stopRotation();
     history.replaceState(null,'',location.pathname+'#accounts');
@@ -740,7 +764,9 @@
     const id=++requestId;
     deviceStep('<p role="status">Cancelling sign-in…</p>');
     if(!link||flowId) try{await live.cancelSilo(flowId)}catch{/* The short-lived request also expires on the server. */}
-    if(id===requestId) return link?route():showLogin();
+    if(id!==requestId) return;
+    if(link&&state.page==='silo-choice') return siloChoice();
+    return link?route():showLogin();
   }
   async function startDevice(link=false){
     const plex=link&&account.provider==='silo';
@@ -2071,8 +2097,9 @@
     // Re-read the current session on entry and exit. Another tab may have
     // signed out, linked or unlinked since the previous recap was loaded.
     const settingsTransition=state.page==='settings'||location.hash==='#settings';
+    const fromChoice=state.page==='silo-choice';
     const previous=settingsTransition&&account?{id:account.id,year:state.year,scope:state.scope,dataYear:state.dataYear}:null;
-    if(settingsTransition||state.page==='accounts'||location.hash==='#accounts') clearSession();
+    if(settingsTransition||fromChoice||state.page==='accounts'||location.hash==='#accounts') clearSession();
     const id=++requestId;
     if(!account){
       root.innerHTML=warmup('Connecting to Re-View…');
@@ -2113,6 +2140,10 @@
       if(account.healthToken) void checkHealth();
       return;
     }
+    // Hold off on even requesting the recap until the viewer decides.
+    // A failed Silo approval rechecks the session and leaves a way to skip.
+    const ask=offerLink&&!linked&&!linkError&&!unlinked&&!reconnected;
+    if((ask||fromChoice&&linkError)&&offerSilo()) return siloChoice(linkError);
     state.accountNotice=linkError?esc(linkError):reconnected?'Account verified for franchise progress.':
       linked&&account.linked?'Plex and Silo linked. Your recap now includes both.':
       unlinked&&!account.linked?'Accounts unlinked. Your recaps are separate again.':'';
@@ -2122,7 +2153,7 @@
     if(target==='compare'&&state.page!=='compare') resetComparison();
     Object.assign(state,{page:target,panel:'',scene:0,index:0,bingeIndex:0,cut:false});
     paused=true;elapsed=0;
-    return loadPage('',offerLink&&!linked&&!linkError&&!unlinked);
+    return loadPage('',ask&&account.provider==='silo');
   }
   function go(page){
     quizRun=null;
@@ -2509,6 +2540,10 @@
       return;
     }
     if(cmd==='home-silo'&&state.page==='home'&&!device&&offerSilo()) return startHomeLink();
+    if(state.page==='silo-choice'&&!device){
+      if(cmd==='add-silo'&&offerSilo()) return startDevice(true);
+      if(cmd==='skip-silo') return skipSilo();
+    }
     if(!demo&&state.page==='logout'&&cmd==='silo-start'&&live.siloEnabled&&!device) return startDevice();
     if(device){
       if(cmd==='silo-cancel') return cancelDevice();
@@ -2737,6 +2772,7 @@
     showControls();
     if($('.link-prompt[open]')||$('.library-dialog[open]')) return;
     if(device&&e.key==='Escape'){e.preventDefault();return cancelDevice()}
+    if(state.page==='silo-choice'&&e.key==='Escape'){e.preventDefault();return skipSilo()}
     if(state.page==='accounts'&&e.key==='Escape'){
       e.preventDefault();
       if(state.confirmUnlink){state.confirmUnlink=false;return accountPage()}
